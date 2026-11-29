@@ -157,7 +157,9 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   With both transports busy at once, Zephyr v3.7.0 lost one TX data buffer per about 10 000 requests; after about
   250 soak rounds the pool of 36 was empty and a DoIP answer was queued but never sent (the tester timed out). The
   board's `frdm_mcxn947.conf` for the example now sets `CONFIG_NET_TC_TX_COUNT=1`, so the stack transmits from its
-  own thread (about 1.4 KB RAM). The leaking line in Zephyr is not identified; the setting removes the symptom.
+  own thread (about 1.4 KB RAM). Cause (#678): on Zephyr v3.7 the Ethernet L2 strips its header after the driver's send
+  while the nxp_enet_qos driver's TX-complete handler also releases it; Zephyr 4.1/4.3 removed both (21b71224ac2,
+  5945a3fcd1e), v3.7.2 still has the defect. Drop the setting when moving to a Zephyr that has both.
 
 - **A DoIP disconnect no longer aborts a pending job another transport started** (#664, #197). In a session no
   request opened (DEFAULT, nobody owns it), a DoIP tester dropping its connection ran the end-of-session resets for
