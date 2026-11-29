@@ -8,6 +8,44 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ---
 ## [Unreleased]
 
+## [1.32.0] — 2026-11-29
+
+### Changed
+
+- **Security wording rule, with a test** (February security theme). README, `SECURITY.md`, `INSTALL.md`, `docs/` and
+  `examples/` no longer present EDS as "secure", "hardened", "tamper-proof", "certified", "21434-compliant" or
+  "R155 compliant"; they say what the code does or what was checked. Three lines reworded ("MCUboot secure boot" in
+  the README, "in a secure build" in `SECURITY.md`, "Secure OTA" in the safeboot\_ecu README). `SecurityAccess` and
+  "security level" are unchanged. `tests/test_no_bare_security_wording.py` fails on the old wordings and on a planted one;
+  it takes the ASIL rule's file list, and its `ALLOWED_LINES` give the reason for each kept line. Pairs with the same
+  test in EDS-toolchain.
+
+- **One session end, one session-change notification** (#197). A transport's `uds_server_end_session()` no longer
+  re-enters DEFAULT when S3 has already ended the session: the application heard of the same end twice
+  (`on_session_change` DEFAULT -> DEFAULT on every disconnect after an S3 timeout, and on every disconnect of a
+  tester that never left DEFAULT). The resets still run. 10 01 in DEFAULT still notifies, as before.
+
+- **`uds_exec_release()` works on every exit path** (#197). Released before it ran, a request is withdrawn; released
+  while it runs, the slot is freed once the executor is done with its buffers, and an ECUReset the request owes is
+  still performed. Before, both were ignored, so a producer that timed out or disconnected left an owed reset that
+  stopped the executor serving anyone. Buffer rule, now documented in `uds_exec.h`: a posted slot's buffers are the
+  executor's until it is done; a producer receives into a buffer of its own meanwhile. `zephyr_wdt.c` arms a
+  watchdog that cannot pause under a debugger without that option (Zephyr's counter watchdog, used by the selftest).
+
+- **A diagnostic session belongs to the transport that opened it** (#197). The transport whose request leaves the
+  default session owns the session until it returns to DEFAULT (S3 timeout, 10 01, or that transport's disconnect).
+  While it is open, requests from another transport get NRC 0x21 (busyRepeatRequest) when physically addressed and
+  no response when functionally addressed; they change no state and do not restart S3. A DoIP disconnect ends the
+  session only if DoIP opened it: before, a DoIP tester dropping its connection ended a CAN tester's extended or
+  programming session too. New API: `uds_server_process_request_src()` names the source (`uds_server_process_request()`
+  and `_ex()` are source 0, CAN; the DoIP server uses `EDS_DOIP_UDS_SRC`, default 1), and `uds_server_end_session()`
+  is now the one return to DEFAULT that S3, 10 01 and the DoIP disconnect share. A session the application opened
+  itself (`uds_session_transition()`) has no owner and serves every transport, as before. Single-transport builds
+  behave as before and need no source change; code that allocates `uds_server_ctx_t` must be rebuilt (two fields
+  appended after `pending`; `cfg` does not move, and a `_Static_assert` now holds it in place). No example needs
+  regenerating. The executor that serializes the two transports follows in later #197 changes. MISRA:
+  `uds_server_process_request` joins DEV-ACCS-02 (Rule 8.7, documented API; 39 functions, still 43 records).
+
 ### Added
 
 - **A diagnostic executor: CAN and DoIP can run on one ECU (#197).** One thread owns the UDS server, and each
@@ -15,7 +53,11 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   and FreeRTOS bindings (`zephyr_exec.h`, `freertos_exec.h`), `eds_doip_set_executor()` for DoIP, and
   `examples/dual_transport_ecu`, the reference for CAN (classic or FD) and DoIP together. The per-change entries
   below (J1 to J7, #664) give the details. Verified on the host under ThreadSanitizer (`tests/concurrency/`) and on
-  native\_sim in CI with both testers at once; not yet run on a board. Guidance:
+  native\_sim in CI with both testers at once, and run on a FRDM-MCXN947 (NXP's industrial line, not automotive
+  silicon; Zephyr v3.7.0): a CAN and a DoIP tester on one ECU, session ownership 10 of 10, CAN FD, and a 30 minute
+  soak that passed once, after the TX buffer fix in Fixed (#669). Before that fix the soak failed three runs out of three.
+  A passing soak is weak evidence for the race itself; the host tests are the evidence for that. Record:
+  `campaigns/2026-11-29-j9-dual-transport-bench-results.md` in xaloqi-knowledge. Guidance:
   `docs/threading_guide.md` "Dual-Transport Concurrency", `docs/INTEGRATION_GUIDE.md` §5b.
 
 - **`examples/dual_transport_ecu`: CAN and DoIP on one ECU** (#197). Both transports are producers of the
@@ -102,54 +144,10 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   `EDS_RACE_POINT(id)`, a hook for forcing a thread switch in tests; it is empty unless `UNIT_TEST` is defined, and
   `scripts/verify_no_test_hooks.py` now checks that. No firmware behaviour change.
 
-### Changed
-
-- **Security wording rule, with a test** (February security theme). README, `SECURITY.md`, `INSTALL.md`, `docs/` and
-  `examples/` no longer present EDS as "secure", "hardened", "tamper-proof", "certified", "21434-compliant" or
-  "R155 compliant"; they say what the code does or what was checked. Three lines reworded ("MCUboot secure boot" in
-  the README, "in a secure build" in `SECURITY.md`, "Secure OTA" in the safeboot\_ecu README). `SecurityAccess` and
-  "security level" are unchanged. `tests/test_no_bare_security_wording.py` fails on the old wordings and on a planted one;
-  it takes the ASIL rule's file list, and its `ALLOWED_LINES` give the reason for each kept line. Pairs with the same
-  test in EDS-toolchain.
-
-- **One session end, one session-change notification** (#197). A transport's `uds_server_end_session()` no longer
-  re-enters DEFAULT when S3 has already ended the session: the application heard of the same end twice
-  (`on_session_change` DEFAULT -> DEFAULT on every disconnect after an S3 timeout, and on every disconnect of a
-  tester that never left DEFAULT). The resets still run. 10 01 in DEFAULT still notifies, as before.
-
-- **`uds_exec_release()` works on every exit path** (#197). Released before it ran, a request is withdrawn; released
-  while it runs, the slot is freed once the executor is done with its buffers, and an ECUReset the request owes is
-  still performed. Before, both were ignored, so a producer that timed out or disconnected left an owed reset that
-  stopped the executor serving anyone. Buffer rule, now documented in `uds_exec.h`: a posted slot's buffers are the
-  executor's until it is done; a producer receives into a buffer of its own meanwhile. `zephyr_wdt.c` arms a
-  watchdog that cannot pause under a debugger without that option (Zephyr's counter watchdog, used by the selftest).
-
-- **A diagnostic session belongs to the transport that opened it** (#197). The transport whose request leaves the
-  default session owns the session until it returns to DEFAULT (S3 timeout, 10 01, or that transport's disconnect).
-  While it is open, requests from another transport get NRC 0x21 (busyRepeatRequest) when physically addressed and
-  no response when functionally addressed; they change no state and do not restart S3. A DoIP disconnect ends the
-  session only if DoIP opened it: before, a DoIP tester dropping its connection ended a CAN tester's extended or
-  programming session too. New API: `uds_server_process_request_src()` names the source (`uds_server_process_request()`
-  and `_ex()` are source 0, CAN; the DoIP server uses `EDS_DOIP_UDS_SRC`, default 1), and `uds_server_end_session()`
-  is now the one return to DEFAULT that S3, 10 01 and the DoIP disconnect share. A session the application opened
-  itself (`uds_session_transition()`) has no owner and serves every transport, as before. Single-transport builds
-  behave as before and need no source change; code that allocates `uds_server_ctx_t` must be rebuilt (two fields
-  appended after `pending`; `cfg` does not move, and a `_Static_assert` now holds it in place). No example needs
-  regenerating. The executor that serializes the two transports follows in later #197 changes. MISRA:
-  `uds_server_process_request` joins DEV-ACCS-02 (Rule 8.7, documented API; 39 functions, still 43 records).
-
 ### Deprecated
 
 - **`eds_doip_set_lock_callbacks()`**: use `eds_doip_set_executor()` (#197). A call now warns at build time (GCC,
   Clang). During this release a production build accepts either; the next minor release removes it.
-
-### Documentation
-
-- **0x2F and an application safe state** (#650). `docs/INTEGRATION_GUIDE.md` and the assumptions table in
-  `docs/Safety_Model.md` §10 now say what the code does: `io_control_cb` runs for all four
-  `inputOutputControlParameter` values, so it can refuse `returnControlToECU` and `resetToDefault` as well as
-  `shortTermAdjustment` (NRC 0x22), and EDS does not call it when a session ends, so the application ends tester
-  control itself (`uds_session_register_change_cb()`). No behaviour change. The callback-on-session-end gap is #654.
 
 ### Fixed
 
@@ -190,6 +188,14 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   and `verify_hw_nvm_wiring.py` passes. CI now builds `sensor_ecu` for the board (job `Zephyr Build — frdm_mcxn947`).
   Compile-checked only: `sensor_ecu` is not in the bench checklist and was not run on the board.
 
+### Documentation
+
+- **0x2F and an application safe state** (#650). `docs/INTEGRATION_GUIDE.md` and the assumptions table in
+  `docs/Safety_Model.md` §10 now say what the code does: `io_control_cb` runs for all four
+  `inputOutputControlParameter` values, so it can refuse `returnControlToECU` and `resetToDefault` as well as
+  `shortTermAdjustment` (NRC 0x22), and EDS does not call it when a session ends, so the application ends tester
+  control itself (`uds_session_register_change_cb()`). No behaviour change. The callback-on-session-end gap is #654.
+
 ### Migration
 
 - **DoIP-only builds:** replace the UDS tick task and the lock pair with the executor: `zephyr_exec_start()` or
@@ -205,6 +211,33 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - **Behaviour you may notice:** while one transport holds a diagnostic session, the other's physical requests get
   NRC 0x21; an ECUReset whose response failed to send is still performed on the executor path (the lock path
   skips it, #434).
+
+### EDS-toolchain (Developer and Professional ZIPs)
+
+- **A new example regenerates and is checked like the rest** (EDS-toolchain#294): the public `dual_transport_ecu`
+  joins the freshness test and `tools/regen_examples.py --public`, so a template change that leaves its `generated/`
+  stale fails CI.
+- **The host harness's safeboot stubs report the ECU's real session in DID 0xF186** (EDS-toolchain#290, #293). They
+  returned Default whatever session the harness ECU was in; a test now reads F186 in Default, after `10 03` and after
+  `10 01`.
+- **The simulator fidelity check treats a late answer as a timeout, not a difference** (EDS-toolchain#291, #293): a slow
+  runner no longer prints a run of false "unexplained" differences. A run with any timeout fails with its own exit code
+  (3); no retry. Compared counts and gate 6d's floors are unchanged.
+- **Security wording rule, with a test** (EDS-toolchain#295): the same guard as EDS's, on the toolchain's templates,
+  GUI, extension, README and examples.
+
+### Known
+
+- **FRDM-MCXN947, Zephyr v3.7: a leak of net TX buffers under CAN and DoIP load** (#678). The Ethernet L2 strips its
+  header after the nxp\_enet\_qos driver's send, while the driver's TX-complete handler also releases it; the pool
+  drains by about one buffer per 10 000 requests when both transports are busy. Zephyr fixed it upstream
+  (21b71224ac2 and 5945a3fcd1e); they are not on the v3.7 branch, a backport is requested
+  (zephyrproject-rtos/zephyr#127534), and v3.7.2 still leaks. `dual_transport_ecu` works around it with
+  `CONFIG_NET_TC_TX_COUNT=1` (#677); an application of your own that runs CAN and DoIP on this board should set it too.
+  Zephyr 4.5 did not leak in the bench. DoIP alone did not leak; CAN alone was not measured.
+- **FRDM-MCXN947: ICMP and UDP datagrams over 1512 bytes on the wire are still dropped** (#648). `ping -s 1471` and up;
+  DoIP's TCP segments now fit.
+- Not covered: ReadDTCInformation 0x42 and 0x56 (#145), and per-DTC functional groups.
 
 ## [1.31.0] — 2026-11-27
 
