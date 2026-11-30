@@ -355,8 +355,12 @@ target_sources(app PRIVATE
     # ${EDS_ROOT}/platform/zephyr/zephyr_mcuboot_image_policy.c
     # SID 0x29 crypto provider (optional; CONFIG_EDS_AUTH_CRYPTO_PSA=y, and
     # zephyr_include_directories(${EDS_ROOT}/platform/crypto) so mbedTLS finds
-    # eds_mbedtls_user_config.h; see examples/basic_ecu/CMakeLists.txt):
+    # eds_mbedtls_user_config.h; see examples/basic_ecu/CMakeLists.txt). The
+    # root public key comes from a PEM at build time:
+    #   include(${EDS_ROOT}/cmake/eds_auth_root_key.cmake)
+    #   eds_auth_root_key(${CMAKE_CURRENT_SOURCE_DIR}/keys/root_pub.pem)
     # ${EDS_ROOT}/core/eds_auth_crypto.c
+    # ${EDS_ROOT}/core/eds_auth_cert.c                    # X.509 profile parser (A2)
     # ${EDS_ROOT}/platform/uds_sha256.c
     # ${EDS_ROOT}/platform/crypto/eds_auth_crypto_psa.c
     # ${EDS_ROOT}/platform/zephyr/zephyr_auth_crypto.c

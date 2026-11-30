@@ -24,6 +24,7 @@ target_include_directories(app PRIVATE
 target_sources(app PRIVATE
     src/main.c
     ${DIAG_ROOT}/core/eds_auth_crypto.c
+    ${DIAG_ROOT}/core/eds_auth_cert.c
     ${DIAG_ROOT}/platform/uds_sha256.c
     ${DIAG_ROOT}/platform/crypto/eds_auth_crypto_psa.c
     ${DIAG_ROOT}/platform/zephyr/zephyr_auth_crypto.c
@@ -32,3 +33,8 @@ target_sources(app PRIVATE
 # allocator counters) must be visible to the mbedTLS library itself.
 zephyr_include_directories(${DIAG_ROOT}/platform/crypto ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_compile_definitions(app PRIVATE EDS_MSG_BUF_MAX_STACK_BYTES=8192)
+
+# [EDS#52 A2] The root key as a product gets it: a header generated at build
+# time from a PEM (here the test PKI's root).
+include(${DIAG_ROOT}/cmake/eds_auth_root_key.cmake)
+eds_auth_root_key(${DIAG_ROOT}/tests/auth_cert/pki/root_pub.pem)

@@ -208,6 +208,23 @@ was not:
   on the NUCLEO-H753ZI, 7.4 KB flash and 720 B RAM on the FRDM-MCXN947. The CI jobs print
   the exact numbers for their toolchain in the job summary.
 
+**SID 0x29 certificate profile (EDS#52, A2; no 0x29 service yet):** `core/eds_auth_cert.c`
+parses tester certificates in one X.509 profile and refuses everything else: v3, strict DER, at most
+1024 bytes, ecdsa-with-SHA256, a P-256 key (uncompressed), the role as one UTF8String of 1 to 32 bytes
+in one extension whose OID the integrator chooses. keyUsage must allow digitalSignature,
+basicConstraints must not say cA, and any other critical extension is refused. The parser does not
+allocate or recurse, and every length is checked against the bytes left in the enclosing element.
+It is tested against a corpus of 46 malformed certificates (each refused for its own reason) and
+every truncation of a valid one, and fuzzed with libFuzzer under ASan and UBSan (CI runs it for
+5 minutes per change). What it does **not** do:
+
+- **Validity dates are not checked.** They are parsed and returned, but the ECU has no trusted
+  clock, so an expired tester certificate is still accepted.
+- **One level only.** The tester certificate must be signed directly by the root, whose public key
+  is compiled into the image (`cmake/eds_auth_root_key.cmake` generates it from a PEM). No
+  intermediate CAs, no revocation, no name chaining (issuer and subject are not interpreted).
+- Changing the root key means building a new image.
+
 **ASIL-B-oriented DID access chain:** The 5-step validation chain is enforced at code generation
 time. It cannot be disabled by runtime configuration. Any mechanism that allows DID
 access to bypass one or more steps is considered a critical vulnerability.
