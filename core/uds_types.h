@@ -205,6 +205,17 @@ typedef enum uds_status {
                                                          responseTooLong, ISO 14229-1:2026
                                                          Table 190). */
 
+    /* --- SID 0x29 crypto provider (EDS#52, A1) --- */
+    UDS_STATUS_ERR_AUTH_PROVIDER_ABSENT  = 0x69U, /**< No eds_auth_crypto_ops_t is
+                                                         registered, or a registered
+                                                         one lacks a mandatory entry.
+                                                         Authentication is refused. */
+    UDS_STATUS_ERR_AUTH_SIGNATURE_INVALID = 0x6AU, /**< ECDSA-P256 verification did
+                                                         not succeed: wrong key, wrong
+                                                         digest, malformed signature or
+                                                         a public key that is not a
+                                                         P-256 point. */
+
     UDS_STATUS_MAX                                /**< Sentinel — do not use as return value. */
 } uds_status_t;
 

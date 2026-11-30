@@ -232,6 +232,12 @@ extra_flags_for_test() {
             # test module compiles against the fail-closed default.
             echo "-DUDS_ACL_ALLOW_UNLISTED_SERVICES=1"
             ;;
+        test_auth_crypto_dev_lfsr)
+            # [EDS#52 A1] The 0x29 development option that lets a challenge
+            # come from the 0x27 LFSR. Default build: the option is off and
+            # test_auth_crypto proves the refusal.
+            echo "-DEDS_AUTH_DEV_LFSR_CHALLENGE=1"
+            ;;
         test_image_policy_fail_closed)
             # [#232] Forces EDS_BUILD_IS_PRODUCTION=1 in this TU and in the
             # stack archive it links against, so the fail-closed DFU image
@@ -313,6 +319,7 @@ STACK_SRCS=(
     "${ROOT}/platform/uds_flash_ops.c"            # Flash ops singleton
     "${ROOT}/platform/uds_image_policy.c"         # [#232] Image policy singleton
     "${ROOT}/platform/uds_sha256.c"               # [#232 Phase 2] Streaming SHA-256
+    "${ROOT}/core/eds_auth_crypto.c"              # [EDS#52 A1] SID 0x29 crypto provider dispatch
     "${ROOT}/platform/uds_mcuboot_image.c"        # [#232 Phase 2] MCUboot hdr/TLV parser
     # Transport
     "${ROOT}/transport/isotp.c"
@@ -456,6 +463,12 @@ TESTS=(
     # rather than being debugged later on a board alongside the flash
     # driver and the ECDSA verification they will sit next to.
     test_sha256
+    # [EDS#52 A1] SID 0x29 crypto provider dispatch: registration, checks,
+    # normalisation, fail-closed challenge (scripted ECDSA; the real ECDSA
+    # runs against NIST CAVP vectors in tests/auth_crypto_psa/run.sh).
+    test_auth_crypto
+    # Same module with the development LFSR option (see extra_flags_for_test).
+    test_auth_crypto_dev_lfsr
     test_mcuboot_image
     # [#302] diag_mutex_t/diag_timer_t/diag_wdt_t opaque-storage alignment —
     # host-testable via plain C11 _Alignof even though the actual fault only
@@ -983,6 +996,35 @@ fi
 echo ""
 
 # ---------------------------------------------------------------------------
+# [EDS#52 A1] Negative compile test — the 0x29 development LFSR option.
+#
+# core/eds_auth_crypto.c with EDS_AUTH_DEV_LFSR_CHALLENGE=1 in a production
+# build (CONFIG_DIAG_PLACEHOLDER_KEYS_ONLY=0) must FAIL to compile, naming
+# the option. The same file compiles in the default archive above (option
+# off) and in test_auth_crypto_dev_lfsr's archive (option on, dev build).
+# ---------------------------------------------------------------------------
+AUTHLFSR_TMP_OBJ="$(mktemp -u /tmp/eds_authlfsr_negtest.XXXXXX.o)"
+echo ""
+echo "================================================================"
+echo "  [EDS#52 A1] 0x29 dev LFSR option: negative compile test"
+echo "================================================================"
+authlfsr_out=$(
+    gcc -std=c11 -c -DCONFIG_DIAG_PLACEHOLDER_KEYS_ONLY=0 -DEDS_AUTH_DEV_LFSR_CHALLENGE=1 \
+        -DEDS_MSG_BUF_MAX_STACK_BYTES=8192 "${INCLUDES[@]}" \
+        "${ROOT}/core/eds_auth_crypto.c" -o "${AUTHLFSR_TMP_OBJ}" 2>&1
+) && authlfsr_rc=0 || authlfsr_rc=$?
+rm -f "${AUTHLFSR_TMP_OBJ}"
+AUTHLFSR_FAIL=0
+if [[ ${authlfsr_rc} -ne 0 ]] && echo "${authlfsr_out}" | grep -q "EDS_AUTH_DEV_LFSR_CHALLENGE"; then
+    echo "  PASS: production build with the 0x29 dev LFSR option fails to compile."
+else
+    echo "  FAIL: expected a compile error naming EDS_AUTH_DEV_LFSR_CHALLENGE, got rc=${authlfsr_rc}:"
+    echo "${authlfsr_out}" | sed 's/^/        /'
+    AUTHLFSR_FAIL=1
+fi
+echo ""
+
+# ---------------------------------------------------------------------------
 # [EDS#215] Negative compile test — FreeRTOS RAM-stub flash production guard.
 #
 # Mirrors the CRIT-4 negative compile test above: proves the
@@ -1144,7 +1186,7 @@ FREERTOS_NVM_FAIL=0
 run_freertos_nvm_probe "sentinel fallback (#280/#285)" ""
 run_freertos_nvm_probe "native remove (#287)" "-DPROBE_TEST_NATIVE_REMOVE=1"
 
-if [[ ${BUILD_MODE_PROBE_FAIL} -ne 0 || ${CRIT4_FAIL} -ne 0 || ${EDS215_FAIL} -ne 0 || ${FREERTOS_NVM_FAIL} -ne 0 || ${KCONFIG_CONSUMER_FAIL} -ne 0 ]]; then
+if [[ ${BUILD_MODE_PROBE_FAIL} -ne 0 || ${CRIT4_FAIL} -ne 0 || ${EDS215_FAIL} -ne 0 || ${FREERTOS_NVM_FAIL} -ne 0 || ${KCONFIG_CONSUMER_FAIL} -ne 0 || ${AUTHLFSR_FAIL} -ne 0 ]]; then
     echo "FAIL: build-mode gate verification (SEC-BUILD-MODE-01 / SEC-KEY-GATE-01 / EDS#215 / #280 / #285 / #287 / #455) failed."
     exit 1
 fi
