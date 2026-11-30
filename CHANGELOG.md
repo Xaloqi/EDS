@@ -21,8 +21,9 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   is refused, also in a development build where 0x27 would use its LFSR; `CONFIG_EDS_AUTH_DEV_LFSR_CHALLENGE` allows
   the LFSR for bring-up and does not compile into a production build. mbedTLS 3.6.0 allocates each imported key,
   so the bindings give mbedTLS a fixed static arena (512 B); one verify takes one 68-byte block and returns it, and
-  the tests assert that after every verify. Cost on `basic_ecu`: about 10.6 KB flash / 768 B RAM on nucleo_h753zi,
-  7.4 KB / 720 B on frdm_mcxn947 (CI prints its own numbers). `basic_ecu` wires it behind the option, off by
+  the tests assert that after every verify. Cost on `basic_ecu` (SDK 0.16.8, newlib): 11.2 KB flash / 1.4 KB RAM on
+  nucleo_h753zi, 7.4 KB / 728 B on frdm_mcxn947 (CI prints the numbers per change). mbedTLS's default allocator
+  is a refusing stub, so the C library's calloc/free are not linked. `basic_ecu` wires it behind the option, off by
   default. New status codes `UDS_STATUS_ERR_AUTH_PROVIDER_ABSENT` (0x69) and `_SIGNATURE_INVALID` (0x6A); new
   `uds_security_algo_fill_random()`. MISRA: six functions join DEV-ACCS-02 (Rule 8.7, documented API; 54 functions,
   still 43 records); `eds_auth_crypto_get_ops()`/`_reset()` are `EDS_TEST_HOOKS` only. Limits in `SECURITY.md`.

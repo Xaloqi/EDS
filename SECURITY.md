@@ -204,9 +204,9 @@ was not:
   allocate and the C library heap is not used.
 - The FreeRTOS reference binding is built and tested on the host only; it has not run on
   a FreeRTOS target.
-- Cost on `basic_ecu` with the option on (Zephyr v3.7.0): about 10.6 KB flash and 768 B RAM
-  on the NUCLEO-H753ZI, 7.4 KB flash and 720 B RAM on the FRDM-MCXN947. The CI jobs print
-  the exact numbers for their toolchain in the job summary.
+- Cost on `basic_ecu` with the option on (Zephyr v3.7.0, Zephyr SDK 0.16.8, newlib): 11.2 KB
+  flash and 1.4 KB RAM on the NUCLEO-H753ZI, 7.4 KB flash and 728 B RAM on the FRDM-MCXN947.
+  The CI jobs print the numbers for each change in the job summary.
 
 **SID 0x29 certificate profile (EDS#52, A2; no 0x29 service yet):** `core/eds_auth_cert.c`
 parses tester certificates in one X.509 profile and refuses everything else: v3, strict DER, at most
