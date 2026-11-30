@@ -1157,6 +1157,25 @@ jobs:
           grep -q "PASS - test_clean_download_no_region_readback_at_exit" flash-verify-test.log
           grep -q "PROJECT EXECUTION SUCCESSFUL" flash-verify-test.log
 
+      # [EDS#52 A1] SID 0x29 crypto provider. (1) The FreeRTOS reference
+      # binding against the mbedTLS 3.6.0 this workspace fetched, on the host:
+      # NIST CAVP P-256 vectors, malformed signatures and keys, and the
+      # mbedTLS arena checked after every verify. (2) The Zephyr binding on
+      # native_sim with Zephyr's own mbedTLS configuration, same vectors.
+      - name: SID 0x29 crypto provider — PSA host test (EDS#52 A1)
+        run: MBEDTLS_DIR="${GITHUB_WORKSPACE}/modules/crypto/mbedtls" bash EDS/tests/auth_crypto_psa/run.sh
+
+      - name: SID 0x29 crypto provider — Zephyr binding on native_sim (EDS#52 A1)
+        env:
+          ZEPHYR_TOOLCHAIN_VARIANT: host
+        run: |
+          west build --pristine -d build-auth -b native_sim EDS/tests/zephyr_auth_crypto
+          build-auth/zephyr/zephyr.exe | tee auth-crypto-test.log
+          grep -q "PASS - test_cavp_p256_sha256" auth-crypto-test.log
+          grep -q "PASS - test_arena_released" auth-crypto-test.log
+          grep -q "PASS - test_challenge_refused_without_rng" auth-crypto-test.log
+          grep -q "PROJECT EXECUTION SUCCESSFUL" auth-crypto-test.log
+
       - name: Upload native_sim binary
         uses: actions/upload-artifact@v4
         with:
@@ -1263,6 +1282,12 @@ jobs:
             "-DEXTRA_CONF_FILE=${X}/boards/nucleo_h753zi/nucleo_h753zi.conf" \
             "-DDTC_OVERLAY_FILE=${GITHUB_WORKSPACE}/EDS/boards/nucleo_h753zi/nucleo_h753zi.overlay" \
             "-DEXTRA_DTC_OVERLAY_FILE=${X}/boards/nucleo_h753zi/nucleo_h753zi.overlay"
+
+      # [EDS#52 A1] Flash/RAM cost of the SID 0x29 crypto provider on the
+      # NUCLEO-H753ZI (0x29's bench board): basic_ecu without and with
+      # CONFIG_EDS_AUTH_CRYPTO_PSA, difference in the job summary.
+      - name: Size — SID 0x29 crypto provider on nucleo_h753zi (EDS#52 A1)
+        run: bash EDS/scripts/auth_crypto_size_delta.sh nucleo_h753zi nucleo_h753zi
 
       - name: Verify the NVM partition is wired on every example (EDS#643)
         run: |
@@ -1487,6 +1512,12 @@ jobs:
         run: |
           test -f build/zephyr/zephyr.elf && echo "PASS: .elf" || exit 1
           test -f build/zephyr/zephyr.hex && echo "PASS: .hex" || exit 1
+
+      # [EDS#52 A1] Same measurement on the FRDM-MCXN947. It builds and
+      # verifies here; 0x29 challenges are refused on this board on v3.7.0
+      # (no hardware RNG, #670).
+      - name: Size — SID 0x29 crypto provider on frdm_mcxn947 (EDS#52 A1)
+        run: bash EDS/scripts/auth_crypto_size_delta.sh frdm_mcxn947/mcxn947/cpu0 frdm_mcxn947
 
       # [EDS#642] CAN FD on FlexCAN0: examples/canfd_ecu with its board overlay.
       - name: West build — canfd_ecu on frdm_mcxn947 (CAN FD overlay)

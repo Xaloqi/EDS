@@ -316,6 +316,29 @@ void uds_security_algo_set_rng_cb(uds_algo_rng_cb_t rng_cb);
 uds_algo_rng_cb_t uds_security_algo_get_rng_cb(void);
 
 /**
+ * @brief [EDS#52 A1] Fill a buffer from the 0x27 entropy path.
+ *
+ * Exactly the random source 0x27 uses for its seed nonce: the registered
+ * TRNG callback, and — in development builds only (ALGO_ENTROPY_FAIL_CLOSED
+ * == 0) — the software LFSR when no callback is registered or it fails. In a
+ * production build the LFSR is never used and the call fails closed, as
+ * uds_security_algo_generate_seed() does.
+ *
+ * It exists for one caller: core/eds_auth_crypto.c, when the development
+ * option CONFIG_EDS_AUTH_DEV_LFSR_CHALLENGE lets an 0x29 challenge be built
+ * without a hardware RNG. Every other caller wants the TRNG callback itself.
+ *
+ * @param[out] buf  Destination. Must not be NULL.
+ * @param[in]  len  Number of bytes, 1..255.
+ * @return UDS_STATUS_OK, UDS_STATUS_ERR_NULL_PTR, UDS_STATUS_ERR_INVALID_PARAM
+ *         (len == 0) or UDS_STATUS_ERR_SEC_SEED_UNAVAILABLE (production build,
+ *         no usable TRNG).
+ *
+ * TRACEABILITY: SEC-TRNG-FAILCLOSED-01, EDS#52 (A1)
+ */
+uds_status_t uds_security_algo_fill_random(uint8_t *buf, uint8_t len);
+
+/**
  * @brief Register an OEM key-derivation override.
  *
  * Replaces built-in AES-CMAC when set. Pass NULL to use built-in (default).

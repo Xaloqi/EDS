@@ -59,6 +59,9 @@
  * Generated headers (from diagnostics_config.yaml via codegen.py)
  * -------------------------------------------------------------------------- */
 #include "uds_init.h"
+#if defined(CONFIG_EDS_AUTH_CRYPTO_PSA)
+#include "zephyr_auth_crypto.h"   /* [EDS#52 A1] */
+#endif
 #include "generated_config.h"
 #include "did_handlers.h"
 #if defined(DIAG_BENCH_SLOW_ROUTINE)
@@ -405,6 +408,14 @@ int main(void)
      */
     LOG_WRN("[SEC] Using placeholder AES keys — inject OEM keys before production.");
     (void)uds_security_algo_set_rng_cb(NULL);
+
+#if defined(CONFIG_EDS_AUTH_CRYPTO_PSA)
+    /* [EDS#52 A1] SID 0x29 crypto provider. Logs that challenges will be
+     * refused: basic_ecu registers no RNG callback. */
+    if (eds_auth_crypto_zephyr_init() != UDS_STATUS_OK) {
+        LOG_ERR("SID 0x29 crypto provider init failed");
+    }
+#endif
 
     status = uds_generated_init(can, DIAG_RX_CAN_ID, DIAG_TX_CAN_ID);
     if (status != UDS_STATUS_OK) {

@@ -8,6 +8,25 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ---
 ## [Unreleased]
 
+### Added
+
+- **SID 0x29 crypto provider** (#52, A1; no 0x29 service yet). `core/eds_auth_crypto.c` dispatches ECDSA-P256
+  verification, SHA-256 (EDS's own by default) and challenge randomness (the 0x27 RNG callback by default) to a
+  provider the integrator registers (`eds_auth_crypto_ops_t`). Bindings over mbedTLS 3.6's PSA Crypto API with the
+  p256-m driver: Zephyr (`CONFIG_EDS_AUTH_CRYPTO_PSA`, `platform/zephyr/zephyr_auth_crypto.c`) and a FreeRTOS
+  reference (`platform/freertos/freertos_auth_crypto.c` with its mbedTLS configuration headers), sharing
+  `platform/crypto/eds_auth_crypto_psa.c`. Checked against the 15 NIST CAVP SigVer vectors for P-256/SHA-256 plus
+  malformed signatures and keys, on the host (`tests/auth_crypto_psa/`) and on native_sim
+  (`tests/zephyr_auth_crypto/`). The challenge **fails closed in every build**: no RNG callback, or a failing one,
+  is refused, also in a development build where 0x27 would use its LFSR; `CONFIG_EDS_AUTH_DEV_LFSR_CHALLENGE` allows
+  the LFSR for bring-up and does not compile into a production build. mbedTLS 3.6.0 allocates each imported key,
+  so the bindings give mbedTLS a fixed static arena (512 B); one verify takes one 68-byte block and returns it, and
+  the tests assert that after every verify. Cost on `basic_ecu`: about 10.6 KB flash / 768 B RAM on nucleo_h753zi,
+  7.4 KB / 720 B on frdm_mcxn947 (CI prints its own numbers). `basic_ecu` wires it behind the option, off by
+  default. New status codes `UDS_STATUS_ERR_AUTH_PROVIDER_ABSENT` (0x69) and `_SIGNATURE_INVALID` (0x6A); new
+  `uds_security_algo_fill_random()`. MISRA: six functions join DEV-ACCS-02 (Rule 8.7, documented API; 54 functions,
+  still 43 records); `eds_auth_crypto_get_ops()`/`_reset()` are `EDS_TEST_HOOKS` only. Limits in `SECURITY.md`.
+
 ## [1.32.0] — 2026-11-29
 
 ### Changed
