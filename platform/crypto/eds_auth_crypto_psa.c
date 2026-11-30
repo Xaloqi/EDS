@@ -16,7 +16,9 @@
  *   with the allocator's alignment), freed by psa_destroy_key() before this
  *   function returns. psa_verify_hash() itself allocates nothing (p256-m
  *   driver; no input copies). The allocation comes from mbedTLS's static
- *   arena (MBEDTLS_MEMORY_BUFFER_ALLOC_C), never from the C library heap.
+ *   arena (MBEDTLS_MEMORY_BUFFER_ALLOC_C), never from the C library heap,
+ *   which is not even linked: mbedTLS's default allocator is the refusing
+ *   stub below, not calloc().
  *
  *   Without p256-m (mbedTLS's bignum ECDSA) the same verify allocates about
  *   4 KB in ~64 blocks, which is why the bindings select the driver.
@@ -80,6 +82,23 @@ uds_status_t eds_auth_crypto_psa_verify(const uint8_t *pub,
         st = UDS_STATUS_ERR_PLATFORM;
     }
     return st;
+}
+
+/*
+ * mbedTLS's default allocator (MBEDTLS_PLATFORM_STD_CALLOC/_FREE in both
+ * bindings' configurations): used only before the static arena is installed,
+ * and it refuses. This keeps the C library's calloc/free out of the image.
+ */
+void *eds_mbedtls_calloc_refuse(size_t n, size_t size)
+{
+    (void)n;
+    (void)size;
+    return NULL;
+}
+
+void eds_mbedtls_free_none(void *ptr)
+{
+    (void)ptr;
 }
 
 static const eds_auth_crypto_ops_t k_psa_ops = {

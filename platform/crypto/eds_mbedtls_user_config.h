@@ -52,4 +52,17 @@
 #define MBEDTLS_PSA_KEY_SLOT_COUNT 4
 #endif
 
+/*
+ * mbedTLS's allocator before the static arena is installed (Zephyr installs
+ * it at boot, CONFIG_MBEDTLS_INIT): a stub that refuses, instead of the C
+ * library's calloc/free. Without this the C library allocator is linked into
+ * the image (never called), which on newlib costs ~1.7 KB RAM and ~4 KB flash.
+ * Defined in platform/crypto/eds_auth_crypto_psa.c.
+ */
+#include <stddef.h>
+void *eds_mbedtls_calloc_refuse(size_t n, size_t size);
+void eds_mbedtls_free_none(void *ptr);
+#define MBEDTLS_PLATFORM_STD_CALLOC eds_mbedtls_calloc_refuse
+#define MBEDTLS_PLATFORM_STD_FREE   eds_mbedtls_free_none
+
 #endif /* EDS_MBEDTLS_USER_CONFIG_H */
