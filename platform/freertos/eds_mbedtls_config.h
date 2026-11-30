@@ -37,6 +37,15 @@
 #define MBEDTLS_PLATFORM_MEMORY
 #define MBEDTLS_MEMORY_BUFFER_ALLOC_C
 
+/* Before the arena is installed, mbedTLS's allocator refuses (it never
+ * falls back to the C library's calloc, which is then not linked at all).
+ * Defined in platform/crypto/eds_auth_crypto_psa.c. */
+#include <stddef.h>
+void *eds_mbedtls_calloc_refuse(size_t n, size_t size);
+void eds_mbedtls_free_none(void *ptr);
+#define MBEDTLS_PLATFORM_STD_CALLOC eds_mbedtls_calloc_refuse
+#define MBEDTLS_PLATFORM_STD_FREE   eds_mbedtls_free_none
+
 /* PSA Crypto, randomness from the integrator (EDS's TRNG callback). */
 #define MBEDTLS_PSA_CRYPTO_C
 #define MBEDTLS_PSA_CRYPTO_EXTERNAL_RNG
