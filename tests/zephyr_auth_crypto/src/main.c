@@ -18,6 +18,10 @@
  *   test_arena_released              after every verify the arena holds 0
  *                                    bytes; one verify uses <= 1 block, <= 68 B
  *   test_challenge_refused_without_rng  no RNG callback: refused
+ *   test_cert_chain                  [A2] the test tester certificate verifies
+ *                                    with the root key the build generated
+ *                                    from the PEM (cmake/eds_auth_root_key.cmake);
+ *                                    another root's is refused
  * =============================================================================
  */
 
@@ -28,6 +32,9 @@
 #include "zephyr_auth_crypto.h"
 #include "uds_safety.h"
 #include "p256_sigver_vectors.h"
+#include "eds_auth_cert.h"
+#include "../../auth_cert/test_cert_fixtures.h"
+#include "eds_auth_root_key.h"   /* generated at build time from the test root PEM */
 
 #include <mbedtls/memory_buffer_alloc.h>
 
@@ -99,6 +106,21 @@ ZTEST(eds_auth_crypto_zephyr, test_challenge_refused_without_rng)
     uint8_t ch[16];
 
     zassert_equal(eds_auth_crypto_challenge(ch, sizeof(ch)), UDS_STATUS_ERR_SEC_SEED_UNAVAILABLE);
+}
+
+ZTEST(eds_auth_crypto_zephyr, test_cert_chain)
+{
+    eds_cert_t c;
+
+    zassert_equal(eds_auth_crypto_zephyr_init(), UDS_STATUS_OK);
+    zassert_mem_equal(k_eds_auth_root_pubkey, k_test_root_pub, 65U,
+                      "the build-time header must carry the PEM's key");
+    zassert_equal(eds_cert_parse(k_valid_tester_ok, sizeof(k_valid_tester_ok), k_test_role_oid,
+                                 sizeof(k_test_role_oid), &c), UDS_STATUS_OK);
+    zassert_equal(eds_cert_verify(&c, k_eds_auth_root_pubkey), UDS_STATUS_OK);
+    zassert_equal(eds_cert_parse(k_valid_tester_other_root, sizeof(k_valid_tester_other_root),
+                                 k_test_role_oid, sizeof(k_test_role_oid), &c), UDS_STATUS_OK);
+    zassert_equal(eds_cert_verify(&c, k_eds_auth_root_pubkey), UDS_STATUS_ERR_AUTH_SIGNATURE_INVALID);
 }
 
 ZTEST_SUITE(eds_auth_crypto_zephyr, NULL, NULL, NULL, NULL, NULL);

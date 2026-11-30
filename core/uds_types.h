@@ -215,6 +215,11 @@ typedef enum uds_status {
                                                          digest, malformed signature or
                                                          a public key that is not a
                                                          P-256 point. */
+    UDS_STATUS_ERR_AUTH_CERT_INVALID     = 0x6BU, /**< [EDS#52 A2] The certificate is
+                                                         outside the X.509 profile
+                                                         core/eds_auth_cert.h accepts
+                                                         (the parser's reject reason
+                                                         says which part). */
 
     UDS_STATUS_MAX                                /**< Sentinel — do not use as return value. */
 } uds_status_t;

@@ -359,8 +359,8 @@ jobs:
         run: |
           result=$(bash build_tests.sh 2>&1 | tail -3)
           echo "$result"
-          echo "$result" | grep -q "66 passed, 0 failed" || \
-            (echo "ERROR: Expected '66 passed, 0 failed'" && exit 1)
+          echo "$result" | grep -q "67 passed, 0 failed" || \
+            (echo "ERROR: Expected '67 passed, 0 failed'" && exit 1)
 
       # [#119] Prose-side counterpart of the step above. The step above keeps
       # this workflow honest about the module count; nothing used to keep the
@@ -684,6 +684,30 @@ jobs:
   # run_tsan.sh decides pass, XFAIL and XPASS; the step after it checks from
   # the log that every tsan_*.c file ran, so a test that did not run is not
   # counted as a pass.
+  # [EDS#52 A2] The SID 0x29 certificate parser (core/eds_auth_cert.c) under
+  # libFuzzer + ASan + UBSan, time-boxed, seeded with the test PKI's valid and
+  # malformed certificates. The duration and the number of executions go to the
+  # job summary. A crash, a sanitizer report or a broken invariant (see
+  # tests/fuzz/fuzz_auth_cert.c) fails the job and uploads the input.
+  fuzz-auth-cert:
+    name: "Fuzz — SID 0x29 certificate parser (libFuzzer, 5 min)"
+    runs-on: ubuntu-22.04
+    if: github.event_name != 'schedule'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fuzz the certificate parser for 300 s
+        env:
+          OUT: ${{ runner.temp }}/fuzz-auth-cert
+        run: bash tests/fuzz/run_fuzz_auth_cert.sh 300
+
+      - name: Upload crashing input
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-auth-cert-artifacts
+          path: ${{ runner.temp }}/fuzz-auth-cert/artifacts/
+
   concurrency-tsan:
     name: "Concurrency — ThreadSanitizer (host, tests/concurrency)"
     runs-on: ubuntu-22.04
@@ -1174,6 +1198,7 @@ jobs:
           grep -q "PASS - test_cavp_p256_sha256" auth-crypto-test.log
           grep -q "PASS - test_arena_released" auth-crypto-test.log
           grep -q "PASS - test_challenge_refused_without_rng" auth-crypto-test.log
+          grep -q "PASS - test_cert_chain" auth-crypto-test.log
           grep -q "PROJECT EXECUTION SUCCESSFUL" auth-crypto-test.log
 
       - name: Upload native_sim binary

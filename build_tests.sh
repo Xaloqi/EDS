@@ -320,6 +320,7 @@ STACK_SRCS=(
     "${ROOT}/platform/uds_image_policy.c"         # [#232] Image policy singleton
     "${ROOT}/platform/uds_sha256.c"               # [#232 Phase 2] Streaming SHA-256
     "${ROOT}/core/eds_auth_crypto.c"              # [EDS#52 A1] SID 0x29 crypto provider dispatch
+    "${ROOT}/core/eds_auth_cert.c"                # [EDS#52 A2] SID 0x29 certificate parser
     "${ROOT}/platform/uds_mcuboot_image.c"        # [#232 Phase 2] MCUboot hdr/TLV parser
     # Transport
     "${ROOT}/transport/isotp.c"
@@ -469,6 +470,10 @@ TESTS=(
     test_auth_crypto
     # Same module with the development LFSR option (see extra_flags_for_test).
     test_auth_crypto_dev_lfsr
+    # [EDS#52 A2] Bounded X.509 DER parser for the 0x29 profile: valid
+    # fixtures, the malformed corpus (each refused for its own reason), every
+    # truncation. The chain check with real ECDSA is in tests/auth_crypto_psa/.
+    test_auth_cert
     test_mcuboot_image
     # [#302] diag_mutex_t/diag_timer_t/diag_wdt_t opaque-storage alignment —
     # host-testable via plain C11 _Alignof even though the actual fault only

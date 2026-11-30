@@ -28,6 +28,10 @@
  *                 allocator alignment; MBEDTLS_MEMORY_DEBUG counters).
  *   TC-AUTHC-005  No provider registered: a valid vector is refused with
  *                 UDS_STATUS_ERR_AUTH_PROVIDER_ABSENT.
+ *   TC-AUTHC-006  [A2] One-level chain check (core/eds_auth_cert.c): the
+ *                 test tester certificate verifies with the test root key;
+ *                 one signed by another root, and one with a TBS byte
+ *                 changed after signing, are refused (EDS_CERT_REJ_SIGNATURE).
  *
  * Built and run by tests/auth_crypto_psa/run.sh.
  * =============================================================================
@@ -41,6 +45,8 @@
 #include "freertos_auth_crypto.h"
 #include "uds_safety.h"
 #include "p256_sigver_vectors.h"
+#include "eds_auth_cert.h"
+#include "../auth_cert/test_cert_fixtures.h"
 
 #include <mbedtls/memory_buffer_alloc.h>
 
@@ -147,6 +153,31 @@ int main(void)
     CHECK(verify_counted(pub, 65, digest, ok->sig, 64) == UDS_STATUS_ERR_AUTH_SIGNATURE_INVALID, "zero point");
     CHECK(verify_counted(&ok->pub[1], 64, digest, ok->sig, 64) == UDS_STATUS_ERR_AUTH_SIGNATURE_INVALID, "64-byte key");
     CHECK(verify_counted(ok->pub, 65, digest, ok->sig, 63) == UDS_STATUS_ERR_AUTH_SIGNATURE_INVALID, "63-byte sig");
+
+    /* TC-AUTHC-006: one-level chain check with the test PKI. */
+    {
+        static uint8_t tampered[sizeof(k_valid_tester_ok)];
+        eds_cert_t c;
+        const uint8_t *cn;
+
+        CHECK(eds_cert_parse(k_valid_tester_ok, sizeof(k_valid_tester_ok), k_test_role_oid,
+                             sizeof(k_test_role_oid), &c) == UDS_STATUS_OK, "parse tester_ok");
+        CHECK(eds_cert_verify(&c, k_test_root_pub) == UDS_STATUS_OK, "tester_ok must verify with the root");
+        CHECK(eds_cert_parse(k_valid_tester_other_root, sizeof(k_valid_tester_other_root),
+                             k_test_role_oid, sizeof(k_test_role_oid), &c) == UDS_STATUS_OK, "parse");
+        CHECK(eds_cert_verify(&c, k_test_root_pub) == UDS_STATUS_ERR_AUTH_SIGNATURE_INVALID &&
+              c.reject == EDS_CERT_REJ_SIGNATURE, "another root's certificate must be refused");
+        memcpy(tampered, k_valid_tester_ok, sizeof(tampered));
+        CHECK(eds_cert_parse(tampered, sizeof(tampered), k_test_role_oid, sizeof(k_test_role_oid),
+                             &c) == UDS_STATUS_OK, "parse");
+        cn = c.subject;   /* change one character of the subject name */
+        tampered[(size_t)(cn - tampered) + c.subject_len - 1U] ^= 0x01U;
+        CHECK(eds_cert_parse(tampered, sizeof(tampered), k_test_role_oid, sizeof(k_test_role_oid),
+                             &c) == UDS_STATUS_OK, "tampered still parses");
+        CHECK(eds_cert_verify(&c, k_test_root_pub) == UDS_STATUS_ERR_AUTH_SIGNATURE_INVALID,
+              "a changed subject must fail the chain check");
+        printf("TC-AUTHC-006 chain: tester_ok verified; other root and changed subject refused\n");
+    }
 
     /* TC-AUTHC-005 */
     eds_auth_crypto_reset();

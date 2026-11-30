@@ -389,6 +389,7 @@ set(DIAG_STACK_SRCS
     "${DIAG_PLATFORM}/uds_image_policy.c"  # [#232] Image verification policy singleton
     "${DIAG_PLATFORM}/uds_sha256.c"        # [#232 Phase 2] Streaming SHA-256
     "${DIAG_CORE}/eds_auth_crypto.c"       # [EDS#52 A1] SID 0x29 crypto provider dispatch
+    "${DIAG_CORE}/eds_auth_cert.c"         # [EDS#52 A2] SID 0x29 certificate parser
     "${DIAG_PLATFORM}/uds_mcuboot_image.c" # [#232 Phase 2] MCUboot hdr/TLV parser
     # Transport
     "${DIAG_TRANSPORT}/isotp.c"
@@ -817,6 +818,11 @@ add_diag_test(test_auth_crypto_dev_lfsr
         "${TEST_UNIT_DIR}/test_auth_crypto_dev_lfsr.c"
     DEFINES
         EDS_AUTH_DEV_LFSR_CHALLENGE=1
+)
+# test_auth_cert  [EDS#52 A2] core/eds_auth_cert.c, the 0x29 certificate parser.
+add_diag_test(test_auth_cert
+    SOURCES
+        "${TEST_UNIT_DIR}/test_auth_cert.c"
 )
 
 # ---------------------------------------------------------------------------

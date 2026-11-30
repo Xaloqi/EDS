@@ -3,7 +3,7 @@
 # Copyright (c) 2026 Xaloqi
 #
 # tests/auth_crypto_psa/run.sh — build and run the SID 0x29 crypto provider
-# host test (EDS#52 A1) against mbedTLS 3.6.0 with the FreeRTOS reference
+# host test (EDS#52 A1; certificate chain check A2) against mbedTLS 3.6.0 with the FreeRTOS reference
 # configuration. Needs an mbedTLS 3.6.0 source tree:
 #
 #   MBEDTLS_DIR=<west-workspace>/modules/crypto/mbedtls bash tests/auth_crypto_psa/run.sh
@@ -40,6 +40,7 @@ ar rcs "$OUT/libmbedtls_eds.a" "$OUT"/mbedtls/*.o
   -I"$ROOT/core" -I"$ROOT/config" -I"$ROOT/transport" -I"$ROOT/examples/basic_ecu/generated" -I"$ROOT/platform" -I"$ROOT/platform/crypto" -I"$ROOT/tests/auth_crypto_psa" \
   "$ROOT/tests/auth_crypto_psa/test_auth_crypto_psa.c" \
   "$ROOT/core/eds_auth_crypto.c" \
+  "$ROOT/core/eds_auth_cert.c" \
   "$ROOT/platform/uds_sha256.c" \
   "$ROOT/platform/crypto/eds_auth_crypto_psa.c" \
   "$ROOT/platform/freertos/freertos_auth_crypto.c" \

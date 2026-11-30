@@ -1506,6 +1506,7 @@ MISRA_DEVIATIONS: List[Dict[str, Any]] = [
             "Risk: NONE — external linkage is the architectural boundary."
         ),
         "files":       [
+            "core/eds_auth_cert.c",
             "core/eds_auth_crypto.c",
             "core/uds_safety.c",
             "core/uds_security.c",
@@ -1539,6 +1540,8 @@ MISRA_DEVIATIONS: List[Dict[str, Any]] = [
             "eds_auth_crypto_sha256",            # [EDS#52 A1] SID 0x29 API (A3 calls it)
             "eds_auth_crypto_challenge",         # [EDS#52 A1] SID 0x29 API (A3 calls it)
             "eds_auth_crypto_get_lfsr_challenge_count",  # [EDS#52 A1] field counter, like the TRNG one
+            "eds_cert_parse",                    # [EDS#52 A2] SID 0x29 API (A3 calls it)
+            "eds_cert_verify",                   # [EDS#52 A2] SID 0x29 API (A3 calls it)
             "uds_security_algo_keys_are_placeholder",
             "uds_security_nvm_load",
             "uds_security_nvm_save",
