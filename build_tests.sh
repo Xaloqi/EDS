@@ -984,6 +984,32 @@ else
 fi
 echo ""
 
+# [EDS#673] CASE B: the same production build with each key source. APP and OTP
+# take their keys at run time, so the gate must let them compile (the runtime
+# guard, generated Step 7.1, checks the keys). PLACEHOLDER must still fail.
+for crit4_src in APP OTP PLACEHOLDER; do
+    crit4_src_out=$(
+        gcc -std=c11 -c -DCONFIG_DIAG_PLACEHOLDER_KEYS_ONLY=0 "-DCONFIG_EDS_KEYS_${crit4_src}=1" \
+            -DEDS_MSG_BUF_MAX_STACK_BYTES=8192 \
+            "${INCLUDES[@]}" "${ROOT}/core/uds_security_algo.c" -o "${CRIT4_TMP_OBJ}" 2>&1
+    ) && crit4_src_rc=0 || crit4_src_rc=$?
+    rm -f "${CRIT4_TMP_OBJ}"
+
+    if [[ "${crit4_src}" == "PLACEHOLDER" ]]; then
+        if [[ ${crit4_src_rc} -ne 0 ]] && echo "${crit4_src_out}" | grep -q "SEC-KEY-GATE-01"; then
+            echo "  PASS: production build with CONFIG_EDS_KEYS_PLACEHOLDER still FAILS (SEC-KEY-GATE-01)."
+            continue
+        fi
+    elif [[ ${crit4_src_rc} -eq 0 ]]; then
+        echo "  PASS: production build with CONFIG_EDS_KEYS_${crit4_src} compiles."
+        continue
+    fi
+    echo "  FAIL: production build with CONFIG_EDS_KEYS_${crit4_src}, rc=${crit4_src_rc}:"
+    echo "${crit4_src_out}" | sed 's/^/        /'
+    CRIT4_FAIL=1
+done
+echo ""
+
 # ---------------------------------------------------------------------------
 # [EDS#215] Negative compile test — FreeRTOS RAM-stub flash production guard.
 #

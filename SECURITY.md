@@ -119,12 +119,12 @@ deployment of placeholder keys, both derived from a single shared build-mode pri
 `EDS_BUILD_IS_PRODUCTION` (`core/uds_security_algo.h`, `[SEC-BUILD-MODE-01]`, issue #84):
 
 - **Compile-time gate** (`[SEC-KEY-GATE-01]` / CRIT-4, `core/uds_security_algo.c`):
-  a production build (`EDS_BUILD_IS_PRODUCTION == 1`) now **actually refuses to
-  compile** — an unconditional `#error` — while `core/uds_security_algo.c` still
-  contains the compile-time placeholder key data. This is not conditional on
-  detecting the specific placeholder byte pattern; it forces the integrator to
-  affirmatively prove intent (inject real keys via `uds_security_algo_set_level_key()`,
-  or edit the key array in a secure build) before a production flag is honoured.
+  a production build (`EDS_BUILD_IS_PRODUCTION == 1`) **refuses to compile** (`#error`)
+  unless it selects a run-time key source, `CONFIG_EDS_KEYS_APP` or `CONFIG_EDS_KEYS_OTP`
+  (#673). The gate does not read the key bytes. With `CONFIG_EDS_KEYS_PLACEHOLDER` (the
+  default), and on platforms without that Kconfig choice, it fires. With `APP` or `OTP`
+  the runtime guard below is the check; an application that does not call the generated
+  init must call `uds_security_algo_keys_are_placeholder()` itself.
 - **Runtime guard** in the generated init sequence (Step 7.1): refuses to start
   (`UDS_STATUS_ERR_CONDITIONS_NOT_MET`) if `uds_security_algo_keys_are_placeholder()`
   still reports placeholder keys in a production build.

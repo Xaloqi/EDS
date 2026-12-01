@@ -160,6 +160,13 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **A production build that takes its keys at run time compiles** (#673). `SEC-KEY-GATE-01` fired on every
+  production build, so setting `CONFIG_DIAG_PLACEHOLDER_KEYS_ONLY=n` never produced an image. With
+  `CONFIG_EDS_KEYS_APP` or `CONFIG_EDS_KEYS_OTP` the `#error` no longer fires and the runtime guard (generated
+  Step 7.1, unchanged) refuses to start while a key is still a placeholder or no RNG callback is registered. With
+  `CONFIG_EDS_KEYS_PLACEHOLDER`, and on builds without the key-source choice, it still fires. Host probes for all
+  three in `build_tests.sh`.
+
 - **A DoIP disconnect no longer aborts a pending job another transport started** (#664, #197). In a session no
   request opened (DEFAULT, nobody owns it), a DoIP tester dropping its connection ran the end-of-session resets for
   that source, which include aborting the pending job: a deferred routine a CAN tester had started was cut off. The

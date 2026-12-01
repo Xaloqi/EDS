@@ -222,10 +222,14 @@ config DIAG_PLACEHOLDER_KEYS_ONLY
 	  seed and gain full diagnostic access to the ECU.
 	  !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
 
-	  When set to 'n', the build fails at compile time with a #error if
-	  the placeholder key pattern is detected in uds_security_algo.c.
+	  When set to 'n' while the key source is CONFIG_EDS_KEYS_PLACEHOLDER,
+	  the build fails at compile time with a #error (SEC-KEY-GATE-01).
+	  With CONFIG_EDS_KEYS_APP or CONFIG_EDS_KEYS_OTP it compiles, and
+	  uds_generated_init() refuses to start while a key is still a
+	  placeholder or no RNG callback is registered.
 	  OEM integration steps (required before setting this to 'n'):
-	    1. Set CONFIG_DIAG_PLACEHOLDER_KEYS_ONLY=n in production prj.conf.
+	    1. Set CONFIG_DIAG_PLACEHOLDER_KEYS_ONLY=n and select
+	       CONFIG_EDS_KEYS_APP or CONFIG_EDS_KEYS_OTP in production prj.conf.
 	    2. Before calling uds_generated_init(), inject real keys:
 	         uds_security_algo_set_rng_cb(my_trng_cb);
 	         uds_security_algo_set_level_key(0x01U, otp_key_level1_16bytes);
