@@ -1133,6 +1133,14 @@ jobs:
             && echo "PASS: zephyr.exe produced" \
             || (echo "FAIL: zephyr.exe not found" && exit 1)
 
+      # [#674] basic_ecu registers no RNG callback: the boot log says so, once.
+      - name: Boot log reports the LFSR seed fallback exactly once (#674)
+        run: |
+          timeout 3 build/zephyr/zephyr.exe > "${RUNNER_TEMP}/boot.log" 2>&1 || true
+          n=$(grep -c 'LFSR seed fallback active' "${RUNNER_TEMP}/boot.log" || true)
+          test "${n}" = "1" \
+            || (cat "${RUNNER_TEMP}/boot.log"; echo "FAIL: expected 1 line, got ${n}" && exit 1)
+
       # [#511] A CAN build on a board whose conf does not set CONFIG_REBOOT must
       # still link: EDS's Kconfig turns REBOOT on for every Zephyr build (before
       # #511 only for socket builds, and this failed with an undefined sys_reboot).
