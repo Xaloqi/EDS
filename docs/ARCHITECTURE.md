@@ -378,13 +378,13 @@ Added in v1.6.0. Implements the ECU (entity) side of the DoIP diagnostics protoc
 | DoIP header version check | — | ✅ Implemented | Version 0x02, inverse byte 0xFD validated on every frame (0x02 is the ISO 13400-2:2012 protocol version) |
 | Generic header NACK (TCP) | 0x0000 | ✅ Implemented | [EDS#571] 0x00 bad pattern (then close), 0x01 unknown type (message discarded, connection kept), 0x02 too large (then close, see `doip_server.c`), 0x04 invalid length for the type (then close) |
 | Routing Activation Request | 0x0005 | ✅ Implemented | Activation type 0x00 (Default) only |
-| Routing Activation Response | 0x0006 | ✅ Implemented | Response codes 0x00 (denied), 0x10 (OK), 0x11 (already active) |
-| Alive Check Request | 0x0007 | ✅ Implemented | Handled without routing activation requirement |
+| Routing Activation Response | 0x0006 | ✅ Implemented | Response codes 0x00 (denied), 0x01 (all sockets registered and active: a second tester while the current one passed an alive check, [EDS#409]), 0x10 (OK), 0x11 (already active) |
+| Alive Check Request | 0x0007 | ✅ Implemented | Answered without routing activation requirement. [EDS#409] Also sent: when a second tester connects, the current one gets 0x0007 and has `DOIP_ALIVE_CHECK_TIMEOUT_MS` (500 ms, ISO A_DoIP_Alive_Check) to send any frame, or it is closed and the second tester takes the slot |
 | Alive Check Response | 0x0008 | ✅ Implemented | 2-byte source-address field per ISO 13400-2:2019 Table 28 ([EDS#368](https://github.com/Xaloqi/EDS/issues/368), fixed); pre-activation sends 0x0000 (no tester yet accepted — see `doip_send_alive_check_response()`'s comment) |
 | Diagnostic Message | 0x8001 | ✅ Implemented | Source/target address validation → `uds_server_process_request()` |
 | Diagnostic Message Positive Ack | 0x8002 | ✅ Implemented | Sent before UDS dispatch per ISO 13400-2 §9.5 |
 | Diagnostic Message Negative Ack | 0x8003 | ✅ Implemented | NACK codes: 0x03 (invalid src), 0x04 (unknown tgt), 0x05 (too large), 0x07 (not routed) |
-| Single active TCP connection | — | ✅ Implemented | Sequential accept; routing state reset on new connection |
+| Single active TCP connection | — | ✅ Implemented | Sequential accept; routing state reset on new connection. [EDS#409] Contention: alive check, then replace a dead tester or refuse the newcomer with 0x01 |
 | UDP socket on port 13400 | — | ✅ Implemented | [EDS#392] On by default (`CONFIG_EDS_DOIP_DISCOVERY` / `EDS_DOIP_DISCOVERY`); served on the server thread, waited on together with TCP |
 | Vehicle Identification Request | 0x0001 | ✅ Implemented | Accepts version 0x02, or the 0xFF default version testers use for this request; answered to the requester's address and port |
 | Vehicle Identification Request w/ EID | 0x0002 | ✅ Implemented | Answered only if the EID matches, otherwise silence |

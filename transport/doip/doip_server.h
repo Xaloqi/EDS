@@ -84,6 +84,7 @@ extern "C" {
 
 /** Routing activation response codes (ISO 13400-2 Table 25). */
 #define DOIP_RA_RESP_DENIED        (0x00U) /**< Denied — unknown source address. */
+#define DOIP_RA_RESP_NO_SOCKET     (0x01U) /**< Denied — all sockets registered and active (EDS#409). */
 #define DOIP_RA_RESP_OK            (0x10U) /**< Routing activation successful. */
 #define DOIP_RA_RESP_OK_CONFIRMED  (0x11U) /**< Already activated. */
 
@@ -150,8 +151,12 @@ extern "C" {
 /** TCP listen() backlog — the number of pending inbound connections the
  * platform accept queue will hold. This is NOT the number of connections
  * served concurrently: eds_doip_server_run() handles one connection at a
- * time (serial model, see eds_doip_server_run() below) — a queued client
- * waits until the current one closes before tcp_accept() picks it up. */
+ * time (serial model, see eds_doip_server_run() below). [EDS#409] While a
+ * tester is connected, the server takes one queued client at a time, reads
+ * its routing activation and runs the ISO 13400-2 alive check on the
+ * current tester: a tester that does not answer is closed and the queued
+ * one takes the slot; a tester that answers keeps it, and the queued one is
+ * refused with routing activation response 0x01. */
 #ifndef DOIP_MAX_CONNECTIONS
 #define DOIP_MAX_CONNECTIONS    (4U)
 #endif
@@ -207,10 +212,10 @@ extern "C" {
  *     one sending frames continuously holds the slot indefinitely;
  *   - a peer that closes or resets its socket is dropped at once, since
  *     only DOIP_TCP_RECV_TIMEOUT counts as idleness.
- * A deployment where a second tester must never wait minutes should lower
- * DOIP_GENERAL_INACTIVITY_POLLS. Releasing a dead connection the moment
- * another tester arrives (ISO's alive check on socket contention) would
- * need the serial server to accept a second socket and is not implemented.
+ *   - [EDS#409] when a second tester connects, the current one gets an
+ *     alive check (DOIP_ALIVE_CHECK_TIMEOUT_MS); a quiet or dead tester
+ *     that does not answer loses the slot then, not after these bounds.
+ *     So these bounds now matter only while nobody else is waiting.
  */
 
 /** [EDS#400] Per-read timeout in ms while waiting for a new frame. Also the
@@ -255,6 +260,33 @@ extern "C" {
 #define DOIP_TCP_SEND_TIMEOUT_MS (2000U)
 #endif
 
+/**
+ * [EDS#409] ISO 13400-2 A_DoIP_Alive_Check: how long the current tester has
+ * to answer an alive check request (0x0007), with 0x0008 or with any other
+ * frame, once a second tester is waiting. A tester that does not answer in
+ * time is closed and the waiting tester takes the slot. Frames that arrive
+ * meanwhile are served as usual.
+ */
+#ifndef DOIP_ALIVE_CHECK_TIMEOUT_MS
+#define DOIP_ALIVE_CHECK_TIMEOUT_MS (500U)
+#endif
+
+/**
+ * [EDS#409] How long the server reads a waiting tester's routing activation
+ * request, from the moment it takes the tester from the listen backlog. The
+ * current tester is not served during this read, so it is short; a tester
+ * sends its routing activation request right after connecting. A waiting
+ * tester that sends no valid request within it is closed unanswered and
+ * counts toward the EDS#218 reconnect threshold.
+ */
+#ifndef DOIP_WAITING_RA_TIMEOUT_MS
+#define DOIP_WAITING_RA_TIMEOUT_MS (500U)
+#endif
+
+#if (DOIP_ALIVE_CHECK_TIMEOUT_MS == 0U) || (DOIP_WAITING_RA_TIMEOUT_MS == 0U)
+#error "DoIP alive check bounds must be non-zero (EDS#409)"
+#endif
+
 #if (DOIP_IDLE_POLL_MS == 0U) || (DOIP_INITIAL_INACTIVITY_POLLS == 0U) || \
     (DOIP_GENERAL_INACTIVITY_POLLS == 0U) || (DOIP_MAX_CONNECTION_IDLE_POLLS == 0U) || \
     (DOIP_TCP_SEND_TIMEOUT_MS == 0U)
@@ -296,9 +328,10 @@ extern "C" {
  *
  * ASSUMPTION, KNOWN TO BE FALSE IN PART: 30 minutes bounds total connection
  * lifetime, which assumes no legitimate session exceeds it. Long workshop
- * sessions do, and are cut. It exists only until EDS#409 makes eviction
- * demand-driven (alive check when a second tester arrives), which can tell
- * a long session from a squatter. A firmware download is not at risk: 2 MB
+ * sessions do, and are cut. EDS#409 added the demand-driven half (an alive
+ * check when a second tester arrives), which replaces a dead tester at once
+ * but cannot tell a long session from a live squatter, so this bound
+ * stays. A firmware download is not at risk: 2 MB
  * transfers in well under a minute.
  *
  * Replaces DOIP_MAX_CONNECTION_FRAMES (500), which counted frames as a
@@ -457,6 +490,13 @@ typedef struct eds_doip_platform_ops {
      * @brief Accept the next incoming client connection.
      *
      * Blocks until a client connects or timeout_ms elapses.
+     *
+     * [EDS#409] Also called with timeout_ms == 0 while a tester is
+     * connected, to take a second tester from the backlog: it must then
+     * return at once (a poll), with a negative value when nobody waits.
+     * Both in-tree bindings poll with timeout_ms. A binding that ignored
+     * timeout_ms and blocked would stall the connected tester until
+     * someone else connects.
      *
      * @param[in]  server_ctx  Server socket handle from tcp_listen().
      * @param[out] conn_ctx    Opaque handle for the accepted connection.
@@ -673,6 +713,12 @@ typedef struct doip_server_state {
     uint32_t udp_dropped;         /**< Read and dropped by the reply rate cap. */
     uint32_t udp_send_failed;     /**< udp_sendto() failures, announcements included. */
     uint32_t announcements_sent;
+    /** [EDS#409] Alive check on contention. Diagnostic counters, never
+     * reset except at init. */
+    uint32_t alive_checks_sent;   /**< 0x0007 sent because a tester was waiting. */
+    uint32_t testers_replaced;    /**< Current tester closed, waiting one adopted. */
+    uint32_t testers_refused;     /**< Waiting tester answered 0x01 and closed. */
+    uint32_t waiting_dropped;     /**< Waiting tester closed: no valid routing activation. */
 } doip_server_state_t;
 
 /* ============================================================================

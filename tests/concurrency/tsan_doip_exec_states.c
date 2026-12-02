@@ -317,7 +317,12 @@ static int mock_tcp_accept(void *server_ctx, void **conn_ctx, uint32_t timeout_m
 {
     int rc = -1;
 
-    (void)server_ctx; (void)timeout_ms;
+    (void)server_ctx;
+    /* [EDS#409] The server's non-blocking check for a second tester while
+     * one is connected: none waits here, as a binding's poll reports. */
+    if (timeout_ms == 0U) {
+        return -11;
+    }
     (void)pthread_mutex_lock(&s_ev);
     s_idle = 1;
     (void)pthread_cond_broadcast(&s_cv);

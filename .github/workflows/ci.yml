@@ -3987,6 +3987,13 @@ jobs:
           python3 scripts/doip_discovery_probe.py build-zeth-on/zephyr/zephyr.exe
           python3 scripts/doip_discovery_probe.py build-zeth-off/zephyr/zephyr.exe --expect-off
 
+      # [EDS#409] Two testers, one slot: a live tester keeps it and the
+      # newcomer gets routing activation response 0x01; a tester frozen with
+      # SIGSTOP (a pulled cable, no FIN/RST) fails the alive check and the
+      # newcomer takes over. Same TAP as the step above.
+      - name: Alive check on contention, two testers over the TAP (EDS#409)
+        run: python3 scripts/doip_alive_check_probe.py build-zeth-on/zephyr/zephyr.exe
+
       - name: Upload ECU binary artifact
         uses: actions/upload-artifact@v4
         if: always()
