@@ -76,6 +76,13 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   `motor_controller_ecu`, `vehicle_state_ecu`). The six that logged it from `main.c` no longer do, so each build has
   one line. A project that generates its own `uds_init.c` gets it by re-running codegen with the updated templates.
 
+- **A production build that takes its keys at run time compiles** (#673). `SEC-KEY-GATE-01` fired on every
+  production build, so setting `CONFIG_DIAG_PLACEHOLDER_KEYS_ONLY=n` never produced an image. With
+  `CONFIG_EDS_KEYS_APP` or `CONFIG_EDS_KEYS_OTP` the `#error` no longer fires and the runtime guard (generated
+  Step 7.1, unchanged) refuses to start while a key is still a placeholder or no RNG callback is registered. With
+  `CONFIG_EDS_KEYS_PLACEHOLDER`, and on builds without the key-source choice, it still fires. Host probes for all
+  three in `build_tests.sh`.
+
 ## [1.32.0] — 2026-11-29
 
 ### Changed

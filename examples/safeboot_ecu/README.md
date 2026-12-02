@@ -147,8 +147,10 @@ SecurityAccess answers with, and an all-zero or all-`0xFF` key is refused. A bui
 for the FRDM-MCXN947 links the board's real OTP driver, and is not run. No fuse has been read or
 burnt on a board by EDS.
 
-A production build (`CONFIG_DIAG_PLACEHOLDER_KEYS_ONLY=n`) still stops at the `SEC-KEY-GATE-01`
-compile-time gate whichever source is selected ([#673](https://github.com/Xaloqi/EDS/issues/673)).
+A production build (`CONFIG_DIAG_PLACEHOLDER_KEYS_ONLY=n`) compiles past the `SEC-KEY-GATE-01`
+compile-time gate with `CONFIG_EDS_KEYS_APP` or `CONFIG_EDS_KEYS_OTP`, and not with the placeholder
+source. At start-up the generated init refuses to run if a level key was not installed or no RNG
+callback is registered.
 This example does not build for the FRDM-MCXN947: it has no MCUboot slot partitions there, so the
 FRDM build in CI is the key-source test app, which calls the same `zephyr_key_source.c`.
 

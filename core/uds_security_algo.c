@@ -138,6 +138,15 @@
  * EDS_BUILD_IS_PRODUCTION=0) in that build only — with a deviation record
  * filed per your ASIL-B change control process.
  *
+ * KEY SOURCE [EDS#673]: a build that selects CONFIG_EDS_KEYS_APP or
+ * CONFIG_EDS_KEYS_OTP (Kconfig choice EDS_KEYS_SOURCE, #56) declares that
+ * its keys arrive at run time, so this #error does not apply and the
+ * runtime guard above decides. CONFIG_EDS_KEYS_PLACEHOLDER, and a build with
+ * no key-source symbol at all (FreeRTOS, bare metal), still stop here.
+ * An application that selects APP or OTP and does not call the generated
+ * uds_generated_init() must call uds_security_algo_keys_are_placeholder()
+ * itself: nothing else checks the keys.
+ *
  * BUILD-MODE DERIVATION: see EDS_BUILD_IS_PRODUCTION in
  * uds_security_algo.h (SEC-BUILD-MODE-01) for the full four-case
  * derivation, including the Zephyr autoconf.h omission quirk that made
@@ -175,13 +184,14 @@
  * TRACEABILITY: SEC-KEY-GATE-01 / CRIT-4
  * ============================================================================= */
 
-#if EDS_BUILD_IS_PRODUCTION && !defined(UNIT_TEST)
+#if EDS_BUILD_IS_PRODUCTION && !defined(CONFIG_EDS_KEYS_APP) && \
+    !defined(CONFIG_EDS_KEYS_OTP) && !defined(UNIT_TEST)
 #error "[SEC-KEY-GATE-01] Production build declared (EDS_BUILD_IS_PRODUCTION=1) "\
-       "but placeholder keys are still present in uds_security_algo.c. "\
-       "Inject real OEM keys via uds_security_algo_set_level_key() before "\
-       "building production firmware, then set CONFIG_DIAG_PLACEHOLDER_KEYS_ONLY=n "\
-       "in your production prj.conf (or the FreeRTOS/EDS_BUILD_IS_PRODUCTION "\
-       "equivalent for non-Zephyr builds)."
+       "but no run-time key source is selected, so the image would carry the "\
+       "placeholder keys in uds_security_algo.c. Zephyr: select "\
+       "CONFIG_EDS_KEYS_APP or CONFIG_EDS_KEYS_OTP and install real keys with "\
+       "uds_security_algo_set_level_key() before uds_generated_init(). Other "\
+       "platforms: see this file's SEC-KEY-GATE-01 comment."
 #endif
 
 /* =============================================================================
