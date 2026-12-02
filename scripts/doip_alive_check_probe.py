@@ -19,7 +19,9 @@ Network: the TAP "zeth" must exist and be up as 192.0.2.2/24 before the ECU
 starts (as for scripts/doip_discovery_probe.py).
 
 Usage: doip_alive_check_probe.py <path/to/zephyr.exe>
-       doip_alive_check_probe.py --hold     (internal: the child tester)
+       doip_alive_check_probe.py --ecu <ip>   (a board already running: no
+                                               ECU is started; bench use)
+       doip_alive_check_probe.py --hold       (internal: the child tester)
 Exit status 0 if every check passed.
 """
 import os
@@ -162,7 +164,10 @@ def diag_request(sock, sa, uds, frames=None, timeout=3.0):
 
 
 def hold():
-    """Child tester: activate, report, then answer alive checks until closed."""
+    """Child tester: activate, report, then answer alive checks until closed.
+    The ECU address comes from the parent in EDS_PROBE_ECU_IP."""
+    global ECU_IP
+    ECU_IP = os.environ.get("EDS_PROBE_ECU_IP", ECU_IP)
     s = connect()
     code, _ = routing_activation(s, TESTER_A, 3.0)
     print(f"READY {code}", flush=True)
@@ -207,7 +212,8 @@ def scenario_live():
 
 def scenario_dead():
     child = subprocess.Popen([sys.executable, os.path.abspath(__file__), "--hold"],
-                             stdout=subprocess.PIPE, text=True)
+                             stdout=subprocess.PIPE, text=True,
+                             env=dict(os.environ, EDS_PROBE_ECU_IP=ECU_IP))
     try:
         line = child.stdout.readline().strip()
         check("dead: tester A activated (child process)", line == "READY 16", line)
@@ -240,13 +246,18 @@ def scenario_dead():
 
 
 def main():
+    global ECU_IP
     if len(sys.argv) == 2 and sys.argv[1] == "--hold":
         return hold()
-    if len(sys.argv) != 2:
+    if len(sys.argv) == 3 and sys.argv[1] == "--ecu":
+        ECU_IP = sys.argv[2]
+        ecu = None
+    elif len(sys.argv) == 2:
+        ecu = subprocess.Popen([sys.argv[1]], stdout=subprocess.PIPE,
+                               stderr=subprocess.STDOUT, text=True)
+    else:
         print(__doc__)
         return 2
-    ecu = subprocess.Popen([sys.argv[1]], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                           text=True)
     try:
         deadline = time.monotonic() + 30.0
         up = False
@@ -256,18 +267,19 @@ def main():
                 up = True
             except OSError:
                 time.sleep(0.5)
-        check("ECU listening on the TAP", up)
+        check(f"ECU listening on {ECU_IP}:{PORT}", up)
         if up:
             time.sleep(2.5)   # let the probe connection's initial inactivity run out
             scenario_live()
             time.sleep(0.5)
             scenario_dead()
     finally:
-        ecu.terminate()
-        try:
-            ecu.wait(timeout=5.0)
-        except subprocess.TimeoutExpired:
-            ecu.kill()
+        if ecu is not None:
+            ecu.terminate()
+            try:
+                ecu.wait(timeout=5.0)
+            except subprocess.TimeoutExpired:
+                ecu.kill()
     ok = all(results) and bool(results)
     print(f"{'PASS' if ok else 'FAIL'}: {sum(results)}/{len(results)} checks", flush=True)
     return 0 if ok else 1
