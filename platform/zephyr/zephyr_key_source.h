@@ -4,8 +4,8 @@
  * FILE: platform/zephyr/zephyr_key_source.h
  *
  * PURPOSE: Zephyr binding of the SecurityAccess key source (EDS#56): picks the
- *          source from CONFIG_EDS_KEYS_PLACEHOLDER / _APP / _OTP and installs
- *          the level keys through platform/eds_key_source.h.
+ *          source from CONFIG_EDS_KEYS_PLACEHOLDER / _APP / _OTP / _HSM and
+ *          installs the level keys through platform/eds_key_source.h.
  */
 
 #ifndef ZEPHYR_KEY_SOURCE_H
@@ -25,6 +25,10 @@ extern "C" {
  * CONFIG_EDS_KEYS_OTP        : keys from otp_read() at the configured offsets
  *                              (needs Zephyr 4.4 or newer; the devicetree alias
  *                              eds-keys-otp names the OTP device).
+ * CONFIG_EDS_KEYS_HSM        : installs no keys. The application registers
+ *                              uds_security_algo_set_derive_cb() before
+ *                              uds_generated_init(); without it a production
+ *                              start-up refuses.
  *
  * A key that cannot be read, or reads all 0x00 or all 0xFF, is refused and
  * logged; SecurityAccess then stays locked on every level.

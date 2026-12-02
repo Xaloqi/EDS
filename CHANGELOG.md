@@ -83,6 +83,16 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   `CONFIG_EDS_KEYS_PLACEHOLDER`, and on builds without the key-source choice, it still fires. Host probes for all
   three in `build_tests.sh`.
 
+- **A production build that offloads key derivation to an HSM starts.** Fixes #686. Step 7.1 asked for
+  `set_level_key()` even with a callback registered through `uds_security_algo_set_derive_cb()`, which replaces
+  AES-CMAC for every level. `uds_security_algo_keys_are_placeholder()` now answers "would a placeholder key be
+  used" and returns false while such a callback is registered. New key source `CONFIG_EDS_KEYS_HSM` (on FreeRTOS a
+  compile definition of the same name): `SEC-KEY-GATE-01` accepts it like `_APP` and `_OTP`, no level keys are
+  installed and `eds_app_get_level_key()` is not needed. Without a callback the production start-up still refuses.
+  The lock that follows a refused key (#56) is now `uds_security_algo_lock()` and does not count as a callback, so
+  that start-up still refuses too; it replaces the unreleased `eds_keys_deny_all_derive()`. Host tests, build-gate
+  probes and a run of the generated init in both cases (`tests/probe_step71_hsm.c`). Not run with a real HSM.
+
 ## [1.32.0] — 2026-11-29
 
 ### Changed

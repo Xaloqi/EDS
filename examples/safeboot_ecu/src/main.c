@@ -241,8 +241,10 @@ static int diag_security_algo_init(void)
     /*
      * SecurityAccess level keys: CONFIG_EDS_KEYS_PLACEHOLDER (default, the
      * publicly known compile-time keys), CONFIG_EDS_KEYS_APP (the
-     * integrator's eds_app_get_level_key()) or CONFIG_EDS_KEYS_OTP (otp_read(),
-     * Zephyr 4.4 or newer). A key that cannot be read, or is all 0x00 or
+     * integrator's eds_app_get_level_key()), CONFIG_EDS_KEYS_OTP (otp_read(),
+     * Zephyr 4.4 or newer) or CONFIG_EDS_KEYS_HSM (no keys here: the
+     * integrator registers uds_security_algo_set_derive_cb() in this
+     * function). A key that cannot be read, or is all 0x00 or
      * all 0xFF, is refused and SecurityAccess stays locked. See
      * platform/zephyr/zephyr_key_source.c and README "SecurityAccess keys".
      */
