@@ -5,7 +5,7 @@
  *
  * ECU       : BasicECU_DoIP
  * Version   : 1.6.0
- * Generated : 2026-12-02T08:47:28Z
+ * Generated : 2026-12-02T17:15:42Z
  *
  * PURPOSE: Generated UDS stack initialisation. Wires all sub-modules together
  *          using timing constants and database entries derived from YAML.
@@ -36,6 +36,7 @@
  *            7.  uds_security_init()              — seed/key state machine
  *            7.1 Production key + TRNG guard      — SEC-KEY-GATE-01 / SEC-TRNG-GATE-01
  *            8.  uds_server_init()                — UDS service dispatcher
+ *            8.1 eds_auth_configure()             — SID 0x29 (builds with 0x29)
  *            9.  isotp_init()                     — ISO-TP framing layer
  *
  * WARNING: DO NOT EDIT MANUALLY.
@@ -67,6 +68,9 @@
 #include "dtc_database.h"
 #include "dtc_mirror.h"
 #include "routine_database.h"
+#if EDS_AUTH_ENABLED
+#include "eds_auth.h"                /* [EDS#52] SID 0x29 */
+#endif
 #ifndef EDS_DOIP_ONLY_BUILD
 #include "isotp.h"
 #include "can_transport.h"
@@ -100,6 +104,57 @@ static isotp_ctx_t        s_isotp_ctx;
 
 /** Guard: true once uds_generated_init() has completed successfully. */
 static bool s_initialized = false;
+
+/* =============================================================================
+ * [EDS#52] SID 0x29 Authentication (authentication: in the YAML)
+ *
+ * Compiled only in a build with 0x29 (CONFIG_EDS_AUTH / EDS_AUTH_ENABLED):
+ * the same generated file builds with and without it. Root: ../common/auth/test_root_cert.pem
+ * (read by codegen). A role grants the 0x27 level it maps to; the access
+ * table and the DID levels are unchanged.
+ * ============================================================================= */
+#if EDS_AUTH_ENABLED
+static const uint8_t k_gen_auth_root_pubkey[65] = {
+    0x04U, 0x4FU, 0x76U, 0xF7U, 0xD6U, 0xDAU, 0x03U, 0xABU, 0xB0U, 0x81U, 0x84U, 0xC9U, 0x66U,
+    0x63U, 0xC4U, 0xAFU, 0xCFU, 0xF7U, 0xA5U, 0xC1U, 0x4FU, 0xB2U, 0xF9U, 0xDDU, 0x42U, 0x85U,
+    0x7EU, 0xB5U, 0x83U, 0xD5U, 0xCBU, 0x34U, 0x06U, 0x5DU, 0x0CU, 0xA7U, 0x3AU, 0x7DU, 0xA2U,
+    0x72U, 0x7EU, 0xE1U, 0x30U, 0xEDU, 0xBEU, 0x06U, 0x73U, 0xBEU, 0x6CU, 0x69U, 0x3BU, 0xA3U,
+    0x30U, 0x1BU, 0x23U, 0xB8U, 0x2EU, 0x26U, 0xDFU, 0x4EU, 0x5DU, 0xCDU, 0x67U, 0x1EU, 0x9FU
+};
+
+/* The root certificate's subject Name (DER): an issuer that differs is NRC 0x52. */
+static const uint8_t k_gen_auth_root_subject[94] = {
+    0x30U, 0x5CU, 0x31U, 0x1BU, 0x30U, 0x19U, 0x06U, 0x03U, 0x55U, 0x04U, 0x03U, 0x0CU, 0x12U,
+    0x45U, 0x44U, 0x53U, 0x20U, 0x30U, 0x78U, 0x32U, 0x39U, 0x20U, 0x74U, 0x65U, 0x73U, 0x74U,
+    0x20U, 0x72U, 0x6FU, 0x6FU, 0x74U, 0x31U, 0x3DU, 0x30U, 0x3BU, 0x06U, 0x03U, 0x55U, 0x04U,
+    0x0BU, 0x0CU, 0x34U, 0x54U, 0x45U, 0x53U, 0x54U, 0x20U, 0x4FU, 0x4EU, 0x4CU, 0x59U, 0x20U,
+    0x2DU, 0x20U, 0x70U, 0x75U, 0x62U, 0x6CU, 0x69U, 0x73U, 0x68U, 0x65U, 0x64U, 0x20U, 0x6BU,
+    0x65U, 0x79U, 0x2CU, 0x20U, 0x6EU, 0x65U, 0x76U, 0x65U, 0x72U, 0x20U, 0x74U, 0x72U, 0x75U,
+    0x73U, 0x74U, 0x20U, 0x6FU, 0x6EU, 0x20U, 0x61U, 0x20U, 0x72U, 0x65U, 0x61U, 0x6CU, 0x20U,
+    0x45U, 0x43U, 0x55U
+};
+
+/* Role extension OID 2.25.312377264427627816602938339680700398068 (content bytes). */
+static const uint8_t k_gen_auth_role_oid[20] = {
+    0x69U, 0x83U, 0xD6U, 0x81U, 0xD6U, 0x8EU, 0xACU, 0xBBU, 0xA2U, 0x9DU, 0xFDU, 0x90U, 0x88U,
+    0xD1U, 0xD1U, 0x95U, 0xE7U, 0xD3U, 0xF3U, 0x74U
+};
+
+static const eds_auth_role_t k_gen_auth_roles[2] = {
+    { "calibration", (uint8_t)0x01U },
+    { "viewer", (uint8_t)0x03U }
+};
+
+static const eds_auth_cfg_t k_gen_auth_cfg = {
+    .root_pubkey      = k_gen_auth_root_pubkey,
+    .root_subject     = k_gen_auth_root_subject,
+    .root_subject_len = sizeof(k_gen_auth_root_subject),
+    .role_oid         = k_gen_auth_role_oid,
+    .role_oid_len     = sizeof(k_gen_auth_role_oid),
+    .roles            = k_gen_auth_roles,
+    .role_count       = (uint8_t)2U,
+};
+#endif /* EDS_AUTH_ENABLED */
 
 /* =============================================================================
  * Public API
@@ -552,6 +607,20 @@ uds_status_t uds_generated_init(
             return status;
         }
     }
+
+    /* ── Step 8.1: SID 0x29 Authentication [EDS#52] ───────────────────────
+     *
+     * Root key, role OID and role -> level map from the YAML. The crypto
+     * provider and the RNG are the application's (eds_auth_crypto_register(),
+     * uds_security_algo_set_rng_cb()): without an RNG every challenge is
+     * refused with NRC 0x59.
+     */
+#if EDS_AUTH_ENABLED
+    status = eds_auth_configure(&k_gen_auth_cfg);
+    if (status != UDS_STATUS_OK) {
+        return status;
+    }
+#endif /* EDS_AUTH_ENABLED */
 
     /* ── Step 9: ISO-TP channel ────────────────────────────────────────────
      *

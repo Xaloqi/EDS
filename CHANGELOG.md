@@ -10,6 +10,19 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **`authentication:` in `diagnostics_config.yaml` configures SID 0x29** (EDS#52, A4). `enabled`, `root_pem`
+  (relative to the YAML; a PUBLIC KEY or CERTIFICATE PEM, P-256), `role_oid` (dotted, as a string) and `roles`
+  (role → the odd 0x27 level it is equivalent to). `tools/codegen.py` validates the block, reads the PEM itself (same
+  rules as `scripts/gen_auth_root_key.py`; a test checks both agree) and hands the templates the root key, the root's
+  subject (certificate PEM only), the OID bytes and the roles; the generated `uds_init.c` calls
+  `eds_auth_configure()` as Step 8.1, inside `#if EDS_AUTH_ENABLED`, so the same generated files build with and
+  without `CONFIG_EDS_AUTH`. Regenerated: `dual_transport_ecu` and `basic_ecu_doip` only, the two examples that
+  use it (only `uds_init.c` changes); `examples/common/auth/example_auth.c` keeps the RNG and the crypto provider, and
+  `eds_auth_sources()` takes the PEM only for an application that configures 0x29 itself. **Generated-code ABI:** no
+  break. No struct, signature or `uds_init.h` API changes; an example without the block generates byte-identical
+  files, and a build without `CONFIG_EDS_AUTH` compiles none of the new code (`zephyr.bin` unchanged). The templates
+  are in EDS-toolchain (merge this first, then the toolchain PR).
+
 - **SID 0x29 Authentication, APCE unidirectional (ECDSA P-256), opt-in with `CONFIG_EDS_AUTH`** (EDS#52, A3).
   `core/uds_services/service_0x29.c`: deAuthenticate (0x00 → `69 00 10`), verifyCertificateUnidirectional
   (0x01 → `69 01 11`, a 32-byte challenge, no ephemeral key), proofOfOwnership (0x03 → `69 03 12`, no session key),
