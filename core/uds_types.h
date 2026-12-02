@@ -288,13 +288,13 @@ typedef enum uds_nrc {
     UDS_NRC_EXCEEDED_NUM_OF_ATTEMPTS         = 0x36U,
     UDS_NRC_REQUIRED_TIME_DELAY_NOT_EXPIRED  = 0x37U,
     /* [EDS#52 A3] SID 0x29 Authentication (ISO 14229-1:2026 Table A.1). */
-    UDS_NRC_CERT_FAILED_SIGNATURE            = 0x51U, /**< certificate signature does not verify */
-    UDS_NRC_CERT_FAILED_CHAIN_OF_TRUST       = 0x52U, /**< not issued by the configured root     */
-    UDS_NRC_CERT_FAILED_FORMAT               = 0x54U, /**< certificate outside the profile       */
-    UDS_NRC_CERT_FAILED_CONTENT              = 0x55U, /**< role missing or not mapped            */
-    UDS_NRC_OWNERSHIP_VERIFICATION_FAILED    = 0x58U, /**< proof does not verify                 */
-    UDS_NRC_CHALLENGE_CALCULATION_FAILED     = 0x59U, /**< no challenge (no RNG)                 */
-    UDS_NRC_CONFIGURATION_DATA_USAGE_FAILED  = 0x5CU, /**< communicationConfiguration/ephemeral key not supported */
+    UDS_NRC_CERTIFICATE_VERIFICATION_FAILED_INVALID_SIGNATURE       = 0x51U, /**< certificate signature does not verify */
+    UDS_NRC_CERTIFICATE_VERIFICATION_FAILED_INVALID_CHAIN_OF_TRUST  = 0x52U, /**< not issued by the configured root     */
+    UDS_NRC_CERTIFICATE_VERIFICATION_FAILED_INVALID_FORMAT          = 0x54U, /**< certificate outside the profile       */
+    UDS_NRC_CERTIFICATE_VERIFICATION_FAILED_INVALID_CONTENT         = 0x55U, /**< role missing or not mapped            */
+    UDS_NRC_OWNERSHIP_VERIFICATION_FAILED                           = 0x58U, /**< proof does not verify                 */
+    UDS_NRC_CHALLENGE_CALCULATION_FAILED                            = 0x59U, /**< no challenge (no RNG)                 */
+    UDS_NRC_CONFIGURATION_DATA_USAGE_FAILED                         = 0x5CU, /**< communicationConfiguration/ephemeral key not supported */
     UDS_NRC_UPLOAD_DOWNLOAD_NOT_ACCEPTED     = 0x70U,
     UDS_NRC_TRANSFER_DATA_SUSPENDED          = 0x71U,
     UDS_NRC_GENERAL_PROG_FAILURE             = 0x72U,
