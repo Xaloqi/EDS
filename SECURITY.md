@@ -4,9 +4,9 @@
 
 | Version | Security fixes |
 |---|---|
-| 1.31.x (current) | ✅ Yes |
+| 1.32.x (current) | ✅ Yes |
 | 1.11.x | ✅ Yes (critical only) |
-| < 1.30 | ❌ No — please upgrade |
+| < 1.31 | ❌ No — please upgrade |
 
 Only the current release branch receives routine security fixes. Pre-release and
 modified versions are not supported. Update to the latest tagged release before
@@ -124,7 +124,7 @@ deployment of placeholder keys, both derived from a single shared build-mode pri
   contains the compile-time placeholder key data. This is not conditional on
   detecting the specific placeholder byte pattern; it forces the integrator to
   affirmatively prove intent (inject real keys via `uds_security_algo_set_level_key()`,
-  or edit the key array in a secure build) before a production flag is honoured.
+  or edit the key array in your own build) before a production flag is honoured.
 - **Runtime guard** in the generated init sequence (Step 7.1): refuses to start
   (`UDS_STATUS_ERR_CONDITIONS_NOT_MET`) if `uds_security_algo_keys_are_placeholder()`
   still reports placeholder keys in a production build.
@@ -178,6 +178,52 @@ already-merged TRNG fail-closed fix (PR #85): the `freertos-qemu` CI job is buil
 request, so the gap never surfaced there. `-DEDS_PLACEHOLDER_KEYS_ONLY=ON` (the new
 FreeRTOS CMake default) now gives FreeRTOS the same supported development opt-in
 Zephyr's Kconfig always had.
+
+**SID 0x29 crypto provider (EDS#52, first of five changes; no 0x29 service yet):**
+`core/eds_auth_crypto.c` dispatches ECDSA-P256 verification, SHA-256 and challenge
+randomness to a provider the integrator registers (`eds_auth_crypto_ops_t`). EDS ships
+two bindings over mbedTLS 3.6's PSA Crypto API with the p256-m driver: Zephyr
+(`CONFIG_EDS_AUTH_CRYPTO_PSA`) and a FreeRTOS reference. What was checked, and what
+was not:
+
+- Verification is checked against all 15 NIST CAVP SigVer vectors for P-256/SHA-256
+  (3 valid; 12 with a changed message, R, S or key), plus malformed signatures
+  (r or s zero or equal to the group order) and keys (compressed, off the curve), on
+  the host and on Zephyr native_sim.
+- **The challenge fails closed in every build.** With no RNG callback registered, or a
+  failing one, `eds_auth_crypto_challenge()` refuses — even in a development build,
+  where 0x27 falls back to its LFSR. A predictable challenge lets a tester have it
+  signed in advance or replay a recorded proof. `CONFIG_EDS_AUTH_DEV_LFSR_CHALLENGE`
+  allows the LFSR for bring-up on a board with no RNG; it is a compile error in a
+  production build. On Zephyr v3.7.0 the FRDM-MCXN947 has no hardware RNG (#670), so
+  0x29 challenges are refused there; the NUCLEO-H753ZI has one.
+- **Memory.** mbedTLS 3.6.0 takes every imported key from `mbedtls_calloc()` (static key
+  slots arrive in 3.6.3). The bindings give mbedTLS its own fixed static arena (512 bytes
+  by default); one verify takes one 68-byte block from it and returns it before the
+  verify ends. This is asserted after every verify in the tests. EDS code does not
+  allocate and the C library heap is not used.
+- The FreeRTOS reference binding is built and tested on the host only; it has not run on
+  a FreeRTOS target.
+- Cost on `basic_ecu` with the option on (Zephyr v3.7.0, Zephyr SDK 0.16.8, newlib): 11.2 KB
+  flash and 1.4 KB RAM on the NUCLEO-H753ZI, 7.4 KB flash and 728 B RAM on the FRDM-MCXN947.
+  The CI jobs print the numbers for each change in the job summary.
+
+**SID 0x29 certificate profile (EDS#52, A2; no 0x29 service yet):** `core/eds_auth_cert.c`
+parses tester certificates in one X.509 profile and refuses everything else: v3, strict DER, at most
+1024 bytes, ecdsa-with-SHA256, a P-256 key (uncompressed), the role as one UTF8String of 1 to 32 bytes
+in one extension whose OID the integrator chooses. keyUsage must allow digitalSignature,
+basicConstraints must not say cA, and any other critical extension is refused. The parser does not
+allocate or recurse, and every length is checked against the bytes left in the enclosing element.
+It is tested against a corpus of 46 malformed certificates (each refused for its own reason) and
+every truncation of a valid one, and fuzzed with libFuzzer under ASan and UBSan (CI runs it for
+5 minutes per change). What it does **not** do:
+
+- **Validity dates are not checked.** They are parsed and returned, but the ECU has no trusted
+  clock, so an expired tester certificate is still accepted.
+- **One level only.** The tester certificate must be signed directly by the root, whose public key
+  is compiled into the image (`cmake/eds_auth_root_key.cmake` generates it from a PEM). No
+  intermediate CAs, no revocation, no name chaining (issuer and subject are not interpreted).
+- Changing the root key means building a new image.
 
 **ASIL-B-oriented DID access chain:** The 5-step validation chain is enforced at code generation
 time. It cannot be disabled by runtime configuration. Any mechanism that allows DID

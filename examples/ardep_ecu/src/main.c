@@ -620,14 +620,12 @@ static int diag_security_algo_init(void)
 #if defined(CONFIG_ENTROPY_GENERATOR)
     s_entropy_dev = DEVICE_DT_GET(DT_CHOSEN(zephyr_entropy));
     if (!device_is_ready(s_entropy_dev)) {
-        LOG_WRN("[SEC] TRNG not ready — LFSR fallback (dev only)");
+        LOG_WRN("[SEC] TRNG not ready");
         s_entropy_dev = NULL;
     } else {
         uds_security_algo_set_rng_cb(diag_trng_cb);
         LOG_INF("[SEC] TRNG registered: %s", s_entropy_dev->name);
     }
-#else
-    LOG_WRN("[SEC] No entropy device — LFSR seed (dev/CI only).");
 #endif
     /*
      * ARDEP OEM KEY INJECTION

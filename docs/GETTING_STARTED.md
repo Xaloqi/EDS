@@ -61,7 +61,7 @@ west --version   # must print 1.2 or newer
 mkdir eds-workspace && cd eds-workspace
 
 # Initialise the workspace from the EDS repository
-west init -m https://github.com/Xaloqi/EDS --mr v1.31.0 .
+west init -m https://github.com/Xaloqi/EDS --mr v1.32.0 .
 
 # Pull Zephyr and all dependencies (this downloads about 7 GB on disk, takes about 5 min on a fast connection)
 west update
@@ -541,7 +541,7 @@ Run the integration tests in a second terminal to send traffic while it's runnin
 | `west build -b nucleo_h743zi2 examples/basic_ecu` | Cross-compile for STM32 Nucleo-H743ZI2 |
 | `west build -b mr_canhubk3 examples/basic_ecu -- -DEXTRA_CONF_FILE=boards/mr_canhubk3/mr_canhubk3.conf -DDTC_OVERLAY_FILE=boards/mr_canhubk3/mr_canhubk3.overlay` | Cross-compile for NXP MR-CANHUBK3 (S32K344) |
 | `west flash` | Flash to connected hardware |
-| `bash build_tests.sh` | Run all 65 unit test modules |
+| `bash build_tests.sh` | Run all 68 unit test modules |
 | `bash run_python_tests.sh` | Run the whole Python suite (repo `tests/` + every example, each correctly scoped) |
 | `cd gui && npm ci && npm start` | Start GUI configurator |
 | `python3 tools/testgen.py --config CONFIG --out OUT` | Generate pytest test suite |

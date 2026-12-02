@@ -229,18 +229,12 @@ static int diag_security_algo_init(void)
 #if defined(CONFIG_ENTROPY_GENERATOR)
     s_entropy_dev = DEVICE_DT_GET(DT_CHOSEN(zephyr_entropy));
     if (!device_is_ready(s_entropy_dev)) {
-        LOG_WRN("[P1-SEC] TRNG device not ready — using LFSR fallback (dev only)");
+        LOG_WRN("[P1-SEC] TRNG device not ready");
         s_entropy_dev = NULL;
     } else {
         uds_security_algo_set_rng_cb(diag_trng_cb);
         LOG_INF("[P1-SEC] TRNG registered: %s", s_entropy_dev->name);
     }
-#else
-    /* CONFIG_ENTROPY_GENERATOR=n on this board.
-     * uds_security_algo.c LFSR is used automatically — suitable for CI /
-     * simulation only. Production targets set CONFIG_ENTROPY_GENERATOR=y. */
-    LOG_WRN("[P1-SEC] No zephyr_entropy DTS node — LFSR seed fallback active. "
-            "Add RNG DTS node and CONFIG_ENTROPY_GENERATOR=y for production.");
 #endif /* CONFIG_ENTROPY_GENERATOR */
 
     /*

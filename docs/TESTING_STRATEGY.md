@@ -1,7 +1,7 @@
 # Testing Strategy — Xaloqi EDS
 
-**Version:** v1.31.0  
-**Status:** 65/65 unit test modules passing. All CI jobs green — the count is
+**Version:** v1.32.0  
+**Status:** 68/68 unit test modules passing. All CI jobs green — the count is
 deliberately not restated here, because a hand-maintained one has now drifted
 twice (#97, then again while this line read "25"); `.github/workflows/ci.yml`'s
 `jobs:` block is the count. 68/68 harness tests passing — **Professional tier
@@ -23,7 +23,7 @@ all covered.
 EDS uses a four-layer testing strategy: unit tests, harness tests, integration tests, and system
 tests. All four layers run automatically in CI on every push and pull request.
 
-**Current test counts (v1.31.0):**
+**Current test counts (v1.32.0):**
 
 | Layer | Count | Framework | Status |
 |---|---|---|---|
@@ -43,7 +43,7 @@ tests. All four layers run automatically in CI on every push and pull request.
 ### What "the generated pytest suite" (row above) actually runs on a clean checkout
 
 `cd examples/basic_ecu/generated/tests && pytest --collect-only -q` reports **632 tests
-collected** for `basic_ecu` (v1.31.0). That is a *collection* count, not a claim that
+collected** for `basic_ecu` (v1.32.0). That is a *collection* count, not a claim that
 632 tests execute — and pass — right after `pip install -r tools/requirements.txt`. A
 meaningful share need TestLab (the commercial `xaloqi-tester` package), the
 (not-publicly-included) `firmware_bus` harness, or the commercial `tools/templates/`
@@ -183,7 +183,7 @@ Integration Tests (Python ISO-TP/UDS simulation)
 Harness Tests (68 — GCC build + run on host)
               │
               ▼
-Unit Tests (63 modules — Unity on host)
+Unit Tests (64 modules — Unity on host)
 ```
 
 Each layer depends on the layer below it passing. CI runs all layers in sequence.
@@ -221,7 +221,7 @@ bash build_tests.sh
 # Expected: 55 passed, 0 failed
 ```
 
-### Coverage — 65 unit test modules
+### Coverage — 68 unit test modules
 
 **UDS Core (4 modules)**
 
@@ -683,7 +683,7 @@ All test layers run automatically in GitHub Actions on every push and pull reque
 ```
 push / PR
    │
-   ├── unit-tests          65 Unity modules via build_tests.sh
+   ├── unit-tests          68 Unity modules via build_tests.sh
    │                       + safety assertion checks (self-test, key gate, write security)
    │
    ├── cmake-ctest-build   The same modules via cmake -S tests + ctest

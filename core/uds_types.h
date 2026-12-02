@@ -35,11 +35,11 @@ extern "C" {
  * Bumped to 1.12.0 for the v1.12.0 release.
  * -------------------------------------------------------------------------- */
 #define UDS_SUITE_VERSION_MAJOR  (1U)
-#define UDS_SUITE_VERSION_MINOR  (31U)
+#define UDS_SUITE_VERSION_MINOR  (32U)
 #define UDS_SUITE_VERSION_PATCH  (0U)
 
 /** Compile-time version string — matches UDS_STACK_VERSION in safety_config.h. */
-#define UDS_SUITE_VERSION_STRING "1.31.0"
+#define UDS_SUITE_VERSION_STRING "1.32.0"
 
 /* --------------------------------------------------------------------------
  * Buffer and protocol sizing constants
@@ -206,6 +206,22 @@ typedef enum uds_status {
                                                          Table 190). */
     UDS_STATUS_ERR_NOT_SUPPORTED         = 0x69U, /**< [EDS#57] The platform has no such feature
                                                          (e.g. no readable device UID). Not a fault. */
+
+    /* --- SID 0x29 crypto provider (EDS#52, A1) --- */
+    UDS_STATUS_ERR_AUTH_PROVIDER_ABSENT  = 0x69U, /**< No eds_auth_crypto_ops_t is
+                                                         registered, or a registered
+                                                         one lacks a mandatory entry.
+                                                         Authentication is refused. */
+    UDS_STATUS_ERR_AUTH_SIGNATURE_INVALID = 0x6AU, /**< ECDSA-P256 verification did
+                                                         not succeed: wrong key, wrong
+                                                         digest, malformed signature or
+                                                         a public key that is not a
+                                                         P-256 point. */
+    UDS_STATUS_ERR_AUTH_CERT_INVALID     = 0x6BU, /**< [EDS#52 A2] The certificate is
+                                                         outside the X.509 profile
+                                                         core/eds_auth_cert.h accepts
+                                                         (the parser's reject reason
+                                                         says which part). */
 
     UDS_STATUS_MAX                                /**< Sentinel — do not use as return value. */
 } uds_status_t;
