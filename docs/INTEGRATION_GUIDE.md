@@ -352,6 +352,7 @@ target_sources(app PRIVATE
     # MCUboot image verification (optional; see examples/safeboot_ecu/CMakeLists.txt):
     # ${EDS_ROOT}/platform/uds_sha256.c
     # ${EDS_ROOT}/platform/uds_mcuboot_image.c
+    # ${EDS_ROOT}/platform/uds_mcuboot_image_policy.c
     # ${EDS_ROOT}/platform/zephyr/zephyr_mcuboot_image_policy.c
     # SID 0x29 crypto provider (optional; CONFIG_EDS_AUTH_CRYPTO_PSA=y, and
     # zephyr_include_directories(${EDS_ROOT}/platform/crypto) so mbedTLS finds
@@ -996,7 +997,7 @@ After the reset, MCUboot detects a valid image in `image_1`, copies it to
 | Security Level 1 required | ACL table enforces unlock before 0x34 |
 | Address range validated | Zephyr: `zephyr_flash_ops.c` bounds-checks against `image_1`. FreeRTOS: `freertos_flash_ops.c` bounds-checks against Bank 2 (0x08100000–0x081DFFFF) |
 | CRC-32 verified | `service_0x37` reads back written bytes and checks CRC before accepting |
-| Primary slot never written | Zephyr: `image_0` is read-only; MCUboot performs the swap. FreeRTOS: Bank 1 is never written; customer bootloader performs bank switch |
+| Primary slot never written | Zephyr: `image_0` is read-only; MCUboot performs the swap. FreeRTOS (`safeboot_freertos_ecu`): slot0 is written only in MCUboot's trailer, to confirm the running image; MCUboot performs the swap (EDS#319) |
 
 ### 5.5 Platform requirements
 

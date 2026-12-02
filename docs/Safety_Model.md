@@ -377,8 +377,9 @@ These assumptions are documented in the Safety Manual (EDS-SM-001; the revision 
 ### DFU Firmware Authenticity and Anti-Rollback Boundary ([#232](https://github.com/Xaloqi/EDS/issues/232))
 
 EDS's `0x34`/`0x36`/`0x37` DFU transport provides a CRC-32 (all platforms)
-and, on Zephyr `safeboot_ecu`, a SHA-256 digest check
-(`platform/zephyr/zephyr_mcuboot_image_policy.c`, #277) between the streamed
+and, in the two MCUboot examples (Zephyr `safeboot_ecu`, FreeRTOS
+`safeboot_freertos_ecu` on `nucleo_h743zi`), a SHA-256 digest check
+(`platform/uds_mcuboot_image_policy.c`, #277, #319) between the streamed
 image and its own embedded digest TLV. **This is a transport-integrity check,
 not a firmware-authenticity check** — it proves the received bytes are
 self-consistent, not that they came from a trusted source or were not
@@ -386,17 +387,17 @@ maliciously crafted.
 
 | Guarantee | Zephyr (`safeboot_ecu`) | FreeRTOS (`safeboot_freertos_ecu`) |
 |---|---|---|
-| Transfer integrity (corruption/truncation) | CRC-32 + SHA-256 digest match | CRC-32 readback only |
-| Cryptographic authenticity | Delegated to MCUboot's RSA-2048-PSS signature check — **only if** the integrator built MCUboot with `CONFIG_BOOT_SIGNATURE_TYPE_RSA=y` and a real key (`examples/safeboot_ecu/README.md` step 1) | Not provided; no bootloader ships with this example |
-| Anti-rollback / downgrade protection | `CONFIG_MCUBOOT_DOWNGRADE_PREVENTION` (SW-based, enabled by default in step 1) — MCUboot refuses to swap in an image whose version does not exceed the running one. Verified on NUCLEO-H753ZI hardware: a downgrade attempt was refused (primary slot unchanged) and a genuine upgrade still swapped correctly. Residual: version-number based, not a tamper-proof counter; a hardware monotonic counter (`CONFIG_MCUBOOT_HW_DOWNGRADE_PREVENTION`) is available in MCUboot but needs a counter backend this SoC doesn't have wired up | Not provided |
+| Transfer integrity (corruption/truncation) | CRC-32 + SHA-256 digest match | `nucleo_h743zi`: CRC-32 + SHA-256 digest match (same policy); `qemu_cortex_m4`: CRC-32 readback only |
+| Cryptographic authenticity | Delegated to MCUboot's RSA-2048-PSS signature check — **only if** the integrator built MCUboot with `CONFIG_BOOT_SIGNATURE_TYPE_RSA=y` and a real key (`examples/safeboot_ecu/README.md` step 1) | `nucleo_h743zi`: the same, MCUboot built from the pinned workspace (`examples/safeboot_freertos_ecu/README.md`, #319); `qemu_cortex_m4`: not provided, no bootloader |
+| Anti-rollback / downgrade protection | `CONFIG_MCUBOOT_DOWNGRADE_PREVENTION` (SW-based, enabled by default in step 1) — MCUboot refuses to swap in an image whose version does not exceed the running one. Verified on NUCLEO-H753ZI hardware: a downgrade attempt was refused (primary slot unchanged) and a genuine upgrade still swapped correctly. Residual: version-number based, not a tamper-proof counter; a hardware monotonic counter (`CONFIG_MCUBOOT_HW_DOWNGRADE_PREVENTION`) is available in MCUboot but needs a counter backend this SoC doesn't have wired up | `nucleo_h743zi`: the same MCUboot option and the same residual limits; built and signed in CI, not yet run on hardware (#319 bench). `qemu_cortex_m4`: not provided |
 
 Nothing in EDS fails closed if the Zephyr integrator's MCUboot build omits
 the signature flag or uses a test key — the DFU sequence completes exactly
 as it would with real signing configured, with no runtime indication that
 authenticity is unenforced. This is a deliberate integration boundary, not a
 roadmap item to close by EDS becoming a bootloader itself: cryptographic
-trust decisions belong to the platform bootloader (MCUboot on Zephyr; the
-integrator's own choice on FreeRTOS), and EDS's own checks are limited to
+trust decisions belong to the platform bootloader (MCUboot in both
+examples; any other bootloader is the integrator's own choice), and EDS's own checks are limited to
 proving the transferred image is internally consistent. See
 `examples/safeboot_ecu/README.md`'s "Security boundary" section for the
 integrator-facing detail.

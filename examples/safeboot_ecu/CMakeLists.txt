@@ -137,6 +137,7 @@ target_sources(app PRIVATE
     ${DIAG_ROOT}/platform/uds_image_policy.c  # [#232] Image verification policy singleton
     ${DIAG_ROOT}/platform/uds_sha256.c        # [#232 Phase 2] Streaming SHA-256
     ${DIAG_ROOT}/platform/uds_mcuboot_image.c # [#232 Phase 2] MCUboot header/TLV parser
+    ${DIAG_ROOT}/platform/uds_mcuboot_image_policy.c # [EDS#319] MCUboot image policy, shared with FreeRTOS
     ${DIAG_ROOT}/platform/zephyr/zephyr_port.c
     ${DIAG_ROOT}/platform/zephyr/zephyr_mutex.c
     ${DIAG_ROOT}/platform/zephyr/zephyr_timer.c

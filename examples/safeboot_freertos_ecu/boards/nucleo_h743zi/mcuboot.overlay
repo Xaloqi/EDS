@@ -1,0 +1,60 @@
+/*
+ * SPDX-License-Identifier: Apache-2.0
+ * Copyright (c) 2026 Xaloqi
+ *
+ * examples/safeboot_freertos_ecu/boards/nucleo_h743zi/mcuboot.overlay
+ *
+ * Flash partitions for MCUboot when it boots the FreeRTOS image of this
+ * example (EDS#319). MCUboot is built from the pinned Zephyr workspace with
+ * this overlay; the FreeRTOS image does not use devicetree, so two other
+ * files repeat these numbers and must agree with this one:
+ *
+ *   boards/nucleo_h743zi/linker.ld          FLASH origin = slot0 + header
+ *   platform/freertos/freertos_flash_ops.h  FREERTOS_FLASH_OTA_BASE/_SIZE (slot1)
+ *
+ * CI checks the three against each other (the freertos-safeboot-mcuboot job).
+ *
+ * The same overlay builds MCUboot for nucleo_h753zi (same 2 MB flash, same
+ * 128 KB sectors), which is the bench board.
+ *
+ *   Offset    Size    Label       Sectors  Purpose
+ *   0x000000  128 KB  mcuboot     0        MCUboot
+ *   0x020000  896 KB  image-0     1-7      running FreeRTOS image (slot0)
+ *   0x100000  896 KB  image-1     8-14     download target of 0x34/0x36 (slot1)
+ *   0x1E0000  128 KB  (none)      15       reserved for the integrator's UDS NVM
+ *
+ * Every boundary is a 128 KB sector edge and the two slots are the same
+ * size. Swap-using-move (MCUboot's default without a scratch partition)
+ * needs one free sector to move through and one for the trailer, so the
+ * largest image an update can install is 5 sectors, 640 KB, counting the
+ * MCUboot header and TLVs.
+ *
+ * The NVM sector carries no partition node: MCUboot must never touch it,
+ * and leaving it out of the table means MCUboot has no area to touch.
+ */
+
+&flash0 {
+	/delete-node/ partitions;
+
+	partitions {
+		compatible = "fixed-partitions";
+		#address-cells = <1>;
+		#size-cells = <1>;
+
+		boot_partition: partition@0 {
+			label = "mcuboot";
+			reg = <0x00000000 0x00020000>;
+			read-only;
+		};
+
+		slot0_partition: partition@20000 {
+			label = "image-0";
+			reg = <0x00020000 0x000E0000>;
+		};
+
+		slot1_partition: partition@100000 {
+			label = "image-1";
+			reg = <0x00100000 0x000E0000>;
+		};
+	};
+};

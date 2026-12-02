@@ -322,6 +322,7 @@ STACK_SRCS=(
     "${ROOT}/core/eds_auth_crypto.c"              # [EDS#52 A1] SID 0x29 crypto provider dispatch
     "${ROOT}/core/eds_auth_cert.c"                # [EDS#52 A2] SID 0x29 certificate parser
     "${ROOT}/platform/uds_mcuboot_image.c"        # [#232 Phase 2] MCUboot hdr/TLV parser
+    "${ROOT}/platform/uds_mcuboot_image_policy.c" # [EDS#319] MCUboot image policy (Zephyr + FreeRTOS)
     # Transport
     "${ROOT}/transport/isotp.c"
     "${ROOT}/transport/can_transport.c"
@@ -479,6 +480,8 @@ TESTS=(
     # truncation. The chain check with real ECDSA is in tests/auth_crypto_psa/.
     test_auth_cert
     test_mcuboot_image
+    # [EDS#319] The FreeRTOS download path with the MCUboot image policy.
+    test_freertos_mcuboot_policy
     # [#302] diag_mutex_t/diag_timer_t/diag_wdt_t opaque-storage alignment —
     # host-testable via plain C11 _Alignof even though the actual fault only
     # ever manifested on real Cortex-M7 hardware.

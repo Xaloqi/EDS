@@ -391,6 +391,7 @@ set(DIAG_STACK_SRCS
     "${DIAG_CORE}/eds_auth_crypto.c"       # [EDS#52 A1] SID 0x29 crypto provider dispatch
     "${DIAG_CORE}/eds_auth_cert.c"         # [EDS#52 A2] SID 0x29 certificate parser
     "${DIAG_PLATFORM}/uds_mcuboot_image.c" # [#232 Phase 2] MCUboot hdr/TLV parser
+    "${DIAG_PLATFORM}/uds_mcuboot_image_policy.c" # [EDS#319] MCUboot image policy (Zephyr + FreeRTOS)
     # Transport
     "${DIAG_TRANSPORT}/isotp.c"
     "${DIAG_TRANSPORT}/can_transport.c"
@@ -852,6 +853,14 @@ add_diag_test(test_auth_cert
 add_diag_test(test_mcuboot_image
     SOURCES
         "${TEST_UNIT_DIR}/test_mcuboot_image.c"
+)
+
+# test_freertos_mcuboot_policy  [EDS#319] the FreeRTOS download path with the
+#      MCUboot image policy. Includes platform/freertos/freertos_flash_ops.c
+#      itself (RAM stub); see the file's header.
+add_diag_test(test_freertos_mcuboot_policy
+    SOURCES
+        "${TEST_UNIT_DIR}/test_freertos_mcuboot_policy.c"
 )
 
 # ---------------------------------------------------------------------------

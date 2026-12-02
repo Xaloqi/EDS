@@ -359,8 +359,8 @@ jobs:
         run: |
           result=$(bash build_tests.sh 2>&1 | tail -3)
           echo "$result"
-          echo "$result" | grep -q "69 passed, 0 failed" || \
-            (echo "ERROR: Expected '69 passed, 0 failed'" && exit 1)
+          echo "$result" | grep -q "70 passed, 0 failed" || \
+            (echo "ERROR: Expected '70 passed, 0 failed'" && exit 1)
 
       # [#119] Prose-side counterpart of the step above. The step above keeps
       # this workflow honest about the module count; nothing used to keep the
@@ -3381,6 +3381,159 @@ jobs:
         with:
           name: freertos-safeboot-elf
           path: build_safeboot_freertos/eds_safeboot_freertos.elf
+
+  # ──────────────────────────────────────────────────────────────────────────
+  # Job: freertos-safeboot-mcuboot  [EDS#319]
+  #
+  # safeboot_freertos_ecu on nucleo_h743zi is booted by MCUboot, built from
+  # the pinned workspace (RSA-2048, CONFIG_MCUBOOT_DOWNGRADE_PREVENTION=y).
+  # This job builds both halves, signs the FreeRTOS image with imgtool and
+  # checks it with `imgtool verify`, checks that MCUboot's partitions, the
+  # FreeRTOS linker script and freertos_flash_ops.h agree, and runs the
+  # trailer test against MCUboot's own bootutil_public.c. Nothing is flashed.
+  #
+  # The signing key is generated here, per run, and named test-only: it is
+  # not a product key and is never committed (as safeboot_ecu's README:
+  # "do not use in production"). The artifact carries MCUboot and every
+  # bench image signed with that one run's key (README "Bench check").
+  # ──────────────────────────────────────────────────────────────────────────
+  freertos-safeboot-mcuboot:
+    name: "FreeRTOS Safeboot — nucleo_h743zi under MCUboot (signed image, EDS#319)"
+    runs-on: ubuntu-22.04
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: EDS
+
+      - name: Set up Zephyr SDK and west workspace
+        uses: ./EDS/.github/actions/setup-zephyr-sdk
+        with:
+          sdk-version: ${{ env.ZEPHYR_SDK_VERSION }}
+
+      - name: Set up pinned arm-none-eabi-gcc
+        uses: ./EDS/.github/actions/setup-arm-none-eabi-gcc
+        with:
+          toolchain-version: ${{ env.ARM_NONE_EABI_GCC_VERSION }}
+
+      - name: Install imgtool (MCUboot's requirements) and clone FreeRTOS-Kernel
+        run: |
+          pip install -q -r bootloader/mcuboot/scripts/requirements.txt
+          git clone --depth 1 https://github.com/FreeRTOS/FreeRTOS-Kernel.git /opt/freertos-kernel
+
+      - name: Generate the test-only signing key
+        run: |
+          python3 bootloader/mcuboot/scripts/imgtool.py keygen \
+            --key "${GITHUB_WORKSPACE}/test-only-rsa-2048.pem" --type rsa-2048
+
+      - name: Build MCUboot for nucleo_h743zi (RSA-2048, downgrade prevention)
+        run: |
+          west build --pristine -b nucleo_h743zi -d build-mcuboot \
+            -s bootloader/mcuboot/boot/zephyr -- \
+            -DCONFIG_BOOT_SIGNATURE_TYPE_RSA=y \
+            "-DCONFIG_BOOT_SIGNATURE_KEY_FILE=\"${GITHUB_WORKSPACE}/test-only-rsa-2048.pem\"" \
+            -DCONFIG_MCUBOOT_DOWNGRADE_PREVENTION=y \
+            "-DDTC_OVERLAY_FILE=${GITHUB_WORKSPACE}/EDS/examples/safeboot_freertos_ecu/boards/nucleo_h743zi/mcuboot.overlay;${GITHUB_WORKSPACE}/bootloader/mcuboot/boot/zephyr/app.overlay"
+          C=build-mcuboot/zephyr/.config
+          for want in CONFIG_BOOT_SIGNATURE_TYPE_RSA=y CONFIG_BOOT_SIGNATURE_TYPE_RSA_LEN=2048 \
+                      CONFIG_MCUBOOT_DOWNGRADE_PREVENTION=y CONFIG_BOOT_SWAP_USING_MOVE=y \
+                      CONFIG_FLASH_LOAD_OFFSET=0x0 CONFIG_FLASH_LOAD_SIZE=0x20000; do
+            grep -qx "$want" "$C" && echo "PASS: $want" || { echo "FAIL: $want not in $C"; exit 1; }
+          done
+
+      - name: MCUboot, linker.ld and freertos_flash_ops.h agree on the layout
+        run: |
+          python3 - <<'EOF'
+          import pickle, re, sys
+          sys.path.insert(0, "zephyr/scripts/dts/python-devicetree/src")
+          edt = pickle.load(open("build-mcuboot/zephyr/edt.pickle", "rb"))
+          parts = {n.labels[0]: (n.regs[0].addr, n.regs[0].size)
+                   for n in edt.compat2nodes["fixed-partitions"][0].children.values()}
+          flash = edt.chosen_node("zephyr,flash")
+          base, wbs = flash.regs[0].addr, flash.props["write-block-size"].val
+          s0, s1 = parts["slot0_partition"], parts["slot1_partition"]
+          ld = open("EDS/examples/safeboot_freertos_ecu/boards/nucleo_h743zi/linker.ld").read()
+          h = open("EDS/platform/freertos/freertos_flash_ops.h").read()
+          cfg = open("EDS/platform/freertos/mcuboot/mcuboot_config/mcuboot_config.h").read()
+          num = lambda pat, txt: int(re.search(pat, txt).group(1), 0)
+          checks = [
+            ("linker FLASH origin = slot0 + 0x400",
+             num(r"FLASH\s*\(rx\)\s*:\s*ORIGIN = (0x[0-9A-Fa-f]+)", ld), base + s0[0] + 0x400),
+            ("FREERTOS_FLASH_SLOT0_BASE = slot0",
+             num(r"FREERTOS_FLASH_SLOT0_BASE\s+\(\(uint32_t\)(0x[0-9A-Fa-f]+)UL\)", h), base + s0[0]),
+            ("FREERTOS_FLASH_OTA_BASE = slot1",
+             num(r"FREERTOS_FLASH_OTA_BASE\s+\(\(uint32_t\)(0x[0-9A-Fa-f]+)UL\)", h), base + s1[0]),
+            ("FREERTOS_FLASH_OTA_SIZE = slot size",
+             num(r"FREERTOS_FLASH_OTA_SIZE\s+\(\(uint32_t\)\((\d+)U", h) * 1024, s1[1]),
+            ("slot0 size = slot1 size", s0[1], s1[1]),
+            ("MCUBOOT_BOOT_MAX_ALIGN = write-block-size",
+             num(r"MCUBOOT_BOOT_MAX_ALIGN\s+(\d+)", cfg), wbs),
+          ]
+          bad = 0
+          for name, got, want in checks:
+              ok = got == want
+              bad += not ok
+              print(("PASS" if ok else "FAIL") + f": {name} ({got:#x} vs {want:#x})")
+          sys.exit(1 if bad else 0)
+          EOF
+
+      - name: Build the FreeRTOS image for nucleo_h743zi
+        run: |
+          H=${GITHUB_WORKSPACE}/modules/hal/stm32/stm32cube/stm32h7xx
+          cmake -B build-freertos -GNinja \
+            -DCMAKE_TOOLCHAIN_FILE=${GITHUB_WORKSPACE}/EDS/cmake/toolchain/arm-none-eabi.cmake \
+            -DEDS_PLATFORM=freertos -DFREERTOS_DIR=/opt/freertos-kernel -DBOARD=nucleo_h743zi \
+            -DSTM32_HAL_DIR=$H/drivers \
+            "-DSTM32_CMSIS_INCLUDE_DIRS=$H/soc;${GITHUB_WORKSPACE}/modules/hal/cmsis/CMSIS/Core/Include" \
+            -DEDS_MCUBOOT_DIR=${GITHUB_WORKSPACE}/bootloader/mcuboot \
+            EDS/examples/safeboot_freertos_ecu
+          ninja -C build-freertos
+          test -s build-freertos/eds_safeboot_freertos.bin
+
+      - name: Sign with imgtool and verify; an unsigned image does not verify
+        run: |
+          IMGTOOL="python3 bootloader/mcuboot/scripts/imgtool.py"
+          KEY=${GITHUB_WORKSPACE}/test-only-rsa-2048.pem
+          BIN=build-freertos/eds_safeboot_freertos.bin
+          COMMON="--header-size 0x400 --pad-header --align 32 --slot-size 0xE0000"
+          mkdir -p bench
+          # slot0 image, and three slot1 images for the bench (--pad writes the
+          # trailer magic: a test swap on the next reset).
+          $IMGTOOL sign $COMMON --key $KEY --version 1.0.0+0 $BIN bench/slot0-v1.0.0.bin
+          $IMGTOOL sign $COMMON --key $KEY --version 2.0.0+0 --pad $BIN bench/slot1-v2.0.0-signed.bin
+          $IMGTOOL sign $COMMON --key $KEY --version 0.9.0+0 --pad $BIN bench/slot1-v0.9.0-older.bin
+          $IMGTOOL sign $COMMON            --version 3.0.0+0 --pad $BIN bench/slot1-v3.0.0-unsigned.bin
+          $IMGTOOL verify --key $KEY bench/slot0-v1.0.0.bin
+          $IMGTOOL verify --key $KEY bench/slot1-v2.0.0-signed.bin
+          if $IMGTOOL verify --key $KEY bench/slot1-v3.0.0-unsigned.bin; then
+            echo "FAIL: an image signed by no key verified"; exit 1
+          fi
+          echo "PASS: the unsigned image does not verify under the key MCUboot holds"
+          python3 - <<'EOF'
+          import struct
+          d = open("bench/slot0-v1.0.0.bin", "rb").read()
+          magic, _, hdr, prot, size = struct.unpack_from("<IIHHI", d, 0)
+          msp, reset = struct.unpack_from("<II", d, hdr)
+          assert magic == 0x96F3B83D, hex(magic)
+          assert hdr == 0x400, hex(hdr)
+          assert prot == 0, "no protected TLV area (the EDS image policy refuses one)"
+          assert 0x20000000 <= msp <= 0x20020000, hex(msp)
+          assert (reset & 1) and 0x08020400 <= (reset & ~1) < 0x08020000 + 0xA0000, hex(reset)
+          print(f"PASS: header 0x{hdr:x}, MSP {msp:#x}, Reset_Handler {reset:#x} inside slot0")
+          EOF
+
+      - name: Trailer test against MCUboot's bootutil_public.c
+        run: EDS/tests/freertos_mcuboot/run.sh "${GITHUB_WORKSPACE}/bootloader/mcuboot"
+
+      - name: Upload MCUboot + bench images (test-only key, this run only)
+        uses: actions/upload-artifact@v4
+        with:
+          name: freertos-safeboot-mcuboot-bench
+          path: |
+            build-mcuboot/zephyr/zephyr.hex
+            build-freertos/eds_safeboot_freertos.elf
+            bench/*.bin
 
   #
   # Builds the motor_controller_ecu example firmware for native_sim.

@@ -10,6 +10,25 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **safeboot\_freertos\_ecu: booted by MCUboot, signature and version checked before boot** (#319). On
+  `nucleo_h743zi` the FreeRTOS image is linked at slot0 + a 0x400 MCUboot header (`boards/nucleo_h743zi/mcuboot.overlay`
+  is the partition table MCUboot is built with; 0x400, not Zephyr's 0x200, keeps the 166-entry vector table 1024-byte
+  aligned) and signed with `imgtool --version`. MCUboot is built from the pinned workspace with RSA-2048 and
+  `CONFIG_MCUBOOT_DOWNGRADE_PREVENTION=y`, as for `safeboot_ecu`. At 0x36/0x37 the FreeRTOS download path now runs the
+  same image policy as Zephyr: the policy moved, unchanged, from `platform/zephyr/zephyr_mcuboot_image_policy.c` into
+  the RTOS-independent `platform/uds_mcuboot_image_policy.c`, with a Zephyr and a FreeRTOS binding
+  (`platform/freertos/freertos_mcuboot.c`). A header-less, unsigned image, which main accepted with `[0x77]`, is refused
+  with NRC 0x72 (`tests/unit_runnable/test_freertos_mcuboot_policy.c`). After an accepted download slot1 is marked for
+  a test swap and the running image confirms itself at boot, both through MCUboot's own `bootutil_public.c` compiled
+  from the MCUboot checkout (`tests/freertos_mcuboot/` reads the trailer back with it). RequestDownload accepts at most
+  the swap-using-move capacity, 640 KB. CI job `freertos-safeboot-mcuboot` builds MCUboot and the image, checks the
+  partitions, linker script and flash constants agree, signs with a per-run `test-only` key and runs `imgtool verify`
+  (and that an unsigned image does not verify). `README.md` "Security boundary" is one section for both platforms with
+  the same two residual limits (a version number, not a tamper-proof counter; a JTAG/SWD probe bypasses it);
+  `qemu_cortex_m4` has no bootloader and stays CRC-only. The `nucleo_h743zi` build also gains the CMSIS include path
+  its HAL needs, accepts Zephyr's `hal_stm32` layout, and its `Reset_Handler` now enables the FPU (CPACR) before C code
+  runs. **Built and verified in CI; not yet run on hardware** (README "Bench check").
+
 - **safeboot\_ecu: SecurityAccess keys from the application or from OTP, and a per-board entropy line** (#56, #670).
   `CONFIG_EDS_KEYS_PLACEHOLDER` (default, today's behaviour and warning), `CONFIG_EDS_KEYS_APP` (your
   `eds_app_get_level_key()` fills the two keys) and `CONFIG_EDS_KEYS_OTP` (`otp_read()` at offsets you set, no default),
