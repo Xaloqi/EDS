@@ -12,10 +12,10 @@
  *
  *          For each level (0x01, 0x03) the source is asked for a 16-byte key.
  *          A key that cannot be read, or reads all 0x00 (unprogrammed fuses)
- *          or all 0xFF (erased), is REFUSED. If any level is refused, a
- *          derivation callback that always fails is registered, so no key
- *          can ever match: SecurityAccess stays locked on every level and the
- *          compile-time placeholder keys cannot be used either. A seed is
+ *          or all 0xFF (erased), is REFUSED. If any level is refused,
+ *          uds_security_algo_lock() is called, so no key can ever match:
+ *          SecurityAccess stays locked on every level and the compile-time
+ *          placeholder keys cannot be used either. A seed is
  *          still issued; the tester's key is refused and counted by the
  *          existing attempt counter and lockout.
  *
@@ -81,16 +81,6 @@ static inline void eds_key_wipe(volatile uint8_t *p, size_t n)
     }
 }
 
-/** Always fails: no key can match, so no SecurityAccess level unlocks. */
-static inline uds_status_t eds_keys_deny_all_derive(uint8_t security_level, const uint8_t *seed,
-                                                    uint8_t *key_out)
-{
-    (void)security_level;
-    (void)seed;
-    (void)key_out;
-    return UDS_STATUS_ERR_SEC_ACCESS_DENIED;
-}
-
 /**
  * @brief Read and install the key of every level from `read`.
  *
@@ -98,8 +88,8 @@ static inline uds_status_t eds_keys_deny_all_derive(uint8_t security_level, cons
  * @param ctx      Passed to `read`.
  * @param scratch  The caller's buffer; zeroed before this returns.
  * @param states   EDS_KEY_LEVELS entries, set to each level's outcome.
- * @return true if every level was installed. false if any was refused: the
- *         deny-all derivation is then registered and SecurityAccess is locked.
+ * @return true if every level was installed. false if any was refused:
+ *         SecurityAccess is then locked (uds_security_algo_lock()).
  */
 static inline bool eds_keys_install(eds_key_read_fn_t read, void *ctx, eds_key_scratch_t *scratch,
                                     eds_key_state_t states[EDS_KEY_LEVELS])
@@ -142,7 +132,7 @@ static inline bool eds_keys_install(eds_key_read_fn_t read, void *ctx, eds_key_s
     }
 
     if (!all_ok) {
-        uds_security_algo_set_derive_cb(eds_keys_deny_all_derive);
+        uds_security_algo_lock();
     }
     return all_ok;
 }

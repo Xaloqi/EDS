@@ -53,11 +53,14 @@
  *   2. FULL ALGORITHM OVERRIDE:
  *        uds_security_algo_set_derive_cb() — replaces AES-CMAC entirely
  *        Use for HSM offload, proprietary algorithms, AUTOSAR Csm, etc.
+ *        No level keys are needed then. A production build selects
+ *        CONFIG_EDS_KEYS_HSM and registers the callback before
+ *        uds_generated_init() [EDS#686].
  *
  *   3. PER-LEVEL KEY INJECTION:
  *        uds_security_algo_set_level_key() — inject 128-bit key from OTP/HSM
- *        REQUIRED before production deployment.
- *        Compile-time keys are PLACEHOLDERS ONLY.
+ *        REQUIRED before production deployment unless a derivation callback
+ *        (2) replaces AES-CMAC. Compile-time keys are PLACEHOLDERS ONLY.
  *
  * ─────────────────────────────────────────────────────────────────────────
  * WIRING
@@ -342,10 +345,26 @@ uds_status_t uds_security_algo_fill_random(uint8_t *buf, uint8_t len);
  * @brief Register an OEM key-derivation override.
  *
  * Replaces built-in AES-CMAC when set. Pass NULL to use built-in (default).
+ * While a callback is registered the level keys are not read, and
+ * uds_security_algo_keys_are_placeholder() returns false [EDS#686]. A
+ * callback that returns an error denies the key; there is no fallback.
  *
  * @param[in] derive_cb  OEM derivation callback. May be NULL.
  */
 void uds_security_algo_set_derive_cb(uds_algo_derive_cb_t derive_cb);
+
+/**
+ * @brief Lock SecurityAccess: no key can match on any level.
+ *
+ * For a key source that could not supply a key (platform/eds_key_source.h).
+ * Unlike a callback registered with uds_security_algo_set_derive_cb(), the
+ * lock does not make uds_security_algo_keys_are_placeholder() return false,
+ * so a production start-up still refuses while a level key is missing.
+ * Replaced by a later uds_security_algo_set_derive_cb() call.
+ *
+ * TRACEABILITY: SEC-KEY-GATE-01 / CRIT-4, EDS#56, EDS#686
+ */
+void uds_security_algo_lock(void);
 
 /**
  * @brief Inject a 128-bit AES key for a security level.
@@ -418,18 +437,25 @@ uint16_t uds_security_algo_get_sequence(void);
 uint32_t uds_security_algo_get_trng_fallback_count(void);
 
 /**
- * @brief [CRIT-4 FIX] Runtime check: are any key slots still placeholder?
+ * @brief [CRIT-4 FIX] Runtime check: would a placeholder key be used?
  *
- * Returns true if at least one security level still holds the factory-default
- * placeholder key (0x00..0x0F or 0x10..0x1F).  Returns false only after
- * uds_security_algo_set_level_key() has been called for ALL defined levels.
+ * The question is not what the key slots hold but whether SecurityAccess
+ * would derive a key from a factory-default placeholder (0x00..0x0F or
+ * 0x10..0x1F). A callback registered with uds_security_algo_set_derive_cb()
+ * replaces the built-in AES-CMAC for every level, so the slots are never
+ * read and the answer is no, with no set_level_key() call [EDS#686].
+ * Without one, the answer is yes until uds_security_algo_set_level_key()
+ * has been called for ALL defined levels. uds_security_algo_lock() does not
+ * count as a callback.
  *
- * Called by the generated init sequence (Step 7.1) to abort startup when
- * CONFIG_DIAG_PLACEHOLDER_KEYS_ONLY=n but real keys have not been injected.
- * Also useful for runtime diagnostics / DID reporting.
+ * Called by the generated init sequence (Step 7.1) to abort startup in a
+ * production build. Also useful for runtime diagnostics / DID reporting.
+ * It does not inspect what an application callback does with the keys it
+ * holds.
  *
- * @return true  at least one key slot is still a placeholder.
- * @return false all key slots replaced via uds_security_algo_set_level_key().
+ * @return true  a level still depends on a placeholder key slot.
+ * @return false an application derivation callback is registered, or all key
+ *               slots were replaced via uds_security_algo_set_level_key().
  *
  * TRACEABILITY: SEC-KEY-GATE-01 / CRIT-4
  */

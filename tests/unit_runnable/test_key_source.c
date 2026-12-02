@@ -183,6 +183,60 @@ ZTEST(key_source_suite, test_null_arguments)
     TEST_ASSERT_FALSE(eds_keys_install(mock_read, NULL, &w, NULL));
 }
 
+/* An HSM binding: the keys never reach EDS. */
+static uds_status_t hsm_derive(uint8_t level, const uint8_t *seed, uint8_t *key_out)
+{
+    uint8_t i;
+    for (i = 0U; i < UDS_ALGO_KEY_LEN; i++) {
+        key_out[i] = (uint8_t)(seed[i] ^ level);
+    }
+    return UDS_STATUS_OK;
+}
+
+static uds_status_t hsm_derive_fails(uint8_t level, const uint8_t *seed, uint8_t *key_out)
+{
+    (void)level;
+    (void)seed;
+    (void)key_out;
+    return UDS_STATUS_ERR_PLATFORM;
+}
+
+/* [EDS#686] With a derivation callback no placeholder key would be used, so the
+ * production start-up check must not ask for set_level_key(). */
+ZTEST(key_source_suite, test_registered_derive_cb_needs_no_level_keys)
+{
+    arm();
+    uds_security_algo_set_derive_cb(hsm_derive);
+    TEST_ASSERT_FALSE(uds_security_algo_keys_are_placeholder());
+}
+
+ZTEST(key_source_suite, test_without_derive_cb_keys_are_placeholder)
+{
+    arm();
+    TEST_ASSERT_TRUE(uds_security_algo_keys_are_placeholder());
+    uds_security_algo_set_derive_cb(hsm_derive);
+    uds_security_algo_set_derive_cb(NULL);
+    TEST_ASSERT_TRUE(uds_security_algo_keys_are_placeholder());
+}
+
+/* A failing callback denies, including for the key the placeholder would accept:
+ * there is no fallback to the built-in keys. */
+ZTEST(key_source_suite, test_failing_derive_cb_denies)
+{
+    uint8_t seed[UDS_ALGO_SEED_LEN], len = 0U;
+    uint8_t placeholder_key[UDS_ALGO_KEY_LEN];
+
+    arm();
+    TEST_ASSERT_EQUAL_INT(UDS_STATUS_OK,
+                          uds_security_algo_generate_seed(0x01U, seed, sizeof(seed), &len));
+    TEST_ASSERT_EQUAL_INT(UDS_STATUS_OK, uds_security_algo_derive_key(0x01U, seed, placeholder_key));
+    TEST_ASSERT_TRUE(uds_security_algo_validate_key(0x01U, seed, len, placeholder_key,
+                                                    UDS_ALGO_KEY_LEN));
+    uds_security_algo_set_derive_cb(hsm_derive_fails);
+    TEST_ASSERT_FALSE(uds_security_algo_validate_key(0x01U, seed, len, placeholder_key,
+                                                     UDS_ALGO_KEY_LEN));
+}
+
 /* ============================================================================
  * Unity runner infrastructure
  * ========================================================================= */
@@ -200,4 +254,7 @@ void run_all_tests(void)
     RUN_TEST(key_source_suite__test_read_error_is_refused);
     RUN_TEST(key_source_suite__test_almost_all_zero_key_is_accepted);
     RUN_TEST(key_source_suite__test_null_arguments);
+    RUN_TEST(key_source_suite__test_registered_derive_cb_needs_no_level_keys);
+    RUN_TEST(key_source_suite__test_without_derive_cb_keys_are_placeholder);
+    RUN_TEST(key_source_suite__test_failing_derive_cb_denies);
 }

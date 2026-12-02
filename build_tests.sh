@@ -1004,10 +1004,11 @@ else
 fi
 echo ""
 
-# [EDS#673] CASE B: the same production build with each key source. APP and OTP
-# take their keys at run time, so the gate must let them compile (the runtime
-# guard, generated Step 7.1, checks the keys). PLACEHOLDER must still fail.
-for crit4_src in APP OTP PLACEHOLDER; do
+# [EDS#673] CASE B: the same production build with each key source. APP, OTP
+# and HSM [EDS#686] supply their keys at run time, so the gate must let them
+# compile (the runtime guard, generated Step 7.1, checks them). PLACEHOLDER
+# must still fail.
+for crit4_src in APP OTP HSM PLACEHOLDER; do
     crit4_src_out=$(
         gcc -std=c11 -c -DCONFIG_DIAG_PLACEHOLDER_KEYS_ONLY=0 "-DCONFIG_EDS_KEYS_${crit4_src}=1" \
             -DEDS_MSG_BUF_MAX_STACK_BYTES=8192 \
@@ -1028,6 +1029,48 @@ for crit4_src in APP OTP PLACEHOLDER; do
     echo "${crit4_src_out}" | sed 's/^/        /'
     CRIT4_FAIL=1
 done
+echo ""
+
+# ---------------------------------------------------------------------------
+# [EDS#686] Generated Step 7.1 in a production build with CONFIG_EDS_KEYS_HSM:
+# uds_generated_init() must return UDS_STATUS_OK with a derivation callback
+# registered and CONDITIONS_NOT_MET without one. basic_ecu's committed
+# uds_init.c, the real stack, no UNIT_TEST: as a firmware build compiles it.
+# One process per case, so each starts from power-on state.
+# ---------------------------------------------------------------------------
+echo "================================================================"
+echo "  [EDS#686] Step 7.1, production build with CONFIG_EDS_KEYS_HSM"
+echo "================================================================"
+STEP71_BIN="$(mktemp -u /tmp/eds_step71.XXXXXX)"
+STEP71_SRCS=()
+for f in "${STACK_SRCS[@]}"; do
+    case "$f" in
+        */project/unity/*|*/tests/runner/*) ;;
+        *) STEP71_SRCS+=("$f") ;;
+    esac
+done
+STEP71_FAIL=0
+step71_out=$(
+    gcc -std=c11 -DCONFIG_DIAG_PLACEHOLDER_KEYS_ONLY=0 -DCONFIG_EDS_KEYS_HSM=1 \
+        -DEDS_MSG_BUF_MAX_STACK_BYTES=8192 -DNVM_STORE_HOST_MOCK=1 "${INCLUDES[@]}" \
+        "${STEP71_SRCS[@]}" "${ROOT}/examples/basic_ecu/generated/uds_init.c" \
+        "${ROOT}/tests/probe_step71_hsm.c" -lpthread -o "${STEP71_BIN}" 2>&1
+) && step71_rc=0 || step71_rc=$?
+if [[ ${step71_rc} -ne 0 ]]; then
+    echo "  FAIL: probe failed to compile/link:"
+    echo "${step71_out}" | sed 's/^/        /'
+    STEP71_FAIL=1
+else
+    for step71_case in no-callback callback; do
+        if step71_out=$("${STEP71_BIN}" "${step71_case}" 2>&1); then
+            echo "  PASS: ${step71_out}"
+        else
+            echo "  FAIL: ${step71_out}"
+            STEP71_FAIL=1
+        fi
+    done
+fi
+rm -f "${STEP71_BIN}"
 echo ""
 
 # ---------------------------------------------------------------------------
@@ -1221,8 +1264,8 @@ FREERTOS_NVM_FAIL=0
 run_freertos_nvm_probe "sentinel fallback (#280/#285)" ""
 run_freertos_nvm_probe "native remove (#287)" "-DPROBE_TEST_NATIVE_REMOVE=1"
 
-if [[ ${BUILD_MODE_PROBE_FAIL} -ne 0 || ${CRIT4_FAIL} -ne 0 || ${EDS215_FAIL} -ne 0 || ${FREERTOS_NVM_FAIL} -ne 0 || ${KCONFIG_CONSUMER_FAIL} -ne 0 || ${AUTHLFSR_FAIL} -ne 0 ]]; then
-    echo "FAIL: build-mode gate verification (SEC-BUILD-MODE-01 / SEC-KEY-GATE-01 / EDS#215 / #280 / #285 / #287 / #455) failed."
+if [[ ${BUILD_MODE_PROBE_FAIL} -ne 0 || ${CRIT4_FAIL} -ne 0 || ${EDS215_FAIL} -ne 0 || ${FREERTOS_NVM_FAIL} -ne 0 || ${KCONFIG_CONSUMER_FAIL} -ne 0 || ${AUTHLFSR_FAIL} -ne 0 || ${STEP71_FAIL} -ne 0 ]]; then
+    echo "FAIL: build-mode gate verification (SEC-BUILD-MODE-01 / SEC-KEY-GATE-01 / EDS#215 / #280 / #285 / #287 / #455 / #686) failed."
     exit 1
 fi
 

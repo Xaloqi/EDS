@@ -120,14 +120,19 @@ deployment of placeholder keys, both derived from a single shared build-mode pri
 
 - **Compile-time gate** (`[SEC-KEY-GATE-01]` / CRIT-4, `core/uds_security_algo.c`):
   a production build (`EDS_BUILD_IS_PRODUCTION == 1`) **refuses to compile** (`#error`)
-  unless it selects a run-time key source, `CONFIG_EDS_KEYS_APP` or `CONFIG_EDS_KEYS_OTP`
-  (#673). The gate does not read the key bytes. With `CONFIG_EDS_KEYS_PLACEHOLDER` (the
-  default), and on platforms without that Kconfig choice, it fires. With `APP` or `OTP`
-  the runtime guard below is the check; an application that does not call the generated
-  init must call `uds_security_algo_keys_are_placeholder()` itself.
+  unless it selects a run-time key source: `CONFIG_EDS_KEYS_APP`, `CONFIG_EDS_KEYS_OTP`
+  (#673) or `CONFIG_EDS_KEYS_HSM` (#686, derivation offloaded through
+  `uds_security_algo_set_derive_cb()`). The gate does not read the key bytes. With
+  `CONFIG_EDS_KEYS_PLACEHOLDER` (the default), or with no source selected, it fires.
+  FreeRTOS has no Kconfig: pass the same name as a compile definition
+  (`CONFIG_EDS_KEYS_HSM=1`). With one of the three the runtime guard below is the check;
+  an application that does not call the generated init must call
+  `uds_security_algo_keys_are_placeholder()` itself.
 - **Runtime guard** in the generated init sequence (Step 7.1): refuses to start
   (`UDS_STATUS_ERR_CONDITIONS_NOT_MET`) if `uds_security_algo_keys_are_placeholder()`
-  still reports placeholder keys in a production build.
+  reports that a placeholder key would be used in a production build: a level without
+  `set_level_key()` and no application derivation callback registered. A registered
+  callback satisfies this check; what the callback does is the integrator's to verify.
 
 **Zephyr**: set `CONFIG_DIAG_PLACEHOLDER_KEYS_ONLY=n` in your production `prj.conf` to
 declare a production build (unchanged from before this fix — what changed is that this

@@ -1529,6 +1529,7 @@ MISRA_DEVIATIONS: List[Dict[str, Any]] = [
             "uds_security_algo_set_rng_cb",
             "uds_security_algo_get_rng_cb",
             "uds_security_algo_set_derive_cb",
+            "uds_security_algo_lock",            # [EDS#686] platform/eds_key_source.h calls it
             "uds_security_algo_set_level_key",
             "uds_security_algo_reset",
             "uds_security_algo_get_trng_fallback_count",

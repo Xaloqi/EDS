@@ -224,16 +224,19 @@ config DIAG_PLACEHOLDER_KEYS_ONLY
 
 	  When set to 'n' while the key source is CONFIG_EDS_KEYS_PLACEHOLDER,
 	  the build fails at compile time with a #error (SEC-KEY-GATE-01).
-	  With CONFIG_EDS_KEYS_APP or CONFIG_EDS_KEYS_OTP it compiles, and
-	  uds_generated_init() refuses to start while a key is still a
-	  placeholder or no RNG callback is registered.
+	  With CONFIG_EDS_KEYS_APP, CONFIG_EDS_KEYS_OTP or
+	  CONFIG_EDS_KEYS_HSM it compiles, and uds_generated_init() refuses
+	  to start while a placeholder key would be used or no RNG callback
+	  is registered.
 	  OEM integration steps (required before setting this to 'n'):
 	    1. Set CONFIG_DIAG_PLACEHOLDER_KEYS_ONLY=n and select
-	       CONFIG_EDS_KEYS_APP or CONFIG_EDS_KEYS_OTP in production prj.conf.
+	       a key source other than the placeholder in production prj.conf.
 	    2. Before calling uds_generated_init(), inject real keys:
 	         uds_security_algo_set_rng_cb(my_trng_cb);
 	         uds_security_algo_set_level_key(0x01U, otp_key_level1_16bytes);
 	         uds_security_algo_set_level_key(0x03U, otp_key_level2_16bytes);
+	       With CONFIG_EDS_KEYS_HSM, register
+	       uds_security_algo_set_derive_cb() instead of the two keys.
 	    3. Source keys from OTP fuses, HSM, or secure boot chain.
 	       Do NOT commit real keys to source control.
 	  The native_sim CI builds intentionally leave this 'y' so that
@@ -274,6 +277,16 @@ config EDS_KEYS_OTP
 	  CONFIG_OTP=y and an OTP driver for the board (the FRDM-MCXN947's is
 	  in Zephyr 4.5). Tested against Zephyr's OTP emulator; not run against
 	  real fuses.
+
+config EDS_KEYS_HSM
+	bool "Key derivation offloaded through uds_security_algo_set_derive_cb()"
+	help
+	  The level keys stay in an HSM or a hardware key store and EDS never
+	  holds them. No level keys are installed and
+	  eds_app_get_level_key() is not needed. The application registers its
+	  derivation callback with uds_security_algo_set_derive_cb() before
+	  uds_generated_init(); without it the start-up check of a production
+	  build refuses.
 
 endchoice
 

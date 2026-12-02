@@ -1529,6 +1529,14 @@ jobs:
           fi
           grep -q "undefined reference to .eds_app_get_level_key" keys-app.log
           echo "PASS: application key source needs the integrator's function"
+          # [EDS#686] A production build with the HSM source compiles and links,
+          # with no eds_app_get_level_key() anywhere.
+          west build --pristine -d build-keys-hsm -b nucleo_h743zi EDS/examples/safeboot_ecu -- \
+            -DDIAG_SKIP_CODEGEN=ON -DCONFIG_EDS_KEYS_HSM=y -DCONFIG_DIAG_PLACEHOLDER_KEYS_ONLY=n \
+            "-DEXTRA_CONF_FILE=${B}/nucleo_h743zi.conf" "-DDTC_OVERLAY_FILE=${B}/nucleo_h743zi.overlay"
+          grep -qx 'CONFIG_EDS_KEYS_HSM=y' build-keys-hsm/zephyr/.config
+          grep -qx '# CONFIG_DIAG_PLACEHOLDER_KEYS_ONLY is not set' build-keys-hsm/zephyr/.config
+          echo "PASS: production build with the HSM key source links"
 
       - name: Upload firmware artifacts
         uses: actions/upload-artifact@v4

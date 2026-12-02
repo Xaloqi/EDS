@@ -26,6 +26,9 @@
 #   -DEDS_PLACEHOLDER_KEYS_ONLY=OFF declares a production build. This is
 #   what makes the CRIT-4 #error (core/uds_security_algo.c) and the Step 7.1
 #   runtime guard (generated/uds_init.c) reachable on FreeRTOS at all.
+#   A production build also names its key source as a compile definition on
+#   the firmware target: CONFIG_EDS_KEYS_APP=1, CONFIG_EDS_KEYS_OTP=1 or
+#   CONFIG_EDS_KEYS_HSM=1 (EDS#673, EDS#686); without one the #error fires.
 #
 # ADDING A NEW FREERTOS EXAMPLE:
 #   include() this file and wire the one target_compile_definitions() line

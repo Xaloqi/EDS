@@ -96,14 +96,15 @@ to the bootloader. See issue #232 for the full analysis.
 
 ## SecurityAccess keys: where they come from ([#56](https://github.com/Xaloqi/EDS/issues/56))
 
-The two SecurityAccess keys (level 0x01 and level 0x03, AES-128) come from one of three
-sources, chosen at build time:
+The two SecurityAccess keys (level 0x01 and level 0x03, AES-128), or the derivation that uses
+them, come from one of four sources, chosen at build time:
 
 | Kconfig | Keys come from | Use |
 |---|---|---|
 | `CONFIG_EDS_KEYS_PLACEHOLDER` (default) | the publicly known keys compiled into `core/uds_security_algo.c`; the boot log warns | development, CI, QEMU |
 | `CONFIG_EDS_KEYS_APP` | your function `int eds_app_get_level_key(uint8_t level, uint8_t *key)` (declared in `platform/eds_key_source.h`), called once per level; an HSM, a hardware key store, a provisioning record | any Zephyr version |
 | `CONFIG_EDS_KEYS_OTP` | `otp_read()` at `CONFIG_EDS_KEYS_OTP_L1_OFFSET` and `_L2_OFFSET` (bytes, 16 each, no default) from the device the devicetree alias `eds-keys-otp` names | Zephyr 4.4 or newer; the FRDM-MCXN947's OTP driver is in Zephyr 4.5 |
+| `CONFIG_EDS_KEYS_HSM` | nowhere in EDS: your derivation callback, registered with `uds_security_algo_set_derive_cb()` before `uds_generated_init()`, computes the key response (in your HSM). No `set_level_key()`, no `eds_app_get_level_key()`; a callback that returns an error denies the key | any Zephyr version |
 
 `CONFIG_EDS_KEYS_OTP` on an older Zephyr, including the v3.7 pin, stops the build and names the
 Zephyr version it found. An unset offset stops it too, rather than read other fuses as a key.
@@ -148,9 +149,11 @@ for the FRDM-MCXN947 links the board's real OTP driver, and is not run. No fuse 
 burnt on a board by EDS.
 
 A production build (`CONFIG_DIAG_PLACEHOLDER_KEYS_ONLY=n`) compiles past the `SEC-KEY-GATE-01`
-compile-time gate with `CONFIG_EDS_KEYS_APP` or `CONFIG_EDS_KEYS_OTP`, and not with the placeholder
-source. At start-up the generated init refuses to run if a level key was not installed or no RNG
-callback is registered.
+compile-time gate with `CONFIG_EDS_KEYS_APP`, `CONFIG_EDS_KEYS_OTP` or `CONFIG_EDS_KEYS_HSM`, and
+not with the placeholder source. At start-up the generated init refuses to run if a level key was
+not installed (APP, OTP), if no derivation callback is registered (HSM), or if no RNG callback is
+registered. This example registers no derivation callback: with `CONFIG_EDS_KEYS_HSM`, add yours to
+`diag_security_algo_init()` in `src/main.c`.
 This example does not build for the FRDM-MCXN947: it has no MCUboot slot partitions there, so the
 FRDM build in CI is the key-source test app, which calls the same `zephyr_key_source.c`.
 

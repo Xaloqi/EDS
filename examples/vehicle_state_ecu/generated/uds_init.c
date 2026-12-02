@@ -5,7 +5,7 @@
  *
  * ECU       : VehicleStateECU
  * Version   : 0.1.0
- * Generated : 2026-12-01T08:02:33Z
+ * Generated : 2026-12-02T08:47:29Z
  *
  * PURPOSE: Generated UDS stack initialisation. Wires all sub-modules together
  *          using timing constants and database entries derived from YAML.
@@ -414,6 +414,8 @@ uds_status_t uds_generated_init(
      *   1. Register TRNG in main.c: uds_security_algo_set_rng_cb(trng_cb)
      *   2. Inject OTP keys:  uds_security_algo_set_level_key(0x01U, key1)
      *                        uds_security_algo_set_level_key(0x03U, key2)
+     *      or, with the keys in an HSM, register the derivation instead:
+     *                        uds_security_algo_set_derive_cb(hsm_derive_cb)
      *
      * [EDS#190] NVM-backed attempt-counter/lockout persistence.
      * uds_security_nvm_load/save are the platform-neutral callbacks
@@ -455,11 +457,13 @@ uds_status_t uds_generated_init(
      * Two runtime pre-conditions must be satisfied before the UDS server
      * opens for business:
      *
-     *   A. Real OEM keys must be injected.
-     *      uds_security_algo_keys_are_placeholder() returns false only after
-     *      uds_security_algo_set_level_key() has been called for every level.
-     *      If placeholder keys remain, SecurityAccess is wide open to anyone
-     *      who has read the EDS source code.
+     *   A. No placeholder key may be used.
+     *      uds_security_algo_keys_are_placeholder() returns false after
+     *      uds_security_algo_set_level_key() has been called for every level,
+     *      or while a derivation callback registered with
+     *      uds_security_algo_set_derive_cb() replaces AES-CMAC [EDS#686].
+     *      If placeholder keys would be used, SecurityAccess is wide open to
+     *      anyone who has read the EDS source code.
      *
      *   B. A hardware TRNG must be registered.
      *      Without a TRNG, seed generation falls back to a 16-bit LFSR with
@@ -482,6 +486,8 @@ uds_status_t uds_generated_init(
      *   uds_security_algo_set_rng_cb(my_platform_trng_cb);
      *   uds_security_algo_set_level_key(0x01U, otp_key_level1_16bytes);
      *   uds_security_algo_set_level_key(0x03U, otp_key_level2_16bytes);
+     * With HSM offload (CONFIG_EDS_KEYS_HSM), instead of the two keys:
+     *   uds_security_algo_set_derive_cb(my_hsm_derive_cb);
      *
      * BUILD-MODE DERIVATION [SEC-BUILD-MODE-01 / issue #84]: this guard used
      * to test `defined(CONFIG_DIAG_PLACEHOLDER_KEYS_ONLY) && !CONFIG_DIAG_PLACEHOLDER_KEYS_ONLY`
@@ -506,7 +512,8 @@ uds_status_t uds_generated_init(
         if (uds_security_algo_keys_are_placeholder()) {
             /* Placeholder keys detected in a production build.
              * Call uds_security_algo_set_level_key() from secure boot
-             * before calling uds_generated_init(). */
+             * (HSM offload: uds_security_algo_set_derive_cb()) before
+             * calling uds_generated_init(). */
             return UDS_STATUS_ERR_CONDITIONS_NOT_MET;
         }
         if (uds_security_algo_get_rng_cb() == NULL) {

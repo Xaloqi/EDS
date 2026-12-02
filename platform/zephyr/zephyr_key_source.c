@@ -12,6 +12,8 @@
  *          CONFIG_EDS_KEYS_OTP reads with otp_read() from the device the
  *          devicetree alias `eds-keys-otp` names, at CONFIG_EDS_KEYS_OTP_L1_OFFSET
  *          and CONFIG_EDS_KEYS_OTP_L2_OFFSET. The OTP API is Zephyr 4.4 or newer.
+ *          CONFIG_EDS_KEYS_HSM installs nothing: the application registers its
+ *          derivation callback (EDS#686).
  *          Tested against Zephyr's OTP emulator (zephyr,otp-emul); not run
  *          against real fuses.
  *
@@ -97,15 +99,19 @@ int eds_zephyr_keys_init(void)
 
     if (!device_is_ready(dev)) {
         LOG_ERR("[P1-SEC] OTP device not ready: SecurityAccess stays LOCKED on every level.");
-        uds_security_algo_set_derive_cb(eds_keys_deny_all_derive);
+        uds_security_algo_lock();
         return -1;
     }
     return install(otp_key_read, (void *)dev, "OTP");
 #elif defined(CONFIG_EDS_KEYS_APP)
     return install(app_key_read, NULL, "the application");
+#elif defined(CONFIG_EDS_KEYS_HSM)
+    LOG_INF("[P1-SEC] Key derivation offloaded: no level keys installed. The application "
+            "registers uds_security_algo_set_derive_cb() before uds_generated_init().");
+    return 0;
 #else
     LOG_WRN("[P1-SEC] Using compile-time placeholder AES keys. "
-            "Select CONFIG_EDS_KEYS_APP or CONFIG_EDS_KEYS_OTP before production.");
+            "Select CONFIG_EDS_KEYS_APP, _OTP or _HSM before production.");
     return 0;
 #endif
 }

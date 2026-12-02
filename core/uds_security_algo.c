@@ -21,7 +21,8 @@
  *     2. Inject keys at runtime via uds_security_algo_set_level_key()
  *        from a secure source (OTP fuses, HSM, secure boot chain), OR
  *        replace s_level_keys[] in a secure build environment, OR
- *        register a uds_algo_derive_cb_t that calls your HSM directly.
+ *        register a uds_algo_derive_cb_t that calls your HSM directly
+ *        (no level keys needed; Zephyr: CONFIG_EDS_KEYS_HSM) [EDS#686].
  *
  * REPLAY PROTECTION — where it actually comes from [EDS#328]:
  *   Replay resistance is a property of the seed/key state machine in
@@ -138,14 +139,16 @@
  * EDS_BUILD_IS_PRODUCTION=0) in that build only — with a deviation record
  * filed per your ASIL-B change control process.
  *
- * KEY SOURCE [EDS#673]: a build that selects CONFIG_EDS_KEYS_APP or
- * CONFIG_EDS_KEYS_OTP (Kconfig choice EDS_KEYS_SOURCE, #56) declares that
- * its keys arrive at run time, so this #error does not apply and the
- * runtime guard above decides. CONFIG_EDS_KEYS_PLACEHOLDER, and a build with
- * no key-source symbol at all (FreeRTOS, bare metal), still stop here.
- * An application that selects APP or OTP and does not call the generated
- * uds_generated_init() must call uds_security_algo_keys_are_placeholder()
- * itself: nothing else checks the keys.
+ * KEY SOURCE [EDS#673, EDS#686]: a build that selects CONFIG_EDS_KEYS_APP,
+ * CONFIG_EDS_KEYS_OTP or CONFIG_EDS_KEYS_HSM (Kconfig choice
+ * EDS_KEYS_SOURCE, #56) declares that its keys, or its key derivation,
+ * arrive at run time, so this #error does not apply and the runtime guard
+ * above decides. CONFIG_EDS_KEYS_PLACEHOLDER, and a build with no key-source
+ * symbol at all, still stop here. FreeRTOS and bare metal have no Kconfig:
+ * pass the same name as a compile definition (e.g. CONFIG_EDS_KEYS_HSM=1).
+ * An application that selects one of the three and does not call the
+ * generated uds_generated_init() must call
+ * uds_security_algo_keys_are_placeholder() itself: nothing else checks.
  *
  * BUILD-MODE DERIVATION: see EDS_BUILD_IS_PRODUCTION in
  * uds_security_algo.h (SEC-BUILD-MODE-01) for the full four-case
@@ -185,13 +188,15 @@
  * ============================================================================= */
 
 #if EDS_BUILD_IS_PRODUCTION && !defined(CONFIG_EDS_KEYS_APP) && \
-    !defined(CONFIG_EDS_KEYS_OTP) && !defined(UNIT_TEST)
+    !defined(CONFIG_EDS_KEYS_OTP) && !defined(CONFIG_EDS_KEYS_HSM) && \
+    !defined(UNIT_TEST)
 #error "[SEC-KEY-GATE-01] Production build declared (EDS_BUILD_IS_PRODUCTION=1) "\
        "but no run-time key source is selected, so the image would carry the "\
-       "placeholder keys in uds_security_algo.c. Zephyr: select "\
-       "CONFIG_EDS_KEYS_APP or CONFIG_EDS_KEYS_OTP and install real keys with "\
-       "uds_security_algo_set_level_key() before uds_generated_init(). Other "\
-       "platforms: see this file's SEC-KEY-GATE-01 comment."
+       "placeholder keys in uds_security_algo.c. Select CONFIG_EDS_KEYS_APP "\
+       "or CONFIG_EDS_KEYS_OTP and install real keys with "\
+       "uds_security_algo_set_level_key(), or CONFIG_EDS_KEYS_HSM and register "\
+       "uds_security_algo_set_derive_cb(), before uds_generated_init(). "\
+       "FreeRTOS and bare metal: pass the same name as a compile definition."
 #endif
 
 /* =============================================================================
@@ -599,6 +604,20 @@ static uds_status_t algo_derive_cmac(
  * Public API
  * -------------------------------------------------------------------------- */
 
+/**
+ * @brief The derivation uds_security_algo_lock() installs: always refuses.
+ */
+static uds_status_t algo_derive_locked(
+    uint8_t        security_level,
+    const uint8_t *seed,
+    uint8_t       *key_out)
+{
+    (void)security_level;
+    (void)seed;
+    (void)key_out;
+    return UDS_STATUS_ERR_SEC_ACCESS_DENIED;
+}
+
 void uds_security_algo_set_rng_cb(uds_algo_rng_cb_t rng_cb)
 {
     s_rng_cb = rng_cb;
@@ -633,6 +652,11 @@ uds_status_t uds_security_algo_fill_random(uint8_t *buf, uint8_t len)
 void uds_security_algo_set_derive_cb(uds_algo_derive_cb_t derive_cb)
 {
     s_derive_cb = derive_cb;
+}
+
+void uds_security_algo_lock(void)
+{
+    s_derive_cb = algo_derive_locked;
 }
 
 uds_status_t uds_security_algo_set_level_key(
@@ -838,26 +862,36 @@ bool uds_security_algo_validate_key(
 /**
  * [CRIT-4 FIX] uds_security_algo_keys_are_placeholder()
  *
- * @brief Runtime check: returns true if ANY security level still holds
- *        the factory-default placeholder key.
+ * @brief Runtime check: would a placeholder key be used for any level?
  *
  * Called by the generated init sequence (Step 7.1) before uds_server_init()
  * to abort startup when placeholder keys are detected in a context where
  * CONFIG_DIAG_PLACEHOLDER_KEYS_ONLY protection is disabled or unavailable
  * (e.g. host-side harness builds, runtime injection verification).
  *
- * @return true  if at least one key slot is still a placeholder.
- * @return false if all key slots have been replaced via set_level_key().
+ * A registered derivation callback replaces the built-in AES-CMAC for every
+ * level, so s_level_keys[] is then never read and the answer is no [EDS#686].
+ * uds_security_algo_lock() is not such a callback: it stands for a key that
+ * was refused, so the flags below still decide.
+ *
+ * @return true  if at least one level would derive from a placeholder key,
+ *               or is locked without a key of its own.
+ * @return false if an application derivation callback is registered, or all
+ *               key slots have been replaced via set_level_key().
  */
 bool uds_security_algo_keys_are_placeholder(void)
 {
     uint8_t i;
-    for (i = (uint8_t)0U; i < (uint8_t)ALGO_DEFINED_LEVELS; i++) {
-        if (s_placeholder_keys[i]) {
-            return true;
+    bool    placeholder = false;
+
+    if ((s_derive_cb == NULL) || (s_derive_cb == algo_derive_locked)) {
+        for (i = (uint8_t)0U; i < (uint8_t)ALGO_DEFINED_LEVELS; i++) {
+            if (s_placeholder_keys[i]) {
+                placeholder = true;
+            }
         }
     }
-    return false;
+    return placeholder;
 }
 
 #if defined(EDS_TEST_HOOKS)
