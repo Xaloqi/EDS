@@ -424,6 +424,8 @@ TESTS=(
     test_doip_discovery
     # [EDS#418] FreeRTOS tick-to-ms conversion behind eds_platform_uptime_ms().
     test_freertos_ticks
+    # [EDS#56] platform/eds_key_source.h: key installation, refusals, wipe.
+    test_key_source
     # [EDS#57] platform/eds_device_uid.h: the mapping behind eds_platform_get_device_uid().
     test_device_uid
     # [EDS#411, EDS#412] core/eds_elapsed.h: carry, saturation, wrap.

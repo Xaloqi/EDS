@@ -703,6 +703,12 @@ add_diag_test(test_freertos_ticks
         "${TEST_UNIT_DIR}/test_freertos_ticks.c"
 )
 
+# [EDS#56] platform/eds_key_source.h: key installation, refusals, wipe.
+add_diag_test(test_key_source
+    SOURCES
+        "${TEST_UNIT_DIR}/test_key_source.c"
+)
+
 # [EDS#57] platform/eds_device_uid.h: the mapping behind eds_platform_get_device_uid().
 add_diag_test(test_device_uid
     SOURCES
