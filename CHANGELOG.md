@@ -10,6 +10,25 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **DoIP: alive check on socket contention, so a dead tester no longer holds the slot for 5 minutes** (#409).
+  While a tester is connected, the server now takes a second one from the listen backlog (at every idle poll and after
+  every frame), reads its routing activation request, and sends the current tester an alive check request (0x0007).
+  Any frame from the current tester within `DOIP_ALIVE_CHECK_TIMEOUT_MS` (500 ms, ISO A\_DoIP\_Alive\_Check)
+  proves it alive and is served as usual; the newcomer gets routing activation response 0x01 and is closed. No frame:
+  the current tester is closed through the usual disconnect path (`uds_exec_disconnect()` and the end of DoIP's session
+  for `EDS_DOIP_UDS_SRC`; a session or job CAN owns is untouched, EDS#664) and the newcomer is activated with 0x10.
+  The waiting socket never reaches UDS and needs no executor producer slot. A newcomer that sends no valid request
+  within `DOIP_WAITING_RA_TIMEOUT_MS` (500 ms) is closed unanswered; refused and dropped newcomers count toward the
+  EDS#218 reconnect backoff. The check's wait is part of the per-connection wait, so the #193/#218/#400/#405/#412
+  bounds and the #399 check-in cadence are unchanged; it is not counted as idle time. **No new platform op:** the
+  server calls the existing `tcp_accept()` with `timeout_ms = 0`, which the ops contract already defines as returning
+  at once and both in-tree bindings implement as a poll; an integrator binding that ignored `timeout_ms` and blocked
+  would stall the connected tester (noted on `tcp_accept` in `doip_server.h`). New counters in
+  `doip_server_state_t`: `alive_checks_sent`, `testers_replaced`, `testers_refused`, `waiting_dropped`. Tests: seven
+  lifecycle tests (`tests/unit_runnable/test_doip_lifecycle.c`, four red on main), and
+  `scripts/doip_alive_check_probe.py` in the `doip-integration` job: two testers over the native\_sim TAP, one frozen
+  with `SIGSTOP` (a pulled cable without FIN/RST). Not yet run on hardware.
+
 - **safeboot\_freertos\_ecu: booted by MCUboot, signature and version checked before boot** (#319). On
   `nucleo_h743zi` the FreeRTOS image is linked at slot0 + a 0x400 MCUboot header (`boards/nucleo_h743zi/mcuboot.overlay`
   is the partition table MCUboot is built with; 0x400, not Zephyr's 0x200, keeps the 166-entry vector table 1024-byte

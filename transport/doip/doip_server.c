@@ -1484,6 +1484,165 @@ static bool doip_wait_tcp(doip_server_state_t *s, uds_server_ctx_t *uds_ctx,
 }
 
 /* ---------------------------------------------------------------------------
+ * Internal: alive check on contention  [EDS#409]
+ *
+ * While a tester is connected, the server takes a second one from the
+ * listen backlog without blocking (tcp_accept() with timeout 0, which both
+ * in-tree bindings implement as a poll), reads only its routing activation
+ * request, and sends the current tester an alive check request (0x0007).
+ * Any frame from the current tester within DOIP_ALIVE_CHECK_TIMEOUT_MS
+ * proves it alive: the waiting tester gets routing activation response 0x01
+ * and is closed. No frame: the current tester is closed through the usual
+ * disconnect path (executor disconnect, end of DoIP's session) and the
+ * waiting one takes the slot. The waiting socket is never dispatched to UDS,
+ * so it needs no producer slot on the executor.
+ * ------------------------------------------------------------------------ */
+
+/** Routing activation request payload, 7 bytes or 11 with the OEM field. */
+#define DOIP_RA_REQ_MAX_LEN (11U)
+
+typedef struct doip_waiting {
+    void    *conn;                       /**< NULL: nobody is waiting. */
+    uint32_t ra_len;
+    uint8_t  ra[DOIP_RA_REQ_MAX_LEN];    /**< Its routing activation request. */
+} doip_waiting_t;
+
+/* [EDS#218] One more connection that did no work; past the threshold, the
+ * next DOIP_RECONNECT_BACKOFF_REJECTS connections are rejected unread. */
+static void doip_note_idle_connection(uint32_t *rapid_reconnects,
+                                      uint32_t *backoff_rejects_remaining)
+{
+    (*rapid_reconnects)++;
+    if (*rapid_reconnects >= (uint32_t)DOIP_RAPID_RECONNECT_THRESHOLD) {
+        *backoff_rejects_remaining = (uint32_t)DOIP_RECONNECT_BACKOFF_REJECTS;
+        *rapid_reconnects = 0U;
+    }
+}
+
+/* Read exactly len bytes from conn within budget_ms of age, each read
+ * bounded by DOIP_TCP_RECV_TIMEOUT_MS and the EDS#193 attempt cap.
+ * Checks in after every read (EDS#399). */
+static bool doip_read_bounded(void *conn, uint8_t *buf, uint32_t len,
+                              const eds_elapsed_t *age, uint32_t budget_ms)
+{
+    uint32_t got      = 0U;
+    uint32_t attempts = 0U;
+
+    while (got < len) {
+        uint32_t spent = eds_elapsed_since(age, s_ops->uptime_ms());
+        if ((spent >= budget_ms) || (attempts >= (uint32_t)DOIP_MAX_FRAME_READ_ATTEMPTS)) {
+            return false;
+        }
+        attempts++;
+        uint32_t wait = budget_ms - spent;
+        if (wait > (uint32_t)DOIP_TCP_RECV_TIMEOUT_MS) {
+            wait = (uint32_t)DOIP_TCP_RECV_TIMEOUT_MS;
+        }
+        int n = s_ops->tcp_recv(conn, &buf[got], (size_t)(len - got), wait);
+        doip_checkin();
+        if (n == DOIP_TCP_RECV_TIMEOUT) {
+            continue;
+        }
+        if (n <= 0) {
+            return false;
+        }
+        got += (uint32_t)n;
+    }
+    return true;
+}
+
+/* Routing activation response on a connection that is not the current
+ * one, naming that connection's tester. */
+static void doip_send_ra_on(doip_server_state_t *s, void *conn, uint16_t tester,
+                            uint8_t resp_code)
+{
+    void    *cur_conn   = s->conn_ctx;
+    uint16_t cur_tester = s->tester_address;
+
+    s->conn_ctx       = conn;
+    s->tester_address = tester;
+    (void)doip_send_routing_activation_response(s, resp_code);
+    s->conn_ctx       = cur_conn;
+    s->tester_address = cur_tester;
+}
+
+/* Take one waiting tester from the backlog, if any, and read its routing
+ * activation request. true: w->conn waits for the alive check. false:
+ * nobody waits, or the tester was rejected (EDS#218 backoff), sent no valid
+ * request in DOIP_WAITING_RA_TIMEOUT_MS, or asked for an activation type
+ * the server does not support; it has been closed. */
+static bool doip_take_waiting(doip_server_state_t *s, void *server_ctx,
+                              doip_waiting_t *w, uint32_t *rapid_reconnects,
+                              uint32_t *backoff_rejects_remaining)
+{
+    void         *conn = NULL;
+    uint8_t       hdr[DOIP_HEADER_LEN];
+    uint16_t      type = 0U;
+    uint32_t      len  = 0U;
+    eds_elapsed_t age;
+
+    if (s_ops->tcp_accept(server_ctx, &conn, 0U) != 0) {
+        return false;
+    }
+    if (*backoff_rejects_remaining > 0U) {
+        s_ops->tcp_close(conn);
+        (*backoff_rejects_remaining)--;
+        s->connections_rate_rejected++;
+        return false;
+    }
+
+    eds_elapsed_init(&age, s_ops->uptime_ms());
+    bool ok = doip_read_bounded(conn, hdr, (uint32_t)DOIP_HEADER_LEN, &age,
+                                (uint32_t)DOIP_WAITING_RA_TIMEOUT_MS) &&
+              (doip_parse_header(hdr, &type, &len) == UDS_STATUS_OK) &&
+              (type == DOIP_PT_ROUTING_ACT_REQ) &&
+              doip_tcp_length_valid(type, len) &&
+              doip_read_bounded(conn, w->ra, len, &age,
+                                (uint32_t)DOIP_WAITING_RA_TIMEOUT_MS);
+    if (ok && (w->ra[2] != 0x00U)) {
+        /* Same answer as on the current connection: only the default
+         * activation type is supported. */
+        doip_send_ra_on(s, conn, (uint16_t)(((uint16_t)w->ra[0] << 8U) | (uint16_t)w->ra[1]),
+                        DOIP_RA_RESP_DENIED);
+        ok = false;
+    }
+    if (!ok) {
+        s_ops->tcp_close(conn);
+        s->waiting_dropped++;
+        doip_note_idle_connection(rapid_reconnects, backoff_rejects_remaining);
+        return false;
+    }
+    w->conn   = conn;
+    w->ra_len = len;
+    return true;
+}
+
+/* The current tester answered: refuse the waiting one with 0x01. */
+static void doip_refuse_waiting(doip_server_state_t *s, doip_waiting_t *w,
+                                uint32_t *rapid_reconnects,
+                                uint32_t *backoff_rejects_remaining)
+{
+    doip_send_ra_on(s, w->conn, (uint16_t)(((uint16_t)w->ra[0] << 8U) | (uint16_t)w->ra[1]),
+                    DOIP_RA_RESP_NO_SOCKET);
+    s_ops->tcp_close(w->conn);
+    w->conn = NULL;
+    s->testers_refused++;
+    doip_note_idle_connection(rapid_reconnects, backoff_rejects_remaining);
+}
+
+/* A tester waits: send the current one 0x0007 and start the clock. false:
+ * the send failed, so the current tester is gone already. */
+static bool doip_start_alive_check(doip_server_state_t *s, eds_elapsed_t *alive_age)
+{
+    if (doip_send_frame(s, DOIP_PT_ALIVE_CHECK_REQ, NULL, 0U) != UDS_STATUS_OK) {
+        return false;
+    }
+    s->alive_checks_sent++;
+    eds_elapsed_init(alive_age, s_ops->uptime_ms());
+    return true;
+}
+
+/* ---------------------------------------------------------------------------
  * Public: eds_doip_server_run
  *
  * Blocking server loop. One connection at a time per logical address.
@@ -1503,6 +1662,12 @@ static bool doip_wait_tcp(doip_server_state_t *s, uds_server_ctx_t *uds_ctx,
  *     reject new connections outright for a while after a burst of
  *     connections that never dispatched a single frame, mitigating
  *     connect/disconnect cycling.
+ *
+ * [EDS#409] While connected, at every idle poll and after every frame, a
+ * tester waiting in the backlog starts an alive check (see the helpers
+ * above). The check's wait is part of the per-connection wait below, so
+ * every bound there and the EDS#399 check-ins apply to it unchanged; its
+ * time is not counted as idle polls.
  * ------------------------------------------------------------------------ */
 
 uds_status_t eds_doip_server_run(doip_server_state_t *s,
@@ -1573,34 +1738,49 @@ uds_status_t eds_doip_server_run(doip_server_state_t *s,
     uint32_t rapid_reconnects          = 0U;
     uint32_t backoff_rejects_remaining = 0U;
 
+    /* [EDS#409] A tester waiting for an alive check's outcome. */
+    doip_waiting_t waiting;
+    (void)memset(&waiting, 0, sizeof(waiting));
+
     /* Accept → receive → handle → repeat */
     for (;;) {
         void *conn_ctx = NULL;
-        /* [EDS#392] With discovery on, wait on both sockets first; a poll
-         * that passes with no connection is an accept timeout. */
-        if ((s->udp_ctx != NULL) &&
-            !doip_wait_tcp(s, uds_ctx, server_ctx, DOIP_ACCEPT_POLL_TIMEOUT_MS)) {
-            continue;
-        }
-        rc = s_ops->tcp_accept(server_ctx, &conn_ctx, DOIP_ACCEPT_POLL_TIMEOUT_MS);
-        /* [EDS#399] Every accept wake checks in, client or not: an idle
-         * server must never look hung to a supervisor. */
-        doip_checkin();
-        if (rc != 0) {
-            /* Timeout or transient error — keep listening */
-            continue;
-        }
+        bool  adopted  = false;
 
-        if (backoff_rejects_remaining > 0U) {
-            /* [EDS#218] Reject outright: this connection follows a burst
-             * of connections that never completed any real work (see
-             * DOIP_RAPID_RECONNECT_THRESHOLD below), so it is treated as
-             * part of a connect/disconnect-cycling pattern rather than
-             * given a full serial slot. */
-            s_ops->tcp_close(conn_ctx);
-            backoff_rejects_remaining--;
-            s->connections_rate_rejected++;
-            continue;
+        if (waiting.conn != NULL) {
+            /* [EDS#409] The previous tester did not answer its alive check
+             * (or its connection ended during it): the waiting tester takes
+             * the slot. Its routing activation request was read already. */
+            conn_ctx     = waiting.conn;
+            waiting.conn = NULL;
+            adopted      = true;
+        } else {
+            /* [EDS#392] With discovery on, wait on both sockets first; a poll
+             * that passes with no connection is an accept timeout. */
+            if ((s->udp_ctx != NULL) &&
+                !doip_wait_tcp(s, uds_ctx, server_ctx, DOIP_ACCEPT_POLL_TIMEOUT_MS)) {
+                continue;
+            }
+            rc = s_ops->tcp_accept(server_ctx, &conn_ctx, DOIP_ACCEPT_POLL_TIMEOUT_MS);
+            /* [EDS#399] Every accept wake checks in, client or not: an idle
+             * server must never look hung to a supervisor. */
+            doip_checkin();
+            if (rc != 0) {
+                /* Timeout or transient error — keep listening */
+                continue;
+            }
+
+            if (backoff_rejects_remaining > 0U) {
+                /* [EDS#218] Reject outright: this connection follows a burst
+                 * of connections that never completed any real work (see
+                 * DOIP_RAPID_RECONNECT_THRESHOLD below), so it is treated as
+                 * part of a connect/disconnect-cycling pattern rather than
+                 * given a full serial slot. */
+                s_ops->tcp_close(conn_ctx);
+                backoff_rejects_remaining--;
+                s->connections_rate_rejected++;
+                continue;
+            }
         }
 
         /* New connection: reset routing state */
@@ -1620,6 +1800,21 @@ uds_status_t eds_doip_server_run(doip_server_state_t *s,
          * DOIP_INITIAL_INACTIVITY_POLLS / DOIP_MAX_CONNECTION_IDLE_POLLS. */
         uint32_t conn_idle_polls = 0U;
 
+        /* [EDS#409] An alive check of this connection is running. */
+        bool          alive_check = false;
+        eds_elapsed_t alive_age;
+        eds_elapsed_init(&alive_age, 0U);
+
+        if (adopted) {
+            /* [EDS#409] Answer the routing activation request it sent while
+             * it waited: 0x10, on its own connection. */
+            s->testers_replaced++;
+            (void)doip_handle_frame(s, uds_ctx, DOIP_PT_ROUTING_ACT_REQ,
+                                    waiting.ra, waiting.ra_len);
+            doip_checkin();
+            conn_did_work = true;
+        }
+
         /* Per-connection receive loop */
         for (;;) {
             /* --- Wait for the next frame [EDS#400] ---
@@ -1633,20 +1828,35 @@ uds_status_t eds_doip_server_run(doip_server_state_t *s,
             int first = 0;
 
             for (;;) {
+                uint32_t wait_ms = (uint32_t)DOIP_IDLE_POLL_MS;
+
+                if (alive_check) {
+                    /* [EDS#409] The current tester has until
+                     * DOIP_ALIVE_CHECK_TIMEOUT_MS to send anything. */
+                    uint32_t spent = eds_elapsed_since(&alive_age, s_ops->uptime_ms());
+                    if (spent >= (uint32_t)DOIP_ALIVE_CHECK_TIMEOUT_MS) {
+                        goto connection_closed;   /* the waiting tester takes over */
+                    }
+                    wait_ms = (uint32_t)DOIP_ALIVE_CHECK_TIMEOUT_MS - spent;
+                }
+
                 /* [EDS#392] With discovery on, a poll that passes on the
                  * clock with nothing on TCP is one idle poll, as if
                  * tcp_recv() had timed out (doip_wait_tcp() checked in). */
                 if ((s->udp_ctx != NULL) &&
-                    !doip_wait_tcp(s, uds_ctx, s->conn_ctx, DOIP_IDLE_POLL_MS)) {
+                    !doip_wait_tcp(s, uds_ctx, s->conn_ctx, wait_ms)) {
                     first = DOIP_TCP_RECV_TIMEOUT;
                 } else {
                     first = s_ops->tcp_recv(s->conn_ctx, hdr_buf,
                                             (size_t)DOIP_HEADER_LEN,
-                                            DOIP_IDLE_POLL_MS);
+                                            wait_ms);
                     doip_checkin();
                 }
                 if (first != DOIP_TCP_RECV_TIMEOUT) {
                     break;
+                }
+                if (alive_check) {
+                    continue;   /* the check's wait is not idleness */
                 }
                 idle_polls++;
                 conn_idle_polls++;
@@ -1663,9 +1873,24 @@ uds_status_t eds_doip_server_run(doip_server_state_t *s,
                 if (doip_lifetime_spent(s, &conn_age)) {
                     goto connection_closed;
                 }
+                /* [EDS#409] Anyone waiting in the backlog? */
+                if (doip_take_waiting(s, server_ctx, &waiting, &rapid_reconnects,
+                                      &backoff_rejects_remaining)) {
+                    if (!doip_start_alive_check(s, &alive_age)) {
+                        goto connection_closed;
+                    }
+                    alive_check = true;
+                }
             }
             if (first <= 0) {
                 goto connection_closed;
+            }
+            if (alive_check) {
+                /* [EDS#409] Any frame proves the current tester alive; it is
+                 * served below like any other. */
+                doip_refuse_waiting(s, &waiting, &rapid_reconnects,
+                                    &backoff_rejects_remaining);
+                alive_check = false;
             }
 
             /* --- Read rest of header --- */
@@ -1812,6 +2037,17 @@ uds_status_t eds_doip_server_run(doip_server_state_t *s,
             if (doip_lifetime_spent(s, &conn_age)) {
                 goto connection_closed;
             }
+
+            /* [EDS#409] A busy tester never reaches an idle poll: look for a
+             * waiting one after every frame too. */
+            if (!alive_check &&
+                doip_take_waiting(s, server_ctx, &waiting, &rapid_reconnects,
+                                  &backoff_rejects_remaining)) {
+                if (!doip_start_alive_check(s, &alive_age)) {
+                    goto connection_closed;
+                }
+                alive_check = true;
+            }
         }
 
 connection_closed:
@@ -1829,11 +2065,7 @@ connection_closed:
         if (conn_did_work) {
             rapid_reconnects = 0U;
         } else {
-            rapid_reconnects++;
-            if (rapid_reconnects >= (uint32_t)DOIP_RAPID_RECONNECT_THRESHOLD) {
-                backoff_rejects_remaining = (uint32_t)DOIP_RECONNECT_BACKOFF_REJECTS;
-                rapid_reconnects = 0U;
-            }
+            doip_note_idle_connection(&rapid_reconnects, &backoff_rejects_remaining);
         }
 
         /* [EDS#191] End the UDS session on every disconnect: only DoIP-layer
@@ -1856,6 +2088,8 @@ connection_closed:
             uds_exec_disconnect(s_exec, DOIP_SRC);
         }
         (void)doip_on_server(uds_ctx, doip_srv_end_session, NULL);
+        /* [EDS#409] A tester waiting on this connection's alive check is
+         * adopted at the top of the loop, after this reset. */
     }
 
     /* Unreachable in normal operation */

@@ -59,6 +59,18 @@
  *     - test_doip_message_too_large_nack_0x02
  *     - test_doip_invalid_length_nack_0x04
  *     - test_doip_valid_frames_get_no_header_nack
+ *   Alive check on contention (EDS#409): a second tester (connection B)
+ *   connects while A holds the slot; mock_tcp_accept() hands B over on the
+ *   server's non-blocking check (timeout 0) once the clock reaches
+ *   g_b_arrive_ms, or, on a server that never checks, from the listen
+ *   backlog once A is gone.
+ *     - test_doip_409_dead_tester_replaced
+ *     - test_doip_409_live_tester_kept_newcomer_refused
+ *     - test_doip_409_request_during_check_served
+ *     - test_doip_409_newcomer_without_routing_activation_dropped
+ *     - test_doip_409_replacement_ends_doip_session_keeps_can
+ *     - test_doip_409_checkin_during_check
+ *     - test_doip_409_refused_newcomers_hit_reconnect_backoff
  *
  * FRAMEWORK: Zephyr Ztest (shim used for host builds — see tests/runner/)
  * BUILT BY : build_tests.sh
@@ -153,6 +165,34 @@ static uint32_t    g_checkins;
 static uint32_t    g_tp_calls;
 static uds_session_type_t g_session_at_last_tp;
 
+/* [EDS#409] Connection handles, and the second tester. */
+#define CONN_A ((void *)(uintptr_t)0xCAFEBABEU)
+#define CONN_B ((void *)(uintptr_t)0xB0B0B0B0U)
+
+static bool        g_b_armed;          /* a second tester connects */
+static uint32_t    g_b_arrive_ms;      /* when it connects */
+static uint32_t    g_b_connects;       /* how many times it connects (backoff test) */
+static uint32_t    g_b_given;          /* times handed to the server */
+static uint32_t    g_b_given_ms;
+static recv_step_t g_b_steps[8];
+static uint32_t    g_b_step_count;
+static uint32_t    g_b_step_idx;
+static size_t      g_b_step_off;
+static uint32_t    g_b_step_rep;
+static uint32_t    g_b_ra_code;        /* last routing activation response code to B */
+static uint32_t    g_b_ra_ms;          /* when it was sent */
+static uint32_t    g_b_ra_count;
+static uint32_t    g_b_closed;
+static uint32_t    g_b_closed_ms;
+static uint32_t    g_a_closed;
+static uint32_t    g_a_closed_ms;
+static uint32_t    g_a_alive_reqs;     /* 0x0007 sent to A */
+static uint32_t    g_a_alive_req_ms;
+static uint32_t    g_checkins_at_alive_req;
+static uint32_t    g_checkins_at_b_ra;
+static uint32_t    g_b_resp_count;     /* UDS responses sent to B */
+static uint32_t    g_max_a_recv_timeout_ms; /* longest wait the server asked of A */
+
 static bool script_done(void)
 {
     return g_step_idx >= g_step_count;
@@ -191,21 +231,51 @@ static int mock_tcp_listen(uint16_t port, void **server_ctx)
     return 0;
 }
 
+static void give_b(void **conn_ctx)
+{
+    g_b_given++;
+    g_b_given_ms  = g_sim_now_ms;
+    g_b_step_idx  = 0U;
+    g_b_step_off  = 0U;
+    g_b_step_rep  = 0U;
+    *conn_ctx     = CONN_B;
+}
+
 static int mock_tcp_accept(void *server_ctx, void **conn_ctx, uint32_t timeout_ms)
 {
-    (void)server_ctx; (void)timeout_ms;
+    (void)server_ctx;
+    /* [EDS#409] A non-blocking check while A is connected: B, once it has
+     * connected, else "nothing pending". It leaves every other counter
+     * alone, so the single-connection tests see the same accept calls. */
+    if (timeout_ms == 0U) {
+        if (g_b_armed && (g_b_given < g_b_connects) && (g_sim_now_ms >= g_b_arrive_ms)) {
+            give_b(conn_ctx);
+            return 0;
+        }
+        return -11;
+    }
     g_accept_calls++;
     if (g_accept_timeouts > 0U) {
         g_accept_timeouts--;
         return -11; /* poll timeout, as zephyr_tcp_accept() reports it */
     }
     if (g_conn_given || (g_step_count == 0U)) {
+        /* [EDS#409] B waited in the listen backlog: the blocking accept
+         * returns it once A is gone (at once if it connected meanwhile,
+         * else when it connects). */
+        if (g_b_armed && (g_b_given < g_b_connects)) {
+            if (g_sim_now_ms < g_b_arrive_ms) {
+                g_sim_now_ms = g_b_arrive_ms;
+            }
+            give_b(conn_ctx);
+            return 0;
+        }
         /* Scenario over: leave eds_doip_server_run() for good. */
         longjmp(g_server_exit, 1);
     }
     g_conn_given = true;
     g_conn_open_ms = g_sim_now_ms;
-    *conn_ctx = (void *)(uintptr_t)0xCAFEBABEU;
+    *conn_ctx = CONN_A;
     return 0;
 }
 
@@ -223,7 +293,23 @@ static uint32_t g_diag_nack_count;
 
 static int mock_tcp_send(void *conn_ctx, const uint8_t *data, size_t len)
 {
-    (void)conn_ctx;
+    /* [EDS#409] Per-connection observations. */
+    if ((conn_ctx == CONN_B) && (len >= (size_t)(DOIP_HEADER_LEN + 5U)) &&
+        (data[2] == 0x00U) && (data[3] == 0x06U)) {
+        g_b_ra_code = data[DOIP_HEADER_LEN + 4U];
+        g_b_ra_ms   = g_sim_now_ms;
+        g_b_ra_count++;
+        g_checkins_at_b_ra = g_checkins;
+    }
+    if ((conn_ctx == CONN_B) && (len >= 4U) && (data[2] == 0x80U) && (data[3] == 0x01U)) {
+        g_b_resp_count++;
+    }
+    if ((conn_ctx == CONN_A) && (len == (size_t)DOIP_HEADER_LEN) &&
+        (data[2] == 0x00U) && (data[3] == 0x07U)) {
+        g_a_alive_reqs++;
+        g_a_alive_req_ms = g_sim_now_ms;
+        g_checkins_at_alive_req = g_checkins;
+    }
     if ((len == (size_t)(DOIP_HEADER_LEN + 1U)) && (data[2] == 0x00U) && (data[3] == 0x00U) &&
         (g_hdr_nack_count < MAX_HDR_NACKS)) {
         g_hdr_nack[g_hdr_nack_count++] = data[DOIP_HEADER_LEN];
@@ -244,11 +330,59 @@ static int mock_tcp_send(void *conn_ctx, const uint8_t *data, size_t len)
     return (int)len;
 }
 
+static int b_recv(uint8_t *buf, size_t buf_len, uint32_t timeout_ms)
+{
+    if (g_b_step_idx >= g_b_step_count) {
+        return 0; /* B closed */
+    }
+    recv_step_t *st = &g_b_steps[g_b_step_idx];
+    if (st->kind == STEP_DATA) {
+        size_t left = st->len - g_b_step_off;
+        size_t n    = (left < buf_len) ? left : buf_len;
+        memcpy(buf, &st->data[g_b_step_off], n);
+        g_b_step_off += n;
+        if (g_b_step_off >= st->len) {
+            g_b_step_idx++;
+            g_b_step_off = 0U;
+        }
+        return (int)n;
+    }
+    if (st->kind == STEP_TIMEOUT) {
+        g_sim_now_ms += timeout_ms;
+        g_b_step_rep++;
+        if (g_b_step_rep >= st->repeat) {
+            g_b_step_idx++;
+            g_b_step_rep = 0U;
+        }
+        return DOIP_TCP_RECV_TIMEOUT;
+    }
+    g_b_step_idx++;
+    return TEST_RECV_HARD_ERROR;
+}
+
+static void b_add(step_kind_t kind, const uint8_t *data, size_t len, uint32_t repeat)
+{
+    if (g_b_step_count >= (uint32_t)(sizeof(g_b_steps) / sizeof(g_b_steps[0]))) {
+        TEST_FAIL_MESSAGE("B script too long");
+        return;
+    }
+    g_b_steps[g_b_step_count].kind   = kind;
+    g_b_steps[g_b_step_count].data   = data;
+    g_b_steps[g_b_step_count].len    = len;
+    g_b_steps[g_b_step_count].repeat = repeat;
+    g_b_step_count++;
+}
+
 static int mock_tcp_recv(void *conn_ctx, uint8_t *buf, size_t buf_len, uint32_t timeout_ms)
 {
-    (void)conn_ctx;
+    if (conn_ctx == CONN_B) {
+        return b_recv(buf, buf_len, timeout_ms);
+    }
     g_recv_calls++;
     g_last_recv_timeout_ms = timeout_ms;
+    if (timeout_ms > g_max_a_recv_timeout_ms) {
+        g_max_a_recv_timeout_ms = timeout_ms;
+    }
 
     if (script_done()) {
         return 0; /* peer closed cleanly */
@@ -290,7 +424,13 @@ static int mock_tcp_recv(void *conn_ctx, uint8_t *buf, size_t buf_len, uint32_t 
 
 static void mock_tcp_close(void *conn_ctx)
 {
-    (void)conn_ctx;
+    if (conn_ctx == CONN_B) {
+        g_b_closed++;
+        g_b_closed_ms = g_sim_now_ms;
+        return;
+    }
+    g_a_closed++;
+    g_a_closed_ms = g_sim_now_ms;
     g_close_calls++;
     g_script_done_at_close  = script_done();
     g_sim_idle_ms_at_close  = g_sim_idle_ms;
@@ -577,6 +717,25 @@ static const uint8_t k_tester_present[] = {
     0x3EU, 0x00U,
 };
 
+/* [EDS#409] Second tester's routing activation and TesterPresent, and
+ * the first tester's alive check response. */
+#define TEST_TESTER_B_ADDR (0x0E81U)
+static const uint8_t k_routing_activation_b[] = {
+    0x02U, 0xFDU, 0x00U, 0x05U, 0x00U, 0x00U, 0x00U, 0x07U,
+    (uint8_t)(TEST_TESTER_B_ADDR >> 8U), (uint8_t)(TEST_TESTER_B_ADDR & 0xFFU),
+    0x00U, 0x00U, 0x00U, 0x00U, 0x00U,
+};
+static const uint8_t k_tester_present_b[] = {
+    0x02U, 0xFDU, 0x80U, 0x01U, 0x00U, 0x00U, 0x00U, 0x06U,
+    (uint8_t)(TEST_TESTER_B_ADDR >> 8U), (uint8_t)(TEST_TESTER_B_ADDR & 0xFFU),
+    (uint8_t)(TEST_ECU_ADDR >> 8U),      (uint8_t)(TEST_ECU_ADDR & 0xFFU),
+    0x3EU, 0x00U,
+};
+static const uint8_t k_alive_check_resp[] = {
+    0x02U, 0xFDU, 0x00U, 0x08U, 0x00U, 0x00U, 0x00U, 0x02U,
+    (uint8_t)(TEST_TESTER_ADDR >> 8U), (uint8_t)(TEST_TESTER_ADDR & 0xFFU),
+};
+
 /* DiagnosticMessage header announcing a 300-byte payload — only the
  * header; the payload is fed one byte per read (EDS#193 trickle). */
 static const uint8_t k_diag_hdr_300[] = {
@@ -608,6 +767,28 @@ static void reset_observations(void)
     g_checkins              = 0U;
     g_tp_calls              = 0U;
     g_session_at_last_tp    = UDS_SESSION_DEFAULT;
+    g_b_armed               = false;   /* [EDS#409] */
+    g_b_arrive_ms           = 0U;
+    g_b_connects            = 1U;
+    g_b_given               = 0U;
+    g_b_given_ms            = 0U;
+    memset(g_b_steps, 0, sizeof(g_b_steps));
+    g_b_step_count          = 0U;
+    g_b_step_idx            = 0U;
+    g_b_step_off            = 0U;
+    g_b_step_rep            = 0U;
+    g_b_ra_code             = 0xFFFFU;
+    g_b_ra_ms               = 0U;
+    g_b_ra_count            = 0U;
+    g_b_closed              = 0U;
+    g_b_closed_ms           = 0U;
+    g_a_closed              = 0U;
+    g_a_closed_ms           = 0U;
+    g_a_alive_reqs          = 0U;
+    g_a_alive_req_ms        = 0U;
+    g_checkins_at_alive_req = 0U;
+    g_checkins_at_b_ra      = 0U;
+    g_b_resp_count          = 0U;
 
     TEST_ASSERT_EQUAL(UDS_STATUS_OK, eds_doip_register_platform(&g_mock_ops));
     eds_doip_set_checkin_callback(NULL);
@@ -1319,6 +1500,209 @@ ZTEST(doip_lifecycle_suite, test_doip_valid_frames_get_no_header_nack)
 ZTEST_SUITE(doip_lifecycle_suite, NULL, NULL, NULL, NULL, NULL);
 
 /* =========================================================================
+ * Alive check on contention (EDS#409)
+ * ========================================================================= */
+
+/* ISO 13400-2 A_DoIP_Alive_Check. Defined here too when the server header
+ * does not, so this file builds on a base without EDS#409 (fail-first). */
+#ifndef DOIP_ALIVE_CHECK_TIMEOUT_MS
+#define DOIP_ALIVE_CHECK_TIMEOUT_MS (500U)
+#endif
+
+/* The longest a waiting tester may wait for its answer: the server notices
+ * it at its next wake (at most one idle poll), then the alive check. */
+#define TEST_409_MAX_WAIT_MS (DOIP_IDLE_POLL_MS + DOIP_ALIVE_CHECK_TIMEOUT_MS)
+
+/* Fail-first: A activates routing and then goes silent without FIN/RST (a
+ * pulled cable). B connects at t = 3 s. Before EDS#409 B sat in the listen
+ * backlog until A's 5 min T_TCP_General_Inactivity ran out, far past any
+ * tester's routing activation timeout. Now A gets 0x0007, does not answer
+ * within A_DoIP_Alive_Check, is closed, and B is activated (0x10) and
+ * served. */
+ZTEST(doip_lifecycle_suite, test_doip_409_dead_tester_replaced)
+{
+    reset_observations();
+    add_data(k_routing_activation, sizeof(k_routing_activation));
+    add_timeouts(400U);
+    g_b_armed     = true;
+    g_b_arrive_ms = 3000U;
+    b_add(STEP_DATA, k_routing_activation_b, sizeof(k_routing_activation_b), 1U);
+    b_add(STEP_DATA, k_tester_present_b, sizeof(k_tester_present_b), 1U);
+    run_server();
+
+    EXPECT_EQ_MSG(0x10U, g_b_ra_code, "the waiting tester was not activated");
+    EXPECT_TRUE_MSG((g_b_ra_ms - g_b_arrive_ms) <= TEST_409_MAX_WAIT_MS,
+        "the waiting tester was answered only after the silent tester's "
+        "inactivity bound, not after an alive check (EDS#409)");
+    EXPECT_EQ_MSG(1U, g_a_alive_reqs, "alive check requests sent to the silent tester");
+    EXPECT_EQ_MSG(1U, g_a_closed, "the silent tester's connection was not closed");
+    EXPECT_TRUE_MSG(g_a_closed_ms >= (g_a_alive_req_ms + DOIP_ALIVE_CHECK_TIMEOUT_MS),
+        "the silent tester was closed before A_DoIP_Alive_Check ran out");
+    EXPECT_EQ_MSG(1U, g_b_resp_count, "the new tester's request was not served");
+}
+
+/* A answers the alive check with 0x0008: it keeps the slot, its next
+ * request is served, and B is refused with routing activation response
+ * 0x01 and closed. */
+ZTEST(doip_lifecycle_suite, test_doip_409_live_tester_kept_newcomer_refused)
+{
+    reset_observations();
+    add_data(k_routing_activation, sizeof(k_routing_activation));
+    add_timeouts(2U);
+    add_data(k_alive_check_resp, sizeof(k_alive_check_resp));
+    add_data(k_tester_present, sizeof(k_tester_present));
+    g_b_armed     = true;
+    g_b_arrive_ms = 1500U;
+    b_add(STEP_DATA, k_routing_activation_b, sizeof(k_routing_activation_b), 1U);
+    run_server();
+
+    EXPECT_EQ_MSG(0x01U, g_b_ra_code,
+        "a live tester's slot was not defended with response 0x01 (EDS#409)");
+    EXPECT_EQ_MSG(1U, g_b_ra_count, "routing activation responses sent to the newcomer");
+    EXPECT_EQ_MSG(1U, g_b_closed, "the refused newcomer's connection was not closed");
+    EXPECT_TRUE_MSG((g_b_closed_ms - g_b_arrive_ms) <= TEST_409_MAX_WAIT_MS,
+        "the newcomer was refused too late");
+    EXPECT_EQ_MSG(1U, g_a_alive_reqs, "alive check requests sent to the live tester");
+    EXPECT_EQ_MSG(1U, g_tp_calls, "the live tester's next request was not served");
+    EXPECT_TRUE_MSG(g_script_done_at_close,
+        "the live tester's connection was closed before it was done");
+    EXPECT_EQ_MSG(0U, g_b_resp_count, "the refused newcomer was served");
+}
+
+/* A sends a diagnostic request instead of 0x0008 while the check runs: the
+ * request is served, and it proves A alive. */
+ZTEST(doip_lifecycle_suite, test_doip_409_request_during_check_served)
+{
+    reset_observations();
+    add_data(k_routing_activation, sizeof(k_routing_activation));
+    add_timeouts(2U);
+    add_data(k_tester_present, sizeof(k_tester_present));
+    add_data(k_tester_present, sizeof(k_tester_present));
+    g_b_armed     = true;
+    g_b_arrive_ms = 1500U;
+    b_add(STEP_DATA, k_routing_activation_b, sizeof(k_routing_activation_b), 1U);
+    run_server();
+
+    EXPECT_EQ_MSG(0x01U, g_b_ra_code,
+        "a request during the alive check did not count as alive (EDS#409)");
+    EXPECT_EQ_MSG(1U, g_a_alive_reqs, "alive check requests sent");
+    EXPECT_EQ_MSG(2U, g_tp_calls, "a request arriving during the check was not served");
+    EXPECT_EQ_MSG(2U, g_resp_count, "responses sent to the live tester");
+    EXPECT_TRUE_MSG(g_script_done_at_close, "the live tester was closed early");
+}
+
+/* B connects and sends nothing. It is closed once its routing activation
+ * has had its time, A gets no alive check, and A is served throughout. */
+ZTEST(doip_lifecycle_suite, test_doip_409_newcomer_without_routing_activation_dropped)
+{
+    reset_observations();
+    add_data(k_routing_activation, sizeof(k_routing_activation));
+    add_timeouts(5U);
+    add_data(k_tester_present, sizeof(k_tester_present));
+    g_b_armed     = true;
+    g_b_arrive_ms = 1500U;
+    b_add(STEP_TIMEOUT, NULL, 0U, 50U);
+    run_server();
+
+    EXPECT_EQ_MSG(1U, g_b_closed, "the silent newcomer was not closed");
+    EXPECT_TRUE_MSG((g_b_closed_ms - g_b_arrive_ms) <= TEST_409_MAX_WAIT_MS,
+        "a newcomer that sends no routing activation held the server too long (EDS#409)");
+    EXPECT_EQ_MSG(0U, g_b_ra_count, "a newcomer without a request got a response");
+    EXPECT_EQ_MSG(0U, g_a_alive_reqs, "an alive check ran without a routing activation request");
+    EXPECT_EQ_MSG(1U, g_tp_calls, "the current tester was not served");
+    EXPECT_TRUE_MSG(g_script_done_at_close, "the current tester was closed early");
+}
+
+/* Adoption is a disconnect of the old tester: a session DoIP opened ends
+ * (EDS#191), a session CAN opened does not (EDS#197 ⬥B, EDS#664). */
+ZTEST(doip_lifecycle_suite, test_doip_409_replacement_ends_doip_session_keeps_can)
+{
+    uds_session_type_t sess = UDS_SESSION_DEFAULT;
+
+    /* DoIP opened the extended session, then went silent. */
+    reset_observations();
+    (void)uds_session_transition(uds_ctx()->cfg.session_ctx, UDS_SESSION_DEFAULT);
+    add_data(k_routing_activation, sizeof(k_routing_activation));
+    add_data(k_extended_session, sizeof(k_extended_session));
+    add_timeouts(400U);
+    g_b_armed     = true;
+    g_b_arrive_ms = 2000U;
+    b_add(STEP_DATA, k_routing_activation_b, sizeof(k_routing_activation_b), 1U);
+    b_add(STEP_DATA, k_tester_present_b, sizeof(k_tester_present_b), 1U);
+    run_server();
+    EXPECT_EQ_MSG(0x10U, g_b_ra_code, "phase 1: newcomer not activated");
+    EXPECT_EQ_MSG(UDS_SESSION_DEFAULT, g_session_at_last_tp,
+        "the replaced tester's session survived into the new tester's (EDS#191)");
+
+    /* CAN opened the extended session; the silent DoIP tester is replaced. */
+    reset_observations();
+    uds_comm_control_test_reset();
+    TEST_ASSERT_EQUAL(UDS_STATUS_OK, uds_comm_control_init(NULL));
+    (void)uds_session_transition(uds_ctx()->cfg.session_ctx, UDS_SESSION_DEFAULT);
+    EXPECT_EQ_MSG(0x50U, can_send(0x10U, 0x03U), "CAN 10 03");
+    add_data(k_routing_activation, sizeof(k_routing_activation));
+    add_timeouts(400U);
+    g_b_armed     = true;
+    g_b_arrive_ms = 2000U;
+    b_add(STEP_DATA, k_routing_activation_b, sizeof(k_routing_activation_b), 1U);
+    run_server();
+    EXPECT_EQ_MSG(0x10U, g_b_ra_code, "phase 2: newcomer not activated");
+    (void)uds_session_get_active(uds_ctx()->cfg.session_ctx, &sess);
+    EXPECT_EQ_MSG(UDS_SESSION_EXTENDED, sess,
+        "replacing a DoIP tester ended the CAN tester's session (EDS#197)");
+    EXPECT_EQ_MSG(0xC5U, can_send(0x85U, 0x02U), "CAN's extended-only request");
+    EXPECT_EQ_MSG(0x50U, can_send(0x10U, 0x01U), "CAN 10 01");
+}
+
+/* EDS#399: the server keeps checking in during the alive check and while it
+ * reads the newcomer's routing activation, and no wait on the current
+ * tester exceeds one idle poll. */
+ZTEST(doip_lifecycle_suite, test_doip_409_checkin_during_check)
+{
+    reset_observations();
+    eds_doip_set_checkin_callback(checkin_cb);
+    add_data(k_routing_activation, sizeof(k_routing_activation));
+    add_timeouts(400U);
+    g_b_armed     = true;
+    g_b_arrive_ms = 3000U;
+    b_add(STEP_DATA, k_routing_activation_b, sizeof(k_routing_activation_b), 1U);
+    g_max_a_recv_timeout_ms = 0U;
+    run_server();
+    eds_doip_set_checkin_callback(NULL);
+
+    EXPECT_EQ_MSG(0x10U, g_b_ra_code, "newcomer not activated");
+    EXPECT_TRUE_MSG(g_checkins_at_b_ra > g_checkins_at_alive_req,
+        "no supervision check-in while the alive check ran (EDS#399)");
+    EXPECT_TRUE_MSG(g_max_a_recv_timeout_ms <= DOIP_IDLE_POLL_MS,
+        "a wait on the current tester exceeded one idle poll (EDS#399)");
+}
+
+/* EDS#218: newcomers that never send a routing activation count as
+ * connections that did no work. After DOIP_RAPID_RECONNECT_THRESHOLD of
+ * them, the next DOIP_RECONNECT_BACKOFF_REJECTS are closed unread. */
+ZTEST(doip_lifecycle_suite, test_doip_409_refused_newcomers_hit_reconnect_backoff)
+{
+    const uint32_t n = (uint32_t)DOIP_RAPID_RECONNECT_THRESHOLD + 2U;
+
+    reset_observations();
+    add_data(k_routing_activation, sizeof(k_routing_activation));
+    add_timeouts(60U);
+    add_data(k_tester_present, sizeof(k_tester_present));
+    g_b_armed     = true;
+    g_b_arrive_ms = 1000U;
+    g_b_connects  = n;
+    b_add(STEP_TIMEOUT, NULL, 0U, 50U);
+    run_server();
+
+    EXPECT_EQ_MSG(n, g_b_given, "newcomers accepted");
+    EXPECT_EQ_MSG(n, g_b_closed, "newcomers closed");
+    EXPECT_EQ_MSG(2U, g_doip.connections_rate_rejected,
+        "newcomers past the reconnect threshold were not rejected unread (EDS#218)");
+    EXPECT_EQ_MSG(0U, g_a_alive_reqs, "an alive check ran without a routing activation request");
+    EXPECT_EQ_MSG(1U, g_tp_calls, "the current tester was not served");
+}
+
+/* =========================================================================
  * Unity runner infrastructure
  * ========================================================================= */
 
@@ -1358,4 +1742,11 @@ void run_all_tests(void)
     RUN_TEST(doip_lifecycle_suite__test_doip_message_too_large_nack_0x02);
     RUN_TEST(doip_lifecycle_suite__test_doip_invalid_length_nack_0x04);
     RUN_TEST(doip_lifecycle_suite__test_doip_valid_frames_get_no_header_nack);
+    RUN_TEST(doip_lifecycle_suite__test_doip_409_dead_tester_replaced);
+    RUN_TEST(doip_lifecycle_suite__test_doip_409_live_tester_kept_newcomer_refused);
+    RUN_TEST(doip_lifecycle_suite__test_doip_409_request_during_check_served);
+    RUN_TEST(doip_lifecycle_suite__test_doip_409_newcomer_without_routing_activation_dropped);
+    RUN_TEST(doip_lifecycle_suite__test_doip_409_replacement_ends_doip_session_keeps_can);
+    RUN_TEST(doip_lifecycle_suite__test_doip_409_checkin_during_check);
+    RUN_TEST(doip_lifecycle_suite__test_doip_409_refused_newcomers_hit_reconnect_backoff);
 }
