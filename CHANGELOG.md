@@ -41,6 +41,14 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   job summary. New status `UDS_STATUS_ERR_AUTH_CERT_INVALID` (0x6B). MISRA: `eds_cert_parse`/`eds_cert_verify` join
   DEV-ACCS-02 (56 functions, still 43 records). Limits in `SECURITY.md`.
 
+### Fixed
+
+- **A development build without an RNG callback says so at boot** (#674). `uds_generated_init()` logs one
+  `[P1-SEC] ... LFSR seed fallback active` warning on Zephyr when no callback is registered, so six examples that
+  were silent now say it (`basic_ecu`, `basic_ecu_doip`, `basic_ecu_cda_demo`, `dual_transport_ecu`,
+  `motor_controller_ecu`, `vehicle_state_ecu`). The six that logged it from `main.c` no longer do, so each build has
+  one line. A project that generates its own `uds_init.c` gets it by re-running codegen with the updated templates.
+
 ## [1.32.0] — 2026-11-29
 
 ### Changed
