@@ -243,7 +243,11 @@ typedef struct uds_access_entry {
  * the ACL layer (per-routine session/security checks live in
  * core/uds_services/service_0x31.c instead).
  */
+#if EDS_AUTH_ENABLED
+#define UDS_ACCESS_TABLE_DEFAULT_COUNT  (20U)   /* [EDS#52 A3] + SID 0x29 row */
+#else
 #define UDS_ACCESS_TABLE_DEFAULT_COUNT  (19U)
+#endif
 
 /* --------------------------------------------------------------------------
  * Public API

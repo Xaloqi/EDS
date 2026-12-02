@@ -232,6 +232,12 @@ extra_flags_for_test() {
             # test module compiles against the fail-closed default.
             echo "-DUDS_ACL_ALLOW_UNLISTED_SERVICES=1"
             ;;
+        test_service_0x29)
+            # [EDS#52 A3] SID 0x29 is compiled in only with EDS_AUTH_ENABLED
+            # (CONFIG_EDS_AUTH). The default archive has no 0x29 and
+            # test_service_0x29_absent proves that build is unchanged.
+            echo "-DEDS_AUTH_ENABLED=1"
+            ;;
         test_auth_crypto_dev_lfsr)
             # [EDS#52 A1] The 0x29 development option that lets a challenge
             # come from the 0x27 LFSR. Default build: the option is off and
@@ -321,6 +327,7 @@ STACK_SRCS=(
     "${ROOT}/platform/uds_sha256.c"               # [#232 Phase 2] Streaming SHA-256
     "${ROOT}/core/eds_auth_crypto.c"              # [EDS#52 A1] SID 0x29 crypto provider dispatch
     "${ROOT}/core/eds_auth_cert.c"                # [EDS#52 A2] SID 0x29 certificate parser
+    "${ROOT}/core/uds_services/service_0x29.c"   # [EDS#52 A3] SID 0x29 (empty unless EDS_AUTH_ENABLED)
     "${ROOT}/platform/uds_mcuboot_image.c"        # [#232 Phase 2] MCUboot hdr/TLV parser
     "${ROOT}/platform/uds_mcuboot_image_policy.c" # [EDS#319] MCUboot image policy (Zephyr + FreeRTOS)
     # Transport
@@ -479,6 +486,10 @@ TESTS=(
     # fixtures, the malformed corpus (each refused for its own reason), every
     # truncation. The chain check with real ECDSA is in tests/auth_crypto_psa/.
     test_auth_cert
+    # [EDS#52 A3] SID 0x29 Authentication through the server (0x29 on, see
+    # extra_flags_for_test), and the default build without it (7F 29 11, 0x33).
+    test_service_0x29
+    test_service_0x29_absent
     test_mcuboot_image
     # [EDS#319] The FreeRTOS download path with the MCUboot image policy.
     test_freertos_mcuboot_policy

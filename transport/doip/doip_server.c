@@ -391,6 +391,7 @@ static void doip_srv_end_session(uds_server_ctx_t *srv, void *arg)
 {
     (void)arg;
     (void)uds_server_end_session(srv, DOIP_SRC);
+    uds_server_source_disconnected(srv, DOIP_SRC);   /* [EDS#52 A3] */
 }
 
 /* Touches nothing: posting it shows that the slot is free again. */

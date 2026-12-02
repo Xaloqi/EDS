@@ -227,8 +227,29 @@ every truncation of a valid one, and fuzzed with libFuzzer under ASan and UBSan 
   clock, so an expired tester certificate is still accepted.
 - **One level only.** The tester certificate must be signed directly by the root, whose public key
   is compiled into the image (`cmake/eds_auth_root_key.cmake` generates it from a PEM). No
-  intermediate CAs, no revocation, no name chaining (issuer and subject are not interpreted).
+  intermediate CAs, no revocation. When the root is given as a CERTIFICATE PEM, the service (A3)
+  compares the tester certificate's issuer with the root's subject, byte for byte; nothing else in
+  the names is interpreted.
 - Changing the root key means building a new image.
+
+**SID 0x29 Authentication service (EDS#52, A3; opt-in, `CONFIG_EDS_AUTH`):** APCE unidirectional
+(PKI certificate exchange, ECDSA P-256), sub-functions 0x00, 0x01, 0x03 and 0x08, checked against
+ISO 14229-1:2026 clause 9.6 by the founder (values and NRCs). What it does and does not do:
+
+- The proof of ownership is a raw ECDSA-P256 signature over SHA-256(challengeServer ||
+  challengeClient) with the key in the tester certificate. Each 32-byte server challenge is used
+  once: a second proof for it, or a proof for an earlier challenge, is refused.
+- A role grants the 0x27 level it maps to, for the requests of the source that authenticated
+  only (CAN and DoIP have separate states). It ends on deAuthenticate, after
+  `CONFIG_EDS_AUTH_TIMEOUT_MS` (5 s) without a request from that source, on ECUReset and on
+  that source's disconnect. **It survives a return to the default session**, which re-locks 0x27.
+- Refused certificates and proofs count in the 0x27 failed-attempt counter and lockout, persisted
+  as for 0x27, so 0x29 gives no extra guesses.
+- Not in v1: bidirectional authentication, transmitCertificate, challenge-response without
+  certificates, session keys or secured communication, revocation, certificate dates.
+- The example root (`examples/common/auth/test_root_cert.pem`) is TEST-ONLY: its private key is
+  published in TestLab. A build that trusts it accepts certificates anyone can sign.
+- Builds without `CONFIG_EDS_AUTH` are byte-identical to builds before this change.
 
 **ASIL-B-oriented DID access chain:** The 5-step validation chain is enforced at code generation
 time. It cannot be disabled by runtime configuration. Any mechanism that allows DID

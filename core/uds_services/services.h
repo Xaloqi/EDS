@@ -94,6 +94,17 @@ uds_status_t uds_service_0x27_handler(
 );
 
 /**
+ * @brief [EDS#52 A3] Handler for SID 0x29 — Authentication (APCE
+ *        unidirectional). Compiled and registered only when
+ *        EDS_AUTH_ENABLED (CONFIG_EDS_AUTH); see core/eds_auth.h.
+ */
+uds_status_t uds_service_0x29_handler(
+    uds_server_ctx_t    *ctx,
+    const uds_msg_buf_t *req,
+    uds_msg_buf_t       *resp
+);
+
+/**
  * @brief Handler for SID 0x3E — TesterPresent.
  *
  * Resets the S3server session timeout timer.
@@ -403,7 +414,11 @@ uds_status_t uds_service_0x37_handler(
 /**
  * @brief Number of services registered in g_uds_service_table[].
  */
+#if EDS_AUTH_ENABLED
+#define UDS_SERVICE_TABLE_COUNT (20U)   /* [EDS#52 A3] + SID 0x29 */
+#else
 #define UDS_SERVICE_TABLE_COUNT (19U)
+#endif
 
 /**
  * @brief Canonical UDS service registration table.

@@ -46,6 +46,20 @@ static bool sec_constant_time_compare(
     const uint8_t *b,
     uint8_t        len);
 
+#if EDS_AUTH_ENABLED
+/**
+ * [EDS#52 A3] Count one failed attempt and persist it; start the lockout at
+ * the limit. The same steps as a wrong key in uds_security_send_key(), which
+ * keeps its own copy so a build without 0x29 is byte-identical to before.
+ * [P3-SEC-01] The NVM write completes before returning: if power is cut
+ * after the failure but before the write, the counter may be one behind,
+ * never ahead (safe direction).
+ *
+ * @return true if this failure started the lockout.
+ */
+static bool sec_count_failure(uds_security_ctx_t *ctx);
+#endif
+
 /* --------------------------------------------------------------------------
  * Public API implementations
  * -------------------------------------------------------------------------- */
@@ -408,9 +422,44 @@ uds_status_t uds_security_is_unlocked(
     }
 
     *out_unlocked = (ctx->active_level == security_level);
+#if EDS_AUTH_ENABLED
+    /* [EDS#52 A3] ⬥5: a SID 0x29 role grants its equivalent level for the
+     * requests of the source that holds it; the access rules are unchanged. */
+    if ((ctx->auth_level != (uint8_t)0U) && (ctx->auth_level == security_level)) {
+        *out_unlocked = true;
+    }
+#endif
 
     return UDS_STATUS_OK;
 }
+
+#if EDS_AUTH_ENABLED
+uds_status_t uds_security_count_failed_attempt(uds_security_ctx_t *ctx)
+{
+    if (ctx == NULL) {
+        return UDS_STATUS_ERR_NULL_PTR;
+    }
+    if (!ctx->initialized) {
+        return UDS_STATUS_ERR_NOT_INITIALIZED;
+    }
+    return sec_count_failure(ctx) ? UDS_STATUS_ERR_SEC_ATTEMPT_EXCEEDED : UDS_STATUS_OK;
+}
+
+void uds_security_clear_failed_attempts(uds_security_ctx_t *ctx)
+{
+    if ((ctx != NULL) && ctx->initialized && (ctx->failed_attempts != (uint8_t)0U)) {
+        ctx->failed_attempts = (uint8_t)0U;
+        if (ctx->nvm_save_cb != NULL) {
+            (void)ctx->nvm_save_cb((uint8_t)0U, (uint32_t)0U);
+        }
+    }
+}
+
+bool uds_security_is_locked_out(const uds_security_ctx_t *ctx)
+{
+    return (ctx != NULL) && ctx->initialized && ctx->locked_out;
+}
+#endif /* EDS_AUTH_ENABLED */
 
 uds_status_t uds_security_reset(uds_security_ctx_t *ctx)
 {
@@ -458,6 +507,29 @@ uds_status_t uds_security_tick_1ms(uds_security_ctx_t *ctx)
 /* --------------------------------------------------------------------------
  * Internal helper implementations
  * -------------------------------------------------------------------------- */
+
+#if EDS_AUTH_ENABLED
+static bool sec_count_failure(uds_security_ctx_t *ctx)
+{
+    ctx->failed_attempts++;
+
+    if (ctx->failed_attempts >= ctx->max_attempts) {
+        ctx->locked_out       = true;
+        ctx->lockout_timer_ms = ctx->lockout_duration_ms;
+        ctx->failed_attempts  = (uint8_t)0U;
+        /* [P3-SEC-01] Persist lockout state immediately. */
+        if (ctx->nvm_save_cb != NULL) {
+            (void)ctx->nvm_save_cb((uint8_t)0U, ctx->lockout_timer_ms);
+        }
+        return true;
+    }
+
+    if (ctx->nvm_save_cb != NULL) {
+        (void)ctx->nvm_save_cb(ctx->failed_attempts, (uint32_t)0U);
+    }
+    return false;
+}
+#endif /* EDS_AUTH_ENABLED */
 
 static uint8_t sec_key_level_to_seed_level(uint8_t key_level)
 {

@@ -310,6 +310,17 @@ static const uds_access_entry_t k_default_table[UDS_ACCESS_TABLE_DEFAULT_COUNT] 
         .required_sec_level = (uint8_t)0U,
         .require_unlocked   = false,
     },
+#if EDS_AUTH_ENABLED
+    /* [EDS#52 A3] 0x29 Authentication — all sessions (ISO 14229-1:2026
+     * Table 22 allows it in the default session), nothing to unlock: it is
+     * how a tester gets access. Present only in builds with 0x29. */
+    {
+        .service_id         = UDS_SID_AUTHENTICATION,
+        .session_mask       = UDS_ACL_SESSION_ALL,
+        .required_sec_level = (uint8_t)0U,
+        .require_unlocked   = false,
+    },
+#endif
 };
 
 /* --------------------------------------------------------------------------

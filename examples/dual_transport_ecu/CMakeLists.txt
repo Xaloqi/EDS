@@ -147,6 +147,15 @@ target_sources(app PRIVATE
 
 # NVM store (EDS#408): the RAM mock on native_sim; on hardware the board's
 # diag_nvs partition (pass boards/<board>/<board>.overlay as DTC_OVERLAY_FILE).
+# [EDS#52 A3] SID 0x29 Authentication: only with -DEXTRA_CONF_FILE=auth.conf
+# (CONFIG_EDS_AUTH=y). The TEST-ONLY root is examples/common/auth/.
+include(${DIAG_ROOT}/cmake/eds_auth.cmake)
+eds_auth_sources(${DIAG_ROOT} ${DIAG_ROOT}/examples/common/auth/test_root_cert.pem)
+if(CONFIG_EDS_AUTH)
+    target_sources(app PRIVATE ${DIAG_ROOT}/examples/common/auth/example_auth.c)
+    target_include_directories(app PRIVATE ${DIAG_ROOT}/examples/common/auth)
+endif()
+
 include(${DIAG_ROOT}/cmake/eds_nvm_backend.cmake)
 eds_select_nvm_backend(app ${DIAG_ROOT})
 

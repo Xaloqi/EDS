@@ -26,6 +26,9 @@
 #include "uds_session.h"
 #include "uds_security.h"
 #include "uds_access_table.h"
+#if EDS_AUTH_ENABLED
+#include "eds_auth.h"       /* [EDS#52 A3] */
+#endif
 #include "dtc_mirror.h"   /* dtc_mirror_tick_1ms() [EDS#632] */
 #include "eds_race_point.h"
 
@@ -84,6 +87,11 @@ static void srv_pending_run_step(uds_server_ctx_t *ctx);
 static bool srv_session_is_default(const uds_server_ctx_t *ctx);
 static bool srv_session_held_by_other(uds_server_ctx_t *ctx);
 static void srv_end_session_resets(uds_server_ctx_t *ctx, bool abort_job);
+static uds_nrc_t srv_auth_required_nrc(const uds_server_ctx_t *ctx,
+                                       uint8_t service_id, uds_nrc_t nrc);
+#if EDS_AUTH_ENABLED
+static uds_nrc_t srv_auth_nrc(uds_status_t status);
+#endif
 
 /* --------------------------------------------------------------------------
  * Sub-function suppress-bit mask (ISO 14229-1:2026 §7.7.3, Tables 3–4)
@@ -174,7 +182,21 @@ uds_status_t uds_server_process_request_src(
         ctx->rx_addressing = addressing;  /* [EDS#282] read by uds_server_defer() */
         ctx->rx_src        = src;         /* [EDS#197] read by the ownership rule */
     }
+#if EDS_AUTH_ENABLED
+    /* [EDS#52 A3] Every request from a source restarts its 0x29 inactivity
+     * timer, and is checked with the level that source's role grants (⬥5).
+     * The level applies to this request only. */
+    if ((ctx != NULL) && ctx->initialized && (ctx->cfg.security_ctx != NULL)) {
+        eds_auth_on_request(src);
+        ctx->cfg.security_ctx->auth_level = eds_auth_level(src);
+    }
+#endif
     status = srv_process(ctx, req, resp);
+#if EDS_AUTH_ENABLED
+    if ((ctx != NULL) && (ctx->cfg.security_ctx != NULL)) {
+        ctx->cfg.security_ctx->auth_level = (uint8_t)0U;
+    }
+#endif
 
     /* [EDS#444] ISO 14229-1:2026 §7.7.1, Table 4: with functional
      * addressing, NRC 0x11, 0x12, 0x31, 0x7E and 0x7F are never sent,
@@ -263,7 +285,7 @@ static uds_status_t srv_process(
     status = srv_check_access_rights(ctx, entry, req);
     if (status != UDS_STATUS_OK) {
         ctx->negative_response_count++;
-        nrc = srv_status_to_nrc(status);
+        nrc = srv_auth_required_nrc(ctx, service_id, srv_status_to_nrc(status));
         return uds_server_build_negative_response(service_id, nrc, resp);
     }
 
@@ -273,7 +295,7 @@ static uds_status_t srv_process(
 
     if (status != UDS_STATUS_OK) {
         ctx->negative_response_count++;
-        nrc = srv_status_to_nrc(status);
+        nrc = srv_auth_required_nrc(ctx, service_id, srv_status_to_nrc(status));
         return uds_server_build_negative_response(service_id, nrc, resp);
     }
 
@@ -314,6 +336,10 @@ uds_status_t uds_server_tick_1ms(uds_server_ctx_t *ctx)
 
     /* [EDS#632] Monitor-path DTC changes reach NVM within a bounded delay. */
     dtc_mirror_tick_1ms();
+
+#if EDS_AUTH_ENABLED
+    eds_auth_tick_1ms();   /* [EDS#52 A3] 0x29 inactivity timeouts */
+#endif
 
     /* [EDS#282] Keepalive and cap clocks of a pending job. */
     if (ctx->pending.active) {
@@ -410,6 +436,13 @@ uds_status_t uds_server_take_pending_reset(uds_server_ctx_t *ctx,
 
     *out_reset_type         = ctx->pending_reset_type;
     ctx->pending_reset_type = (uint8_t)0U;
+#if EDS_AUTH_ENABLED
+    /* [EDS#52 A3] ECUReset ends every 0x29 state, also where the platform
+     * reset does not clear RAM (native_sim, a soft reset that returns). */
+    if (*out_reset_type != (uint8_t)0U) {
+        eds_auth_end_all();
+    }
+#endif
 
     return UDS_STATUS_OK;
 }
@@ -536,6 +569,15 @@ void uds_server_pending_release(uds_server_ctx_t *ctx)
         (void)memset(&ctx->pending, 0, sizeof(uds_pending_slot_t));
     }
 }
+
+#if EDS_AUTH_ENABLED
+void uds_server_source_disconnected(uds_server_ctx_t *ctx, uint8_t src)
+{
+    (void)ctx;
+    /* [EDS#52 A3] The 0x29 state belongs to the channel: it ends with it. */
+    eds_auth_end(src);
+}
+#endif
 
 uint8_t uds_server_request_src(const uds_server_ctx_t *ctx)
 {
@@ -843,6 +885,19 @@ static uds_nrc_t srv_status_to_nrc(uds_status_t status)
         case UDS_STATUS_ERR_SEC_DELAY_ACTIVE:
             return UDS_NRC_REQUIRED_TIME_DELAY_NOT_EXPIRED; /* 0x37 [EDS#446] */
 
+#if EDS_AUTH_ENABLED
+        /* [EDS#52 A3] SID 0x29 (§5.1 NRC table). EDS_AUTH_NRC_GENERAL_REJECT
+         * collapses the detailed codes to 0x10, which ISO 14229-1 allows. */
+        case UDS_STATUS_ERR_AUTH_CERT_SIGNATURE:
+        case UDS_STATUS_ERR_AUTH_CERT_ISSUER:
+        case UDS_STATUS_ERR_AUTH_CERT_FORMAT:
+        case UDS_STATUS_ERR_AUTH_CERT_ROLE:
+        case UDS_STATUS_ERR_AUTH_PROOF:
+        case UDS_STATUS_ERR_AUTH_CHALLENGE:
+        case UDS_STATUS_ERR_AUTH_CONFIG:
+            return srv_auth_nrc(status);
+#endif
+
         case UDS_STATUS_ERR_RESPONSE_TOO_LONG:
             return UDS_NRC_RESPONSE_TOO_LONG;               /* 0x14 [EDS#465] */
 
@@ -926,6 +981,52 @@ static uds_nrc_t srv_status_to_nrc(uds_status_t status)
             return UDS_NRC_CONDITIONS_NOT_CORRECT;
     }
 }
+
+/*
+ * [EDS#52 A3] §5.1 ⚠e: a server that supports authentication answers a
+ * refused secured request from a client that is not authenticated with
+ * 0x34 authenticationRequired. Here: 0x33 becomes 0x34 when the request's
+ * source holds no 0x29 role AND 0x27 has nothing unlocked. A source that is
+ * authenticated (or unlocked) but lacks the level keeps 0x33. 0x27's own
+ * refusals stay 0x27's. Builds without 0x29: 0x33, unchanged.
+ */
+static uds_nrc_t srv_auth_required_nrc(const uds_server_ctx_t *ctx,
+                                       uint8_t service_id, uds_nrc_t nrc)
+{
+#if EDS_AUTH_ENABLED
+    if ((nrc == UDS_NRC_SECURITY_ACCESS_DENIED) &&
+        (service_id != (uint8_t)UDS_SID_SECURITY_ACCESS) &&
+        (service_id != (uint8_t)UDS_SID_AUTHENTICATION) &&
+        !eds_auth_is_authenticated(ctx->rx_src) &&
+        (ctx->cfg.security_ctx->active_level == (uint8_t)UDS_SEC_LEVEL_UNLOCKED)) {
+        return UDS_NRC_AUTHENTICATION_REQUIRED;
+    }
+#else
+    (void)ctx;
+    (void)service_id;
+#endif
+    return nrc;
+}
+
+#if EDS_AUTH_ENABLED
+static uds_nrc_t srv_auth_nrc(uds_status_t status)
+{
+#if EDS_AUTH_NRC_GENERAL_REJECT
+    (void)status;
+    return UDS_NRC_GENERAL_REJECT;
+#else
+    switch (status) {
+        case UDS_STATUS_ERR_AUTH_CERT_SIGNATURE: return UDS_NRC_CERT_FAILED_SIGNATURE;
+        case UDS_STATUS_ERR_AUTH_CERT_ISSUER:    return UDS_NRC_CERT_FAILED_CHAIN_OF_TRUST;
+        case UDS_STATUS_ERR_AUTH_CERT_FORMAT:    return UDS_NRC_CERT_FAILED_FORMAT;
+        case UDS_STATUS_ERR_AUTH_CERT_ROLE:      return UDS_NRC_CERT_FAILED_CONTENT;
+        case UDS_STATUS_ERR_AUTH_PROOF:          return UDS_NRC_OWNERSHIP_VERIFICATION_FAILED;
+        case UDS_STATUS_ERR_AUTH_CHALLENGE:      return UDS_NRC_CHALLENGE_CALCULATION_FAILED;
+        default:                                 return UDS_NRC_CONFIGURATION_DATA_USAGE_FAILED;
+    }
+#endif
+}
+#endif /* EDS_AUTH_ENABLED */
 
 /*
  * [P5-ACL-01] Data-driven access rights check.
