@@ -48,8 +48,8 @@
  *   adds it at 0x01100000, the address and size v4.5's DTS uses, so
  *   CONFIG_EDS_HW_DEVICE_UID=y works on the v3.7 pin (EDS#57). On v4.5 the
  *   node already exists and this one merges with it unchanged.
- *   Compare against a debug probe: pyocd cmd -t mcxn947 -c "read32 0x01100000 4"
- *   prints four words; the UID is those four words, each big-endian, in order.
+ *   Compare against a debug probe: pyocd cmd -t mcxn947 -c "read32 0x01100000 16"
+ *   (the length is in bytes) prints four words; the UID is those four words, each big-endian, in order.
  *
  * SAFETY: This overlay is a starting point. OEM integration must:
  *   [ ] Verify PIO1_10/PIO1_11 pinout against actual board schematic
