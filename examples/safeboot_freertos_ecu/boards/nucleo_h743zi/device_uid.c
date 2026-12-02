@@ -16,8 +16,8 @@
  *          Zephyr's hwinfo_stm32 returns on the same chip: word 2, word 1,
  *          word 0, each big-endian, so a Zephyr and a FreeRTOS build of one
  *          board report the same 12 bytes. To compare with a debug probe:
- *            pyocd cmd -t stm32h743zitx -c "read32 0x1FF1E800 3"
- *          prints word0 word1 word2; the UID is word2 word1 word0 as hex.
+ *            pyocd cmd -t stm32h743zitx -c "read32 0x1FF1E800 12"
+ *          (the length is in bytes) prints word0 word1 word2; the UID is word2 word1 word0 as hex.
  *
  *          No STM32 HAL is needed: the registers are read directly.
  *

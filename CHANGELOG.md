@@ -22,8 +22,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   against real fuses.** Also `boards/frdm_mcxn947/frdm_mcxn947_zephyr45.conf` and `.overlay` (#670): on Zephyr 4.4 and
   newer they enable the MCX N94x TRNG (`nxp,els-trng`), which the secure board target does not name as `zephyr,entropy`
   by itself; README and `docs/SECURITY_NOTICE.md` get a per-board entropy table (the FRDM-MCXN947 has none on the v3.7
-  pin, so its seeds there come from the LFSR and repeat after a power cycle). A production build still stops at the
-  SEC-KEY-GATE-01 compile-time gate, which this change does not touch (#673).
+  pin, so its seeds there come from the LFSR and repeat after a power cycle). The SEC-KEY-GATE-01 compile-time gate is
+  not changed here; see the #673 entry.
 
 - **`eds_platform_get_device_uid()`: the SoC's unique ID** (#57). `platform/platform_api.h` gets a portable read of the
   factory UID. Zephyr: `hwinfo_get_device_id()` under `CONFIG_EDS_HW_DEVICE_UID` (default n; no driver is pulled in
