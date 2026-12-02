@@ -1,10 +1,10 @@
 # Integration Guide
 
-## Xaloqi EDS — Zephyr RTOS, FreeRTOS, DoIP, and SOVD (v1.31.0)
+## Xaloqi EDS — Zephyr RTOS, FreeRTOS, DoIP, and SOVD (v1.32.0)
 
 | Field | Value |
 |---|---|
-| Stack version | 1.31.0 |
+| Stack version | 1.32.0 |
 | Zephyr version | v3.7.0 (pinned in `west.yml`) |
 | FreeRTOS version | FreeRTOS-Kernel (any recent release; tested with HEAD) |
 | ISO standard | ISO 14229-1:2020 (UDS), ISO 15765-2:2016 (ISO-TP), ISO 13400-2 (DoIP) |
@@ -193,7 +193,7 @@ manifest:
 
     - name: embedded-diagnostics-suite
       url: https://github.com/your-org/embedded-diagnostics-suite
-      revision: v1.31.0            # pin to a release tag
+      revision: v1.32.0            # pin to a release tag
       path: eds
 ```
 
@@ -353,6 +353,17 @@ target_sources(app PRIVATE
     # ${EDS_ROOT}/platform/uds_sha256.c
     # ${EDS_ROOT}/platform/uds_mcuboot_image.c
     # ${EDS_ROOT}/platform/zephyr/zephyr_mcuboot_image_policy.c
+    # SID 0x29 crypto provider (optional; CONFIG_EDS_AUTH_CRYPTO_PSA=y, and
+    # zephyr_include_directories(${EDS_ROOT}/platform/crypto) so mbedTLS finds
+    # eds_mbedtls_user_config.h; see examples/basic_ecu/CMakeLists.txt). The
+    # root public key comes from a PEM at build time:
+    #   include(${EDS_ROOT}/cmake/eds_auth_root_key.cmake)
+    #   eds_auth_root_key(${CMAKE_CURRENT_SOURCE_DIR}/keys/root_pub.pem)
+    # ${EDS_ROOT}/core/eds_auth_crypto.c
+    # ${EDS_ROOT}/core/eds_auth_cert.c                    # X.509 profile parser (A2)
+    # ${EDS_ROOT}/platform/uds_sha256.c
+    # ${EDS_ROOT}/platform/crypto/eds_auth_crypto_psa.c
+    # ${EDS_ROOT}/platform/zephyr/zephyr_auth_crypto.c
 
     # Zephyr platform
     ${EDS_ROOT}/platform/zephyr/zephyr_port.c
@@ -1507,7 +1518,7 @@ The flag is opt-in — omitting it leaves all existing behaviour unchanged.
 ```json
 {
   "edsCdaSchemaVersion": "1.0.0",
-  "generatedBy": "Xaloqi EDS codegen v1.31.0",
+  "generatedBy": "Xaloqi EDS codegen v1.32.0",
   "generatedAt": "2026-05-20T10:00:00Z",
   "ecuIdentification": {
     "name": "BasicECU",

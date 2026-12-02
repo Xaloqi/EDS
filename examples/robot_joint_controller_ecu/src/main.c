@@ -133,10 +133,8 @@ static void security_init(void)
         uds_security_algo_set_rng_cb(trng_cb);
         LOG_INF("TRNG registered: %s", s_entropy_dev->name);
     } else {
-        LOG_WRN("TRNG not ready — LFSR fallback (dev/CI only).");
+        LOG_WRN("TRNG not ready.");
     }
-#else
-    LOG_WRN("No entropy device — LFSR fallback (dev/CI only).");
 #endif
     /*
      * OEM / robot manufacturer key injection placeholder.

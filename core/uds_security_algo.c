@@ -605,6 +605,21 @@ uds_algo_rng_cb_t uds_security_algo_get_rng_cb(void)
     return s_rng_cb;
 }
 
+/* [EDS#52 A1] See header: the 0x27 entropy path, for the 0x29 dev option. */
+uds_status_t uds_security_algo_fill_random(uint8_t *buf, uint8_t len)
+{
+    uds_status_t st;
+
+    if (buf == NULL) {
+        st = UDS_STATUS_ERR_NULL_PTR;
+    } else if (len == (uint8_t)0U) {
+        st = UDS_STATUS_ERR_INVALID_PARAM;
+    } else {
+        st = algo_get_random(buf, len);
+    }
+    return st;
+}
+
 void uds_security_algo_set_derive_cb(uds_algo_derive_cb_t derive_cb)
 {
     s_derive_cb = derive_cb;

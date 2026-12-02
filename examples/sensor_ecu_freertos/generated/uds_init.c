@@ -5,7 +5,7 @@
  *
  * ECU       : SensorECU
  * Version   : 1.0.0
- * Generated : 2026-10-30T11:33:28Z
+ * Generated : 2026-12-01T08:02:48Z
  *
  * PURPOSE: Generated UDS stack initialisation. Wires all sub-modules together
  *          using timing constants and database entries derived from YAML.
@@ -77,6 +77,11 @@
 #include <stddef.h>
 #include <stdbool.h>
 #include <string.h>
+
+#if defined(__ZEPHYR__)
+#include <zephyr/logging/log.h>
+LOG_MODULE_REGISTER(eds_init, LOG_LEVEL_WRN);
+#endif /* __ZEPHYR__ */
 
 /* =============================================================================
  * Static context allocation — zero dynamic memory
@@ -483,6 +488,8 @@ uds_status_t uds_generated_init(
      *   Set CONFIG_DIAG_PLACEHOLDER_KEYS_ONLY=y in prj.conf (the default).
      *   When defined and set to 1, both checks are skipped so that CI
      *   pipelines and unit test harnesses can run without real keys or TRNG.
+     *   A Zephyr development build with no RNG callback registered logs one
+     *   warning here, because its seeds come from the LFSR [EDS#674].
      *
      * PRODUCTION builds (CONFIG_DIAG_PLACEHOLDER_KEYS_ONLY=n):
      *   Both checks are enforced.  If either fails the stack refuses to
@@ -526,6 +533,12 @@ uds_status_t uds_generated_init(
              * before calling uds_generated_init(). */
             return UDS_STATUS_ERR_CONDITIONS_NOT_MET;
         }
+    }
+#elif defined(__ZEPHYR__)
+    if (uds_security_algo_get_rng_cb() == NULL) {
+        LOG_WRN("[P1-SEC] No RNG callback registered: LFSR seed fallback active. "
+                "SecurityAccess seeds repeat after every power cycle (development only). "
+                "Register one with uds_security_algo_set_rng_cb().");
     }
 #endif /* EDS_BUILD_IS_PRODUCTION */
 

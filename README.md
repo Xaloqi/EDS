@@ -2,7 +2,7 @@
 # Xaloqi Embedded Diagnostics Suite
 
 [![CI](https://github.com/Xaloqi/EDS/actions/workflows/ci.yml/badge.svg)](https://github.com/Xaloqi/EDS/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/version-v1.31.0-blue)](https://github.com/Xaloqi/EDS/releases/tag/v1.31.0)
+[![Version](https://img.shields.io/badge/version-v1.32.0-blue)](https://github.com/Xaloqi/EDS/releases/tag/v1.32.0)
 [![License: GPL v2](https://img.shields.io/badge/License-GPL%20v2-blue.svg)](LICENSE)
 [![Zephyr](https://img.shields.io/badge/Zephyr-v3.7%2B-brightgreen)](https://zephyrproject.org)
 [![Zephyr main (weekly, report-only)](https://github.com/Xaloqi/EDS/actions/workflows/zephyr-main-weekly.yml/badge.svg)](https://github.com/Xaloqi/EDS/actions/workflows/zephyr-main-weekly.yml)
@@ -23,7 +23,7 @@ Zephyr's `native_sim`. No CAN hardware, no commercial license:
 
 ```bash
 pip install west
-west init -m https://github.com/Xaloqi/EDS --mr v1.31.0 eds-workspace
+west init -m https://github.com/Xaloqi/EDS --mr v1.32.0 eds-workspace
 cd eds-workspace && west update   # ~7 GB, about 5 minutes
 cd EDS                            # tools/ and examples/ live here, not in eds-workspace/
 pip install -r tools/requirements.txt
@@ -54,7 +54,7 @@ checkout — [EDS#198](https://github.com/Xaloqi/EDS/issues/198)).
 > **Want a complete application built on EDS, not just the runtime?** →
 > [Zephyr Reference ECU](https://github.com/Xaloqi/Zephyr-Reference-ECU) — a
 > body-control-module app on real NUCLEO-H753ZI hardware: CAN and DoIP
-> transports, MCUboot secure boot, and Eclipse SOVD/CDA interop, all driven
+> transports, MCUboot signed-image boot, and Eclipse SOVD/CDA interop, all driven
 > from one `diagnostics_config.yaml`.
 
 ---
@@ -185,7 +185,7 @@ manifest:
   projects:
     - name: EDS
       remote: xaloqi
-      revision: v1.31.0
+      revision: v1.32.0
       path: modules/eds
 ```
 
@@ -239,7 +239,7 @@ Start from [`examples/basic_ecu/CMakeLists.txt`](examples/basic_ecu/CMakeLists.t
 
 ```bash
 pip install west
-west init -m https://github.com/Xaloqi/EDS --mr v1.31.0 eds-workspace
+west init -m https://github.com/Xaloqi/EDS --mr v1.32.0 eds-workspace
 cd eds-workspace && west update   # ~7 GB, about 5 minutes
 cd EDS                            # tools/ and examples/ live here, not in eds-workspace/
 pip install -r tools/requirements.txt
@@ -385,7 +385,7 @@ claim that EDS is "the" SoDeV diagnostics layer.
 ### Run the test suite
 
 ```bash
-# 65 Unity unit tests (host-native, no Zephyr SDK needed)
+# 69 Unity unit tests (host-native, no Zephyr SDK needed)
 bash build_tests.sh
 
 # 68 harness integration tests (Professional tier — requires harness/ sources)
@@ -499,7 +499,7 @@ at all is refused before this chain, by the service access table (NRC 0x7F or
 | `ide/vscode-extension/` | YAML validation, hover docs, Run Codegen command *(Developer/Professional tier)* |
 | `examples/` | basic\_ecu · basic\_ecu\_doip · basic\_ecu\_freertos · basic\_ecu\_doip\_freertos · basic\_ecu\_cda\_demo · sensor\_ecu · sensor\_ecu\_freertos · safeboot\_ecu · safeboot\_freertos\_ecu · robot\_joint\_controller\_ecu · canfd\_ecu · vehicle\_state\_ecu · bms\_ecu · motor\_controller\_ecu · ardep\_ecu (15) · each with its own `generated/` subfolder |
 | `gui/` | React/TypeScript configurator + live dashboard *(Developer/Professional tier)* |
-| `tests/` | 65 Unity unit tests, harness, Python integration tests |
+| `tests/` | 69 Unity unit tests, harness, Python integration tests |
 
 ---
 
@@ -521,7 +521,7 @@ inspect without a license.
 | `basic_ecu_freertos` | 5 | 2 | 3 | QEMU Cortex-M4, any FreeRTOS MCU | **compile-verified** (QEMU Cortex-M4) |
 | `basic_ecu_doip` | 5 | 2 | 3 | NUCLEO-H753ZI, FRDM-MCXN947, MR-CANHUBK3, native\_sim (loopback), any Zephyr Ethernet board | **hardware-validated** (NUCLEO-H753ZI, real Ethernet; FRDM-MCXN947, on-board Ethernet, test random generator, store on real flash with the append backend: 0x14 and the SecurityAccess attempt counter kept over a reset; received frames over 1512 bytes are dropped on Zephyr v3.7.0, #648); **compile-verified** (MR-CANHUBK3; NUCLEO-H753ZI with the DTC mirror on real flash, append backend, which has not run on hardware) |
 | `basic_ecu_doip_freertos` | 5 | 2 | 3 | QEMU Cortex-M4, any FreeRTOS + LwIP Ethernet MCU (STM32H7, i.MX RT) | **compile-verified** (QEMU Cortex-M4) |
-| `dual_transport_ecu` | 5 | 2 | 3 | native\_sim (SocketCAN and TAP), FRDM-MCXN947, NUCLEO-H753ZI; classic CAN or CAN FD | **compile-verified** (native\_sim; FRDM-MCXN947, classic and FD; NUCLEO-H753ZI); runtime smoke on native\_sim in CI: a CAN tester (vcan) and a DoIP tester (TAP) at once, classic and FD; not run on hardware |
+| `dual_transport_ecu` | 5 | 2 | 3 | native\_sim (SocketCAN and TAP), FRDM-MCXN947, NUCLEO-H753ZI; classic CAN or CAN FD | **compile-verified** (native\_sim; FRDM-MCXN947, classic and FD; NUCLEO-H753ZI); runtime smoke on native\_sim in CI: a CAN tester (vcan) and a DoIP tester (TAP) at once, classic and FD; **run on a board, in part** (FRDM-MCXN947 700-90818 A1, 2026-11-28, EDS 2f24b77: `core_validation` over CAN and over DoIP, session ownership across both buses, a 2 442-request mix on both buses with the ECU's own `request_count` equal, and one CAN FD round trip passed; a 30 minute soak failed three times out of three at about 15 minutes, [EDS#669](https://github.com/Xaloqi/EDS/issues/669), a net TX buffer leak; with `CONFIG_NET_TC_TX_COUNT=1` ([EDS#677](https://github.com/Xaloqi/EDS/pull/677), merged) a clean build passed it on 2026-11-29, one run; NUCLEO-H753ZI not run) |
 | `sensor_ecu` | 7 | 4 | 2 | native\_sim, NUCLEO-H743ZI2, any Zephyr sensor board | **compile-verified** (native\_sim; NUCLEO-H743ZI2 with its NVM on the board's flash partition, not run on hardware; FRDM-MCXN947 builds on Zephyr 4.4 or later only, [#645](https://github.com/Xaloqi/EDS/issues/645)) |
 | `sensor_ecu_freertos` | 7 | 4 | 2 | QEMU Cortex-M4, STM32F4, Nucleo-H743ZI2 | **compile-verified** (QEMU Cortex-M4) |
 | `safeboot_ecu` | 5 | 3 | 2 | NUCLEO-H753ZI, Nucleo-H743ZI2, MR-CANHUBK3 (Zephyr 4.4 or later, sysbuild); MCUboot required | **hardware-validated** (NUCLEO-H753ZI, CAN); **compile-verified** (MR-CANHUBK3, with MCUboot) |
@@ -686,7 +686,7 @@ The runtime is GPL v2, so you can use it in a product under GPL v2's terms, incl
 **Just want to see an ECU run?**
 
 ```bash
-west init -m https://github.com/Xaloqi/EDS --mr v1.31.0 eds-workspace
+west init -m https://github.com/Xaloqi/EDS --mr v1.32.0 eds-workspace
 cd eds-workspace && west update && cd EDS
 west build -b native_sim examples/basic_ecu -- -DDIAG_SKIP_CODEGEN=ON \
   -DEXTRA_CONF_FILE=$PWD/boards/native_sim/native_sim.conf \

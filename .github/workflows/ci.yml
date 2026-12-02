@@ -359,8 +359,8 @@ jobs:
         run: |
           result=$(bash build_tests.sh 2>&1 | tail -3)
           echo "$result"
-          echo "$result" | grep -q "65 passed, 0 failed" || \
-            (echo "ERROR: Expected '65 passed, 0 failed'" && exit 1)
+          echo "$result" | grep -q "69 passed, 0 failed" || \
+            (echo "ERROR: Expected '69 passed, 0 failed'" && exit 1)
 
       # [#119] Prose-side counterpart of the step above. The step above keeps
       # this workflow honest about the module count; nothing used to keep the
@@ -684,6 +684,30 @@ jobs:
   # run_tsan.sh decides pass, XFAIL and XPASS; the step after it checks from
   # the log that every tsan_*.c file ran, so a test that did not run is not
   # counted as a pass.
+  # [EDS#52 A2] The SID 0x29 certificate parser (core/eds_auth_cert.c) under
+  # libFuzzer + ASan + UBSan, time-boxed, seeded with the test PKI's valid and
+  # malformed certificates. The duration and the number of executions go to the
+  # job summary. A crash, a sanitizer report or a broken invariant (see
+  # tests/fuzz/fuzz_auth_cert.c) fails the job and uploads the input.
+  fuzz-auth-cert:
+    name: "Fuzz — SID 0x29 certificate parser (libFuzzer, 5 min)"
+    runs-on: ubuntu-22.04
+    if: github.event_name != 'schedule'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fuzz the certificate parser for 300 s
+        env:
+          OUT: ${{ runner.temp }}/fuzz-auth-cert
+        run: bash tests/fuzz/run_fuzz_auth_cert.sh 300
+
+      - name: Upload crashing input
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-auth-cert-artifacts
+          path: ${{ runner.temp }}/fuzz-auth-cert/artifacts/
+
   concurrency-tsan:
     name: "Concurrency — ThreadSanitizer (host, tests/concurrency)"
     runs-on: ubuntu-22.04
@@ -1109,6 +1133,14 @@ jobs:
             && echo "PASS: zephyr.exe produced" \
             || (echo "FAIL: zephyr.exe not found" && exit 1)
 
+      # [#674] basic_ecu registers no RNG callback: the boot log says so, once.
+      - name: Boot log reports the LFSR seed fallback exactly once (#674)
+        run: |
+          timeout 3 build/zephyr/zephyr.exe > "${RUNNER_TEMP}/boot.log" 2>&1 || true
+          n=$(grep -c 'LFSR seed fallback active' "${RUNNER_TEMP}/boot.log" || true)
+          test "${n}" = "1" \
+            || (cat "${RUNNER_TEMP}/boot.log"; echo "FAIL: expected 1 line, got ${n}" && exit 1)
+
       # [#511] A CAN build on a board whose conf does not set CONFIG_REBOOT must
       # still link: EDS's Kconfig turns REBOOT on for every Zephyr build (before
       # #511 only for socket builds, and this failed with an undefined sys_reboot).
@@ -1156,6 +1188,26 @@ jobs:
           grep -q "PASS - test_corrupted_write_refused_at_its_0x36" flash-verify-test.log
           grep -q "PASS - test_clean_download_no_region_readback_at_exit" flash-verify-test.log
           grep -q "PROJECT EXECUTION SUCCESSFUL" flash-verify-test.log
+
+      # [EDS#52 A1] SID 0x29 crypto provider. (1) The FreeRTOS reference
+      # binding against the mbedTLS 3.6.0 this workspace fetched, on the host:
+      # NIST CAVP P-256 vectors, malformed signatures and keys, and the
+      # mbedTLS arena checked after every verify. (2) The Zephyr binding on
+      # native_sim with Zephyr's own mbedTLS configuration, same vectors.
+      - name: SID 0x29 crypto provider — PSA host test (EDS#52 A1)
+        run: MBEDTLS_DIR="${GITHUB_WORKSPACE}/modules/crypto/mbedtls" bash EDS/tests/auth_crypto_psa/run.sh
+
+      - name: SID 0x29 crypto provider — Zephyr binding on native_sim (EDS#52 A1)
+        env:
+          ZEPHYR_TOOLCHAIN_VARIANT: host
+        run: |
+          west build --pristine -d build-auth -b native_sim EDS/tests/zephyr_auth_crypto
+          build-auth/zephyr/zephyr.exe | tee auth-crypto-test.log
+          grep -q "PASS - test_cavp_p256_sha256" auth-crypto-test.log
+          grep -q "PASS - test_arena_released" auth-crypto-test.log
+          grep -q "PASS - test_challenge_refused_without_rng" auth-crypto-test.log
+          grep -q "PASS - test_cert_chain" auth-crypto-test.log
+          grep -q "PROJECT EXECUTION SUCCESSFUL" auth-crypto-test.log
 
       - name: Upload native_sim binary
         uses: actions/upload-artifact@v4
@@ -1218,6 +1270,26 @@ jobs:
           test -f build/zephyr/zephyr.elf && echo "PASS: .elf" || exit 1
           test -f build/zephyr/zephyr.hex && echo "PASS: .hex" || exit 1
 
+      # [EDS#57] eds_platform_get_device_uid() through hwinfo_get_device_id(): the
+      # option on, the driver selected, and both symbols linked into the image.
+      - name: West build — basic_ecu with CONFIG_EDS_HW_DEVICE_UID (EDS#57)
+        run: |
+          west build \
+            --pristine \
+            -d build-uid \
+            -b nucleo_h743zi \
+            EDS/examples/basic_ecu \
+            -- \
+            -DDIAG_SKIP_CODEGEN=ON \
+            -DCONFIG_EDS_HW_DEVICE_UID=y \
+            "-DEXTRA_CONF_FILE=${GITHUB_WORKSPACE}/EDS/boards/nucleo_h743zi/nucleo_h743zi.conf" \
+            "-DDTC_OVERLAY_FILE=${GITHUB_WORKSPACE}/EDS/boards/nucleo_h743zi/nucleo_h743zi.overlay"
+          grep -q '^CONFIG_HWINFO_STM32=y' build-uid/zephyr/.config
+          nm=$(sed -n 's/^CMAKE_NM:[A-Z]*=//p' build-uid/CMakeCache.txt)
+          "$nm" build-uid/zephyr/zephyr.elf | tee uid-symbols.txt
+          grep -q ' T eds_platform_get_device_uid$' uid-symbols.txt
+          grep -q ' T z_impl_hwinfo_get_device_id$' uid-symbols.txt
+
       # [EDS#643] The other examples with a hardware branch, with their NVM on the
       # board's diag_nvs partition (append backend: 128 KB sectors, EDS#504).
       - name: West build — canfd_ecu, sensor_ecu, bms_ecu, motor_controller_ecu (NVM partition)
@@ -1263,6 +1335,12 @@ jobs:
             "-DEXTRA_CONF_FILE=${X}/boards/nucleo_h753zi/nucleo_h753zi.conf" \
             "-DDTC_OVERLAY_FILE=${GITHUB_WORKSPACE}/EDS/boards/nucleo_h753zi/nucleo_h753zi.overlay" \
             "-DEXTRA_DTC_OVERLAY_FILE=${X}/boards/nucleo_h753zi/nucleo_h753zi.overlay"
+
+      # [EDS#52 A1] Flash/RAM cost of the SID 0x29 crypto provider on the
+      # NUCLEO-H753ZI (0x29's bench board): basic_ecu without and with
+      # CONFIG_EDS_AUTH_CRYPTO_PSA, difference in the job summary.
+      - name: Size — SID 0x29 crypto provider on nucleo_h753zi (EDS#52 A1)
+        run: bash EDS/scripts/auth_crypto_size_delta.sh nucleo_h753zi nucleo_h753zi
 
       - name: Verify the NVM partition is wired on every example (EDS#643)
         run: |
@@ -1511,6 +1589,32 @@ jobs:
         run: |
           test -f build/zephyr/zephyr.elf && echo "PASS: .elf" || exit 1
           test -f build/zephyr/zephyr.hex && echo "PASS: .hex" || exit 1
+
+      # [EDS#57] eds_platform_get_device_uid() through hwinfo_get_device_id(): the
+      # option on, the driver selected, and both symbols linked into the image.
+      - name: West build — basic_ecu with CONFIG_EDS_HW_DEVICE_UID (EDS#57)
+        run: |
+          west build \
+            --pristine \
+            -d build-uid \
+            -b frdm_mcxn947/mcxn947/cpu0 \
+            EDS/examples/basic_ecu \
+            -- \
+            -DDIAG_SKIP_CODEGEN=ON \
+            -DCONFIG_EDS_HW_DEVICE_UID=y \
+            "-DEXTRA_CONF_FILE=${GITHUB_WORKSPACE}/EDS/boards/frdm_mcxn947/frdm_mcxn947.conf" \
+            "-DDTC_OVERLAY_FILE=${GITHUB_WORKSPACE}/EDS/boards/frdm_mcxn947/frdm_mcxn947.overlay"
+          grep -q '^CONFIG_HWINFO_MCUX_SYSCON=y' build-uid/zephyr/.config
+          nm=$(sed -n 's/^CMAKE_NM:[A-Z]*=//p' build-uid/CMakeCache.txt)
+          "$nm" build-uid/zephyr/zephyr.elf | tee uid-symbols.txt
+          grep -q ' T eds_platform_get_device_uid$' uid-symbols.txt
+          grep -q ' T z_impl_hwinfo_get_device_id$' uid-symbols.txt
+
+      # [EDS#52 A1] Same measurement on the FRDM-MCXN947. It builds and
+      # verifies here; 0x29 challenges are refused on this board on v3.7.0
+      # (no hardware RNG, #670).
+      - name: Size — SID 0x29 crypto provider on frdm_mcxn947 (EDS#52 A1)
+        run: bash EDS/scripts/auth_crypto_size_delta.sh frdm_mcxn947/mcxn947/cpu0 frdm_mcxn947
 
       # [EDS#642] CAN FD on FlexCAN0: examples/canfd_ecu with its board overlay.
       - name: West build — canfd_ecu on frdm_mcxn947 (CAN FD overlay)
