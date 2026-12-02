@@ -23,15 +23,14 @@
  *          Responsibilities, in order:
  *            1. Publish the vector table at the start of FLASH (.isr_vector).
  *            2. Point VTOR at it (see below).
- *            3. Copy .data from its FLASH load address into DTCM.
- *            4. Zero .bss.
- *            5. Call main().
+ *            3. Enable the FPU (see below).
+ *            4. Copy .data from its FLASH load address into DTCM.
+ *            5. Zero .bss.
+ *            6. Call main().
  *
- * MEMORY MAP: taken from this board's own linker.ld, which matches the
- *          partition layout in the repository's Zephyr board files
- *          (boards/nucleo_h743zi/nucleo_h743zi.overlay: 2 MB dual-bank flash
- *          based at 0x08000000):
- *            FLASH bank 1 : 0x08000000, 1 MB   — running application
+ * MEMORY MAP: taken from this board's own linker.ld, which repeats
+ *          mcuboot.overlay in this directory (EDS#319):
+ *            FLASH        : 0x08020400, slot0 after the 0x400 MCUboot header
  *            DTCM         : 0x20000000, 128 KB — stack, .data, .bss
  *            AXI SRAM     : 0x24000000, 512 KB — FreeRTOS heap
  *
@@ -44,18 +43,25 @@
  * VTOR   : the STM32H7 boot address is programmable (BOOT_ADD0/BOOT_ADD1
  *          option bytes) and a bootloader may already have moved VTOR, so
  *          Reset_Handler sets VTOR explicitly to this image's own table
- *          rather than assuming the reset default. The example's README
- *          describes the application running from bank 1 after a
- *          customer-supplied bootloader performs the bank swap, which is
+ *          rather than assuming the reset default. MCUboot boots this image
+ *          (EDS#319) and leaves VTOR at its own table at 0x08000000, which is
  *          exactly the case where an inherited VTOR would be wrong.
+ *
+ * FPU    : the image is built -mfloat-abi=hard, and the reset value of CPACR
+ *          leaves CP10/CP11 disabled, so the first FPU instruction would
+ *          take a UsageFault (NOCP). ST's SystemInit() enables them; this
+ *          board does not link SystemInit(), and MCUboot (built without
+ *          CONFIG_FPU) does not enable them either. Reset_Handler does it
+ *          before any C code that the compiler may lower to VFP instructions.
  *
  * VERIFICATION: this board has no emulator in this repository and no hardware
  *          was available when it was written, so — unlike the three QEMU
  *          boards — it is verified only by construction: it links to a
- *          non-empty image whose vector table sits at 0x08000000 with a
- *          plausible initial MSP and reset vector. It has NOT been executed.
- *          See the pull request for issue #268 for the exact wording of what
- *          was and was not proven.
+ *          non-empty image whose vector table sits at 0x08020400 with a
+ *          plausible initial MSP and reset vector (CI checks it in the signed
+ *          image, EDS#319). It has NOT been executed: the first run on
+ *          hardware is the EDS#319 bench (examples/safeboot_freertos_ecu/
+ *          README.md, "Bench check").
  *
  * SAFETY  : Example startup code — not safety-assessed.
  * STANDARD: MISRA C:2012 alignment intended. No malloc, no recursion.
@@ -98,6 +104,12 @@ void Reset_Handler(void);
 
 #define SCB_VTOR_ADDR   (0xE000ED08UL)
 #define SCB_VTOR        (*(volatile uint32_t *)SCB_VTOR_ADDR)
+
+/* CPACR (0xE000ED88 on every ARMv7-M part): CP10 and CP11 full access are
+ * bits 20..23. */
+#define SCB_CPACR_ADDR  (0xE000ED88UL)
+#define SCB_CPACR       (*(volatile uint32_t *)SCB_CPACR_ADDR)
+#define SCB_CPACR_CP10_CP11_FULL  (0xFUL << 20U)
 
 /* ---------------------------------------------------------------------------
  * Default handlers
@@ -258,21 +270,25 @@ void Reset_Handler(void)
      *    may have left VTOR pointing at its own table. */
     SCB_VTOR = (uint32_t)(uintptr_t)&g_isr_vector[0];
 
-    /* 2. Copy initialised data from FLASH to DTCM. */
+    /* 2. Enable the FPU before any code that may use it. */
+    SCB_CPACR |= SCB_CPACR_CP10_CP11_FULL;
+    __asm volatile ("dsb\n\tisb" ::: "memory");
+
+    /* 3. Copy initialised data from FLASH to DTCM. */
     while (dst < &_edata) {
         *dst = *src;
         dst++;
         src++;
     }
 
-    /* 3. Zero the BSS. */
+    /* 4. Zero the BSS. */
     dst = &_sbss;
     while (dst < &_ebss) {
         *dst = 0U;
         dst++;
     }
 
-    /* 4. Enter the application. main() does not return; the loop below is a
+    /* 5. Enter the application. main() does not return; the loop below is a
      *    belt-and-braces guard only. */
     (void)main();
 

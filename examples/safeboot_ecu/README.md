@@ -37,17 +37,30 @@ safety net for a broken update.
 
 ---
 
-## Security boundary: what this actually guarantees ([#232](https://github.com/Xaloqi/EDS/issues/232))
+## Security boundary: what this actually guarantees ([#232](https://github.com/Xaloqi/EDS/issues/232), [#319](https://github.com/Xaloqi/EDS/issues/319))
 
 Read this before treating any build of this example as production-ready.
+**It applies to both MCUboot examples**: this one (Zephyr) and
+[`safeboot_freertos_ecu`](../safeboot_freertos_ecu/) on `nucleo_h743zi`
+(FreeRTOS). Both run the same MCUboot configuration, built from the pinned
+Zephyr workspace, and register the same image policy.
+
+| | `safeboot_ecu` (Zephyr) | `safeboot_freertos_ecu`, `nucleo_h743zi` | `safeboot_freertos_ecu`, `qemu_cortex_m4` |
+|---|---|---|---|
+| At `0x36`/`0x37` (EDS) | CRC-32, MCUboot header, SHA-256 TLV | CRC-32, MCUboot header, SHA-256 TLV | CRC-32 only |
+| Before boot (MCUboot) | RSA-2048-PSS signature, version not lower | RSA-2048-PSS signature, version not lower | no bootloader |
+| Swap | test swap; the new image confirms itself or is reverted | test swap; the new image confirms itself or is reverted | none |
 
 **The SHA-256 digest check EDS performs during `0x36`/`0x37` is an integrity
-check, not an authenticity check.** `platform/zephyr/zephyr_mcuboot_image_policy.c`
-streams a digest over the transferred bytes and compares it against the
-image's *own* embedded SHA-256 TLV — proving the transfer wasn't corrupted or
-truncated, nothing more. An attacker who crafts a malicious image with a
-self-consistent header gets a byte-for-byte matching digest; the digest check
-does not know or care who built the image.
+check, not an authenticity check.** `platform/uds_mcuboot_image_policy.c`
+(registered by `platform/zephyr/zephyr_mcuboot_image_policy.c` and by
+`platform/freertos/freertos_mcuboot.c`) streams a digest over the transferred
+bytes and compares it against the image's *own* embedded SHA-256 TLV,
+proving the transfer wasn't corrupted or truncated, nothing more. An
+attacker who crafts a malicious image with a self-consistent header gets a
+byte-for-byte matching digest; the digest check does not know or care who
+built the image. What it does refuse at `0x36`/`0x37` is an image with no
+MCUboot header at all, such as an unsigned build of the application.
 
 **Cryptographic authenticity comes entirely from MCUboot's own RSA-2048-PSS
 signature check**, and only if MCUboot was actually built that way. Step 1
@@ -55,36 +68,41 @@ above (`-DCONFIG_BOOT_SIGNATURE_TYPE_RSA=y` plus a real, non-test
 `CONFIG_BOOT_SIGNATURE_KEY_FILE`) is not a cosmetic flag — it is the entire
 trust anchor for this example. Omit it, or leave a test/sample key in place,
 and MCUboot will happily swap in and boot *any* correctly-framed image,
-signed or not, with no indication anything is wrong.
+signed or not, with no indication anything is wrong. The key CI generates
+for `safeboot_freertos_ecu` is named `test-only-rsa-2048.pem`, lives for one
+CI run, and is not a product key.
 
-**Anti-rollback / downgrade protection: enabled by default as of this
-revision**, via MCUboot's own `CONFIG_MCUBOOT_DOWNGRADE_PREVENTION` (step 1
-below) — a SW-based check that refuses to swap in an image whose version is
-not greater than the currently-running one. This directly closes the threat
-this section originally warned about: a tester with valid SecurityAccess
-credentials — the same credentials the DFU sequence above already requires —
-flashing an older, previously-superseded signed image (including one with a
-known, since-fixed vulnerability). MCUboot now logs `insufficient version`
-and refuses the swap instead.
+**Anti-rollback / downgrade protection**, via MCUboot's own
+`CONFIG_MCUBOOT_DOWNGRADE_PREVENTION` (step 1 below): a software check that
+refuses to swap in an image whose version is not greater than the
+currently-running one. This closes the threat this section originally warned
+about: a tester with valid SecurityAccess credentials — the same credentials
+the DFU sequence above already requires — flashing an older,
+previously-superseded signed image (including one with a known, since-fixed
+vulnerability). MCUboot logs `insufficient version` and refuses the swap
+instead.
 
-Two residual limits, both inherent to any *software* rollback check, not
-specific to this implementation: (1) it compares the image's declared
-version number, not a tamper-proof counter — a party who can also forge a
-validly-signed image (a different problem; see the authenticity paragraph
-above) could sign a "new" version number onto old, vulnerable code; (2) a
-physical-access attacker with a JTAG/SWD probe can write flash directly,
-bypassing MCUboot's check entirely — this is a software mitigation against
-the DFU/UDS attack surface, not a hardware root of trust. A tamper-proof
-hardware counter (`CONFIG_MCUBOOT_HW_DOWNGRADE_PREVENTION`) is available in
-MCUboot for products that need to close that gap too, but needs a hardware
-monotonic-counter backend this SoC doesn't have wired up today — track under
-[#232](https://github.com/Xaloqi/EDS/issues/232) if you need it.
+**Two residual limits, on both platforms**, both inherent to any *software*
+rollback check, not specific to this implementation:
 
-**`safeboot_freertos_ecu` has none of this.** It ships no bootloader at all
-— `platform/freertos/freertos_flash_ops.c`'s `verify_cb` is a CRC-32 readback
-check, transport integrity only. Signature verification and anti-rollback are
-entirely the integrator's own responsibility on that platform, with no
-reference implementation provided.
+1. **It compares the image's declared version number,
+   not a tamper-proof counter.** A party who can also forge a validly-signed image (a different
+   problem; see the authenticity paragraph above) could sign a "new" version
+   number onto old, vulnerable code.
+2. **A physical-access attacker with a JTAG/SWD probe can write flash
+   directly**, bypassing MCUboot's check entirely. This is a software
+   mitigation against the DFU/UDS attack surface, not a hardware root of
+   trust.
+
+A hardware counter (`CONFIG_MCUBOOT_HW_DOWNGRADE_PREVENTION`) is available in
+MCUboot for products that need to close the first gap too, but needs a
+hardware monotonic-counter backend these SoCs don't have wired up today —
+track under [#232](https://github.com/Xaloqi/EDS/issues/232) if you need it.
+
+**`safeboot_freertos_ecu` on `qemu_cortex_m4` has no bootloader**: its
+download is CRC-32 checked, transport integrity only, and nothing checks a
+signature or a version. That build exists to compile and run the UDS stack
+in CI, not as a reference for an update path.
 
 This is a deliberate integration boundary, not an oversight EDS intends to
 close by becoming a bootloader itself: EDS's job ends at transporting the

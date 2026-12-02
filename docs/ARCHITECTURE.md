@@ -218,14 +218,14 @@ embedded-diagnostics-suite/
 │   └── ...                     # + 8 more (DoIP, FreeRTOS, SafeBoot, sensor, robot variants)
 │
 ├── tests/
-│   ├── unit_runnable/          # Canonical Unity unit tests (69 modules)
+│   ├── unit_runnable/          # Canonical Unity unit tests (70 modules)
 │   ├── runner/                 # Shared Unity test-main scaffolding — build_tests.sh
 │   │                           # and tests/CMakeLists.txt each link one module's
 │   │                           # object against libeds_testable.a (built once) + this
 │   ├── mocks/                  # Zephyr port mock + NVM mock for host builds
 │   └── CMakeLists.txt          # CTest path — mirrors build_tests.sh's source list
 │
-├── build_tests.sh              # Runs all 69 unit test modules (repo root, not scripts/)
+├── build_tests.sh              # Runs all 70 unit test modules (repo root, not scripts/)
 ├── build_harness.sh            # Runs all 68 harness tests (repo root, not scripts/;
 │                                # Professional tier — harness/ sources are gitignored)
 └── run_python_tests.sh         # Canonical entrypoint for the whole Python suite —
@@ -649,7 +649,7 @@ autocomplete and schema-driven validation in addition to the in-process validato
 | `basic_ecu_doip_freertos` | Same as basic\_ecu served over DoIP on FreeRTOS + LwIP | 5 | 2 | 3 | Any FreeRTOS + LwIP Ethernet MCU |
 | `sensor_ecu` | Zone controller with Zephyr sensor API — temperature + voltage → DTCs | 7 | 4 | 2 | native\_sim, any Zephyr sensor board |
 | `safeboot_ecu` | MCUboot DFU over UDS (`safeboot.enabled: true`, `platform: zephyr`) | 5 | 3 | 2 | Nucleo-H743ZI2 (MCUboot required) |
-| `safeboot_freertos_ecu` | FreeRTOS OTA DFU over UDS — STM32H743 dual-bank, no MCUboot (`platform: freertos`) | 5 | 3 | 2 | Nucleo-H743ZI2 / QEMU Cortex-M4 (CI RAM stub) |
+| `safeboot_freertos_ecu` | FreeRTOS OTA DFU over UDS — STM32H743 under MCUboot (EDS#319); QEMU build CRC-only (`platform: freertos`) | 5 | 3 | 2 | Nucleo-H743ZI2 / QEMU Cortex-M4 (CI RAM stub) |
 | `robot_joint_controller_ecu` | Robot joint controller — position, velocity, torque, soft limits | 10 | 5 | 3 | native\_sim, any Zephyr CAN board |
 | `canfd_ecu` | CAN FD channel (`can.fd: true`) — FD single and multi-frame ISO-TP, a 20-byte 0x2A periodic record in one FD frame | 5 | 0 | 0 | native\_sim (MTU-72 vcan) |
 | `bms_ecu` | Battery Management System — cell voltages, temperatures, SoC, SoH | 24 | 10 | 5 | native\_sim |

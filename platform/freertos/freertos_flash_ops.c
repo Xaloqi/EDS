@@ -32,6 +32,9 @@
 #include "uds_security_algo.h" /* EDS_BUILD_IS_PRODUCTION, SEC-BUILD-MODE-01 */
 #include "uds_transfer_ctx.h"
 #include "uds_types.h"
+#if defined(EDS_FREERTOS_MCUBOOT) && (EDS_FREERTOS_MCUBOOT == 1)
+#include "uds_mcuboot_image.h" /* [EDS#319] swap-move capacity */
+#endif
 
 #include <string.h>
 #include <stdint.h>
@@ -190,6 +193,40 @@ static uds_status_t h7_flash_verify(uint32_t address,
     return (crc == expected_crc) ? UDS_STATUS_OK : UDS_STATUS_ERR_GENERIC;
 }
 
+/* --------------------------------------------------------------------------
+ * [EDS#319] Raw primitives for the MCUboot binding. Range checks are the
+ * caller's (freertos_flash_read/_program/_erase below).
+ * -------------------------------------------------------------------------- */
+
+static uds_status_t s_hw_read(uint32_t address, uint8_t *buf, uint32_t length)
+{
+    (void)memcpy(buf, (const void *)address, (size_t)length);
+    return UDS_STATUS_OK;
+}
+
+static uds_status_t s_hw_program(uint32_t address, const uint8_t *data, uint32_t length)
+{
+    uint32_t          offset;
+    uint64_t          word[4];      /* 256-bit FLASHWORD = 32 bytes */
+    HAL_StatusTypeDef hal_rc = HAL_OK;
+
+    HAL_FLASH_Unlock();
+    for (offset = 0U; (offset < length) && (hal_rc == HAL_OK);
+         offset += FREERTOS_FLASH_WRITE_SIZE) {
+        (void)memcpy(word, &data[offset], (size_t)FREERTOS_FLASH_WRITE_SIZE);
+        hal_rc = HAL_FLASH_Program(FLASH_TYPEPROGRAM_FLASHWORD,
+                                   (uint32_t)(address + offset),
+                                   (uint64_t)((uint32_t)word));
+    }
+    HAL_FLASH_Lock();
+    return (hal_rc == HAL_OK) ? UDS_STATUS_OK : UDS_STATUS_ERR_PLATFORM;
+}
+
+static uds_status_t s_hw_erase(uint32_t address, uint32_t size_bytes)
+{
+    return h7_flash_erase(address, size_bytes);
+}
+
 /* =============================================================================
  * RAM stub backend — CI / QEMU (no STM32H7xx defined)
  * ============================================================================= */
@@ -316,13 +353,129 @@ static uds_status_t h7_flash_verify(uint32_t address,
     return (crc == expected_crc) ? UDS_STATUS_OK : UDS_STATUS_ERR_GENERIC;
 }
 
+/* [EDS#319] The last sector of slot0 holds MCUboot's trailer, which the
+ * MCUboot binding writes to confirm the running image. */
+#define STUB_SLOT0_TAIL_BASE  (FREERTOS_FLASH_SLOT0_BASE + FREERTOS_FLASH_SLOT_SIZE \
+                               - FREERTOS_FLASH_SECTOR_SIZE)
+
+#if defined(EDS_FREERTOS_MCUBOOT) && (EDS_FREERTOS_MCUBOOT == 1)
+static uint8_t s_stub_slot0_tail[FREERTOS_FLASH_SECTOR_SIZE];
+static bool    s_stub_slot0_tail_init = false;
+#endif
+
+static uint8_t *s_stub_ptr(uint32_t address, uint32_t length)
+{
+    uint8_t *p = NULL;
+
+    if ((address >= FREERTOS_FLASH_OTA_BASE) &&
+        (length <= STUB_FLASH_SIZE) &&
+        ((address - FREERTOS_FLASH_OTA_BASE) <= (STUB_FLASH_SIZE - length))) {
+        p = &s_stub_flash[address - FREERTOS_FLASH_OTA_BASE];
+    }
+#if defined(EDS_FREERTOS_MCUBOOT) && (EDS_FREERTOS_MCUBOOT == 1)
+    else if ((address >= STUB_SLOT0_TAIL_BASE) &&
+             (length <= FREERTOS_FLASH_SECTOR_SIZE) &&
+             ((address - STUB_SLOT0_TAIL_BASE) <= (FREERTOS_FLASH_SECTOR_SIZE - length))) {
+        if (!s_stub_slot0_tail_init) {
+            /* Erased flash reads 0xFF: an unset trailer, as on a fresh board. */
+            (void)memset(s_stub_slot0_tail, 0xFF, sizeof(s_stub_slot0_tail));
+            s_stub_slot0_tail_init = true;
+        }
+        p = &s_stub_slot0_tail[address - STUB_SLOT0_TAIL_BASE];
+    }
+#endif
+    else {
+        /* Not backed by the stub. */
+    }
+    return p;
+}
+
+static uds_status_t s_hw_read(uint32_t address, uint8_t *buf, uint32_t length)
+{
+    const uint8_t *p = s_stub_ptr(address, length);
+
+    if (p == NULL) {
+        return UDS_STATUS_ERR_INVALID_PARAM;
+    }
+    (void)memcpy(buf, p, (size_t)length);
+    return UDS_STATUS_OK;
+}
+
+static uds_status_t s_hw_program(uint32_t address, const uint8_t *data, uint32_t length)
+{
+    uint8_t *p = s_stub_ptr(address, length);
+    uint32_t i;
+
+    if (p == NULL) {
+        return UDS_STATUS_ERR_INVALID_PARAM;
+    }
+    /* Like NOR flash: programming only clears bits. */
+    for (i = 0U; i < length; i++) {
+        p[i] &= data[i];
+    }
+    return UDS_STATUS_OK;
+}
+
+static uds_status_t s_hw_erase(uint32_t address, uint32_t size_bytes)
+{
+    return h7_flash_erase(address, size_bytes);
+}
+
 #endif /* STM32H7xx */
+
+/* =============================================================================
+ * [EDS#319] Raw access for the MCUboot binding — range checks
+ * ============================================================================= */
+
+static bool s_within(uint32_t address, uint32_t length, uint32_t base, uint32_t size)
+{
+    return (address >= base) && (length <= size) && ((address - base) <= (size - length));
+}
+
+uds_status_t freertos_flash_read(uint32_t address, uint8_t *buf, uint32_t length)
+{
+    if (buf == NULL) {
+        return UDS_STATUS_ERR_NULL_PTR;
+    }
+    if (!s_within(address, length, FREERTOS_FLASH_SLOT0_BASE, FREERTOS_FLASH_SLOT_SIZE) &&
+        !s_within(address, length, FREERTOS_FLASH_OTA_BASE, FREERTOS_FLASH_OTA_SIZE)) {
+        return UDS_STATUS_ERR_INVALID_PARAM;
+    }
+    return s_hw_read(address, buf, length);
+}
+
+uds_status_t freertos_flash_program(uint32_t address, const uint8_t *data, uint32_t length)
+{
+    const uint32_t slot0_tail = FREERTOS_FLASH_SLOT0_BASE + FREERTOS_FLASH_SLOT_SIZE
+                                - FREERTOS_FLASH_SECTOR_SIZE;
+
+    if (data == NULL) {
+        return UDS_STATUS_ERR_NULL_PTR;
+    }
+    if (((address % FREERTOS_FLASH_WRITE_SIZE) != 0U) ||
+        ((length % FREERTOS_FLASH_WRITE_SIZE) != 0U)) {
+        return UDS_STATUS_ERR_INVALID_PARAM;
+    }
+    if (!s_within(address, length, slot0_tail, FREERTOS_FLASH_SECTOR_SIZE) &&
+        !s_within(address, length, FREERTOS_FLASH_OTA_BASE, FREERTOS_FLASH_OTA_SIZE)) {
+        return UDS_STATUS_ERR_INVALID_PARAM;
+    }
+    return s_hw_program(address, data, length);
+}
+
+uds_status_t freertos_flash_erase(uint32_t address, uint32_t size_bytes)
+{
+    if (!s_within(address, size_bytes, FREERTOS_FLASH_OTA_BASE, FREERTOS_FLASH_OTA_SIZE)) {
+        return UDS_STATUS_ERR_INVALID_PARAM;
+    }
+    return s_hw_erase(address, size_bytes);
+}
 
 /* =============================================================================
  * Flash ops table + public init
  * ============================================================================= */
 
-static const uds_flash_region_t s_ota_region = {
+static uds_flash_region_t s_ota_region = {
     .base_address = FREERTOS_FLASH_OTA_BASE,
     .size_bytes   = FREERTOS_FLASH_OTA_SIZE,
     .writable     = true,
@@ -340,5 +493,18 @@ static uds_flash_ops_t s_freertos_flash_ops = {
 
 uds_status_t freertos_flash_ops_init(void)
 {
+#if defined(EDS_FREERTOS_MCUBOOT) && (EDS_FREERTOS_MCUBOOT == 1)
+    /* [EDS#319, as #436 on Zephyr] MCUboot's swap-using-move needs one free
+     * sector to move through plus its trailer, so the largest image it can
+     * install is smaller than the slot. 0x34 refuses (NRC 0x31) anything
+     * larger, instead of accepting an image MCUboot will not swap in. */
+    s_ota_region.size_bytes = uds_mcuboot_swap_move_capacity(
+        FREERTOS_FLASH_SLOT_SIZE, FREERTOS_FLASH_OTA_SIZE, FREERTOS_FLASH_SECTOR_SIZE,
+        uds_mcuboot_swap_move_trailer_size(FREERTOS_FLASH_WRITE_SIZE,
+                                           UDS_MCUBOOT_DEFAULT_MAX_IMG_SECTORS));
+    if (s_ota_region.size_bytes == 0U) {
+        return UDS_STATUS_ERR_PLATFORM;
+    }
+#endif
     return uds_flash_ops_register(&s_freertos_flash_ops);
 }

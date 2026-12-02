@@ -58,7 +58,7 @@ EDS/
 │   ├── sensor_ecu/                   # Sensor → DID → DTC pattern (Zephyr sensor API)
 │   ├── sensor_ecu_freertos/          # Same YAML as sensor_ecu, FreeRTOS platform
 │   ├── safeboot_ecu/                 # MCUboot DFU over UDS (safeboot.platform: zephyr)
-│   ├── safeboot_freertos_ecu/        # FreeRTOS OTA DFU — STM32H743 dual-bank, no MCUboot (safeboot.platform: freertos)
+│   ├── safeboot_freertos_ecu/        # FreeRTOS OTA DFU — STM32H743 under MCUboot, EDS#319 (safeboot.platform: freertos)
 │   ├── robot_joint_controller_ecu/   # Robotics positioning example
 │   ├── canfd_ecu/                    # CAN FD channel (can.fd): FD ISO-TP + FD periodic messages
 │   ├── bms_ecu/                      # Battery Management System (24 DIDs)
@@ -68,7 +68,7 @@ EDS/
 │   └── vscode-extension/   # VS Code extension (YAML validation, hover docs, Run Codegen)
 ├── gui/                    # React/TypeScript live dashboard + WebSocket ECU bridge
 ├── tests/
-│   ├── unit_runnable/      # 69 Unity C unit test modules
+│   ├── unit_runnable/      # 70 Unity C unit test modules
 │   ├── mocks/              # Test doubles shared by the unit modules
 │   ├── runner/             # ZTEST shim + test runner
 │   └── test_*.py           # Python DoIP-integration and license tests
@@ -591,7 +591,7 @@ Image signing, anti-rollback policy, A/B/transactional apply with power-loss rec
 and HSM integration are integrator-supplied, out of scope.
 
 - `safeboot.platform: zephyr` (default) → generates `zephyr_flash_ops_init()` — MCUboot secondary-slot on Zephyr
-- `safeboot.platform: freertos` → generates `freertos_flash_ops_init()` — STM32H743 dual-bank, no MCUboot
+- `safeboot.platform: freertos` → generates `freertos_flash_ops_init()` — STM32H743; the example's main() adds the MCUboot image policy (`freertos_mcuboot_policy_init()`, EDS#319)
 
 **DFU sequence (7 steps):**
 ```
@@ -654,7 +654,7 @@ cmake -B build_freertos \
 ninja -C build_freertos
 
 # ── Unit Tests ────────────────────────────────────────────────────────────────
-bash build_tests.sh                  # 69 Unity modules
+bash build_tests.sh                  # 70 Unity modules
 
 # ── Harness Tests ─────────────────────────────────────────────────────────────
 bash build_harness.sh                # 68 harness tests (Professional tier —

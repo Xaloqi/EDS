@@ -6,7 +6,9 @@
 #          STM32H743ZI (safeboot_freertos_ecu).
 #
 #          FreeRTOS companion to examples/safeboot_ecu/ (Zephyr + MCUboot).
-#          Uses STM32H743ZI dual-bank flash for OTA staging without MCUboot.
+#          On nucleo_h743zi MCUboot, built from the pinned Zephyr workspace,
+#          boots this image and checks its signature and version (EDS#319);
+#          qemu_cortex_m4 has no bootloader and stays CRC-only.
 #
 # FLASH BACKEND:
 #   When -DBOARD=nucleo_h743zi and STM32H7xx is defined (by the STM32 HAL
@@ -14,8 +16,14 @@
 #   When -DBOARD=qemu_cortex_m4 (CI default), the RAM stub is used
 #   automatically — no STM32 HAL required.
 #
-#   To build for real hardware you must provide the STM32H7 HAL:
-#     -DSTM32_HAL_DIR=/path/to/STM32H7xx_HAL_Driver
+#   To build for real hardware you must provide the STM32H7 HAL, CMSIS and
+#   MCUboot (EDS#319):
+#     -DSTM32_HAL_DIR=/path/to/STM32H7xx_HAL_Driver   (Inc/ + Src/), or
+#                     <west>/modules/hal/stm32/stm32cube/stm32h7xx/drivers
+#                     (include/ + src/)
+#     -DSTM32_CMSIS_INCLUDE_DIRS="<device include>;<CMSIS core include>"
+#                     (derived for an STM32CubeH7 tree; see below)
+#     -DEDS_MCUBOOT_DIR=<west>/bootloader/mcuboot
 #   and set -DBOARD=nucleo_h743zi.
 #
 # USAGE (CI — compile only, QEMU Cortex-M4):
@@ -26,18 +34,23 @@
 #     -GNinja .
 #   ninja -C build
 #
-# USAGE (hardware — STM32H743ZI):
+# USAGE (hardware — STM32H743ZI, from a west workspace WS):
 #   cmake -B build \
 #     -DEDS_PLATFORM=freertos \
 #     -DFREERTOS_DIR=/path/to/FreeRTOS-Kernel \
 #     -DBOARD=nucleo_h743zi \
-#     -DSTM32_HAL_DIR=/path/to/STM32H7xx_HAL_Driver \
+#     -DSTM32_HAL_DIR=$WS/modules/hal/stm32/stm32cube/stm32h7xx/drivers \
+#     "-DSTM32_CMSIS_INCLUDE_DIRS=$WS/modules/hal/stm32/stm32cube/stm32h7xx/soc;$WS/modules/hal/cmsis/CMSIS/Core/Include" \
+#     -DEDS_MCUBOOT_DIR=$WS/bootloader/mcuboot \
 #     -GNinja .
 #   ninja -C build
+#   Output: build/eds_safeboot_freertos.elf and .bin (unsigned); sign the
+#   .bin with imgtool as README.md shows.
 #
-# FLASH LAYOUT (nucleo_h743zi):
-#   Bank 1  0x08000000 – 0x080FFFFF  1 MB   running application
-#   Bank 2  0x08100000 – 0x081DFFFF  896 KB  OTA staging area
+# FLASH LAYOUT (nucleo_h743zi; boards/nucleo_h743zi/mcuboot.overlay):
+#   MCUboot 0x08000000 – 0x0801FFFF  128 KB  bootloader
+#   slot0   0x08020000 – 0x080FFFFF  896 KB  running image (header + app)
+#   slot1   0x08100000 – 0x081DFFFF  896 KB  OTA staging area
 #   NVM     0x081E0000 – 0x081FFFFF  128 KB  last sector (reserved)
 #
 # CONTRIBUTOR: Flash driver based on work by chenyurong22 (Siemens) — issue #28.
@@ -166,6 +179,21 @@ if(BOARD STREQUAL "nucleo_h743zi")
             "which does not fit this MCU's 128 KB DTCM. For a HAL-free "
             "compile check use -DBOARD=qemu_cortex_m4.")
     endif()
+    # [EDS#319] MCUboot boots this image. Its bootutil_public.c writes the
+    # image trailer (test swap after a download, confirm at boot), compiled
+    # from the MCUboot checkout so the layout is MCUboot's own.
+    if(NOT DEFINED EDS_MCUBOOT_DIR)
+        message(FATAL_ERROR
+            "BOARD=nucleo_h743zi is booted by MCUboot (EDS#319).\n"
+            "Pass -DEDS_MCUBOOT_DIR=<west workspace>/bootloader/mcuboot.")
+    endif()
+    if(NOT IS_ABSOLUTE "${EDS_MCUBOOT_DIR}" OR
+       NOT EXISTS "${EDS_MCUBOOT_DIR}/boot/bootutil/src/bootutil_public.c")
+        message(FATAL_ERROR
+            "EDS_MCUBOOT_DIR must be an absolute path to an MCUboot checkout "
+            "(no boot/bootutil/src/bootutil_public.c under ${EDS_MCUBOOT_DIR}).")
+    endif()
+    set(EDS_FREERTOS_MCUBOOT ON)
 else()
     # qemu_cortex_m4 — default for CI
     set(CPU_FLAGS -mcpu=cortex-m4 -mthumb -mfpu=fpv4-sp-d16 -mfloat-abi=hard)
@@ -278,12 +306,31 @@ add_executable(eds_safeboot_freertos
 # ---------------------------------------------------------------------------
 
 if(DEFINED STM32_HAL_DIR)
+    # STM32CubeH7 names the directories Inc/ and Src/; Zephyr's hal_stm32
+    # module names them include/ and src/. Accept either.
+    if(EXISTS "${STM32_HAL_DIR}/Inc/stm32h7xx_hal.h")
+        set(STM32_HAL_INC "${STM32_HAL_DIR}/Inc")
+        set(STM32_HAL_SRC "${STM32_HAL_DIR}/Src")
+    else()
+        set(STM32_HAL_INC "${STM32_HAL_DIR}/include")
+        set(STM32_HAL_SRC "${STM32_HAL_DIR}/src")
+    endif()
+    # The HAL includes stm32h7xx.h (CMSIS device) and core_cm7.h (CMSIS
+    # core). In an STM32CubeH7 tree they sit beside the HAL; otherwise pass
+    # -DSTM32_CMSIS_INCLUDE_DIRS. Before EDS#319 neither was on the include
+    # path, so the documented hardware build stopped at stm32h7xx.h.
+    if(NOT DEFINED STM32_CMSIS_INCLUDE_DIRS)
+        set(STM32_CMSIS_INCLUDE_DIRS
+            "${STM32_HAL_DIR}/../CMSIS/Device/ST/STM32H7xx/Include"
+            "${STM32_HAL_DIR}/../CMSIS/Include")
+    endif()
     target_sources(eds_safeboot_freertos PRIVATE
-        "${STM32_HAL_DIR}/Src/stm32h7xx_hal_flash.c"
-        "${STM32_HAL_DIR}/Src/stm32h7xx_hal_flash_ex.c"
+        "${STM32_HAL_SRC}/stm32h7xx_hal_flash.c"
+        "${STM32_HAL_SRC}/stm32h7xx_hal_flash_ex.c"
     )
     target_include_directories(eds_safeboot_freertos PRIVATE
-        "${STM32_HAL_DIR}/Inc"
+        "${STM32_HAL_INC}"
+        ${STM32_CMSIS_INCLUDE_DIRS}
     )
     target_compile_definitions(eds_safeboot_freertos PRIVATE
         STM32H743xx
@@ -292,6 +339,29 @@ if(DEFINED STM32_HAL_DIR)
     message(STATUS "STM32H7 HAL enabled: ${STM32_HAL_DIR}")
 else()
     message(STATUS "STM32H7 HAL not set — using RAM stub (CI/QEMU mode)")
+endif()
+
+# ---------------------------------------------------------------------------
+# [EDS#319] MCUboot image policy + trailer (nucleo_h743zi)
+# ---------------------------------------------------------------------------
+
+if(EDS_FREERTOS_MCUBOOT)
+    target_sources(eds_safeboot_freertos PRIVATE
+        # The image policy the Zephyr path registers too.
+        ${DIAG_ROOT}/platform/uds_sha256.c
+        ${DIAG_ROOT}/platform/uds_mcuboot_image.c
+        ${DIAG_ROOT}/platform/uds_mcuboot_image_policy.c
+        # Its FreeRTOS binding and MCUboot's trailer code (Apache-2.0).
+        ${DIAG_ROOT}/platform/freertos/freertos_mcuboot.c
+        "${EDS_MCUBOOT_DIR}/boot/bootutil/src/bootutil_public.c"
+    )
+    target_include_directories(eds_safeboot_freertos PRIVATE
+        ${DIAG_ROOT}/platform/freertos/mcuboot
+        "${EDS_MCUBOOT_DIR}/boot/bootutil/include"
+        "${EDS_MCUBOOT_DIR}/boot/bootutil/src"
+    )
+    target_compile_definitions(eds_safeboot_freertos PRIVATE EDS_FREERTOS_MCUBOOT=1)
+    message(STATUS "MCUboot image policy + trailer: ${EDS_MCUBOOT_DIR}")
 endif()
 
 # ---------------------------------------------------------------------------
@@ -378,3 +448,11 @@ add_custom_command(TARGET eds_safeboot_freertos POST_BUILD
     COMMAND ${CMAKE_SIZE} eds_safeboot_freertos.elf
     COMMENT "Binary size:"
 )
+
+# [EDS#319] The raw image imgtool signs (README.md, "Sign the image").
+if(EDS_FREERTOS_MCUBOOT)
+    add_custom_command(TARGET eds_safeboot_freertos POST_BUILD
+        COMMAND ${CMAKE_OBJCOPY} -O binary eds_safeboot_freertos.elf eds_safeboot_freertos.bin
+        COMMENT "Unsigned image: eds_safeboot_freertos.bin"
+    )
+endif()

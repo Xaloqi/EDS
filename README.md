@@ -385,7 +385,7 @@ claim that EDS is "the" SoDeV diagnostics layer.
 ### Run the test suite
 
 ```bash
-# 69 Unity unit tests (host-native, no Zephyr SDK needed)
+# 70 Unity unit tests (host-native, no Zephyr SDK needed)
 bash build_tests.sh
 
 # 68 harness integration tests (Professional tier — requires harness/ sources)
@@ -499,7 +499,7 @@ at all is refused before this chain, by the service access table (NRC 0x7F or
 | `ide/vscode-extension/` | YAML validation, hover docs, Run Codegen command *(Developer/Professional tier)* |
 | `examples/` | basic\_ecu · basic\_ecu\_doip · basic\_ecu\_freertos · basic\_ecu\_doip\_freertos · basic\_ecu\_cda\_demo · sensor\_ecu · sensor\_ecu\_freertos · safeboot\_ecu · safeboot\_freertos\_ecu · robot\_joint\_controller\_ecu · canfd\_ecu · vehicle\_state\_ecu · bms\_ecu · motor\_controller\_ecu · ardep\_ecu (15) · each with its own `generated/` subfolder |
 | `gui/` | React/TypeScript configurator + live dashboard *(Developer/Professional tier)* |
-| `tests/` | 69 Unity unit tests, harness, Python integration tests |
+| `tests/` | 70 Unity unit tests, harness, Python integration tests |
 
 ---
 
@@ -525,7 +525,7 @@ inspect without a license.
 | `sensor_ecu` | 7 | 4 | 2 | native\_sim, NUCLEO-H743ZI2, any Zephyr sensor board | **compile-verified** (native\_sim; NUCLEO-H743ZI2 with its NVM on the board's flash partition, not run on hardware; FRDM-MCXN947 builds on Zephyr 4.4 or later only, [#645](https://github.com/Xaloqi/EDS/issues/645)) |
 | `sensor_ecu_freertos` | 7 | 4 | 2 | QEMU Cortex-M4, STM32F4, Nucleo-H743ZI2 | **compile-verified** (QEMU Cortex-M4) |
 | `safeboot_ecu` | 5 | 3 | 2 | NUCLEO-H753ZI, Nucleo-H743ZI2, MR-CANHUBK3 (Zephyr 4.4 or later, sysbuild); MCUboot required | **hardware-validated** (NUCLEO-H753ZI, CAN); **compile-verified** (MR-CANHUBK3, with MCUboot) |
-| `safeboot_freertos_ecu` | 5 | 3 | 2 | Nucleo-H743ZI2 / QEMU Cortex-M4 (FreeRTOS, no MCUboot) | **compile-verified** (QEMU Cortex-M4) |
+| `safeboot_freertos_ecu` | 5 | 3 | 2 | Nucleo-H743ZI2 (FreeRTOS under MCUboot) / QEMU Cortex-M4 (no bootloader, CRC only) | **compile-verified** (QEMU Cortex-M4; Nucleo-H743ZI2 with MCUboot, signed and `imgtool verify`-ed, not run on hardware) |
 | `robot_joint_controller_ecu` | 10 | 5 | 3 | native\_sim (simulated joint; loopback and SocketCAN variants) | **compile-verified** (native\_sim); runtime smoke over vcan in CI; no hardware |
 | `canfd_ecu` | 5 | 0 | 0 | native\_sim (loopback and SocketCAN on an MTU-72 vcan), FRDM-MCXN947 (`boards/frdm_mcxn947/frdm_mcxn947_canfd.overlay`) | **hardware-validated** (FRDM-MCXN947: one CAN FD frame with BRS at 500 kbit/s / 2 Mbit/s; the multi-frame FD cases not run on a board); **compile-verified** (native\_sim; NUCLEO-H743ZI2 and FRDM-MCXN947 with the NVM on the board's flash partition, the FRDM one not run on hardware); CAN FD runtime smoke against Linux can-isotp in CI |
 | `bms_ecu` | 24 | 10 | 5 | native\_sim, NUCLEO-H743ZI2, FRDM-MCXN947 | **compile-verified** (native\_sim; NUCLEO-H743ZI2 and FRDM-MCXN947 with the NVM on the board's flash partition, not run on hardware) |
@@ -542,7 +542,7 @@ strongest label that is true of it:
 | Label | Means | Proof |
 |---|---|---|
 | **hardware-validated** | Flashed onto real silicon and exercised, with measurements recorded | [`docs/PERFORMANCE.md`](docs/PERFORMANCE.md) — DWT cycle-counter figures from a NUCLEO-H753ZI (Cortex-M7 @ 480 MHz, `-Os`): `safeboot_ecu` over CAN/ISO-TP, `basic_ecu_doip` over the board's onboard MAC+PHY |
-| **compile-verified** | Compiled and linked in CI for the named target, and **never flashed** | CI jobs `zephyr-native`, `zephyr-stm32`, `zephyr-nxp`, `zephyr-nxp-s32k`, `zephyr-nxp-s32k-mcuboot`, `zephyr-ardep`, `zephyr-stm32-safeboot`, `zephyr-examples-native`, `freertos-qemu`, `freertos-safeboot`, `freertos-examples`, `doip-integration` |
+| **compile-verified** | Compiled and linked in CI for the named target, and **never flashed** | CI jobs `zephyr-native`, `zephyr-stm32`, `zephyr-nxp`, `zephyr-nxp-s32k`, `zephyr-nxp-s32k-mcuboot`, `zephyr-ardep`, `zephyr-stm32-safeboot`, `freertos-safeboot-mcuboot`, `zephyr-examples-native`, `freertos-qemu`, `freertos-safeboot`, `freertos-examples`, `doip-integration` |
 
 **All sixteen examples are now at least compile-verified, and two have been on a
 bench.** For the first thirteen that became true on 2026-10-02 and was not true

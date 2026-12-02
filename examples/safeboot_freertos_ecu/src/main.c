@@ -8,13 +8,17 @@
  * PURPOSE: SafeBootFreeRTOSECU — OTA DFU on STM32H743ZI + FreeRTOS.
  *
  *          FreeRTOS companion to examples/safeboot_ecu/ (Zephyr + MCUboot).
- *          Demonstrates the complete UDS download pipeline on a bare FreeRTOS
- *          target without MCUboot:
+ *          Demonstrates the complete UDS download pipeline on a FreeRTOS
+ *          target. On nucleo_h743zi MCUboot boots this image (EDS#319); on
+ *          qemu_cortex_m4 there is no bootloader:
  *
  *            0x34 RequestDownload  — erase OTA staging area (Bank 2)
  *            0x36 TransferData ×N  — write firmware blocks (256 B each)
- *            0x37 RequestTransferExit — CRC-32 verify, accept image
- *            0x11 ECUReset         — trigger bank switch (customer bootloader)
+ *            0x37 RequestTransferExit — CRC-32 verify; on nucleo_h743zi also
+ *                                   the MCUboot header + SHA-256 TLV, then a
+ *                                   test swap is armed
+ *            0x11 ECUReset         — MCUboot checks signature and version,
+ *                                   swaps, boots the new image
  *
  *          Flash driver: STM32H743ZI dual-bank HAL, contributed by
  *          chenyurong22 (Siemens) in GitHub issue #28, adapted to the
@@ -40,12 +44,14 @@
  *      the real HAL instead of the RAM stub.
  *   4. Add STM32H7 HAL sources to your build (see CMakeLists.txt comment).
  *
- * BANK SWAP:
- *   After RequestTransferExit succeeds, the new image sits in Bank 2.
- *   The UDS service sends ECUReset (0x11) to trigger the switch.
- *   The customer's bootloader or the EDS Developer A/B feature handles
- *   the actual bank swap at boot time.  In this public example, eds_platform_ecu_reset()
- *   resets the device and the customer's bootloader decides which bank to boot.
+ * SWAP (nucleo_h743zi, EDS#319):
+ *   After RequestTransferExit succeeds, the new image sits in slot1 and its
+ *   MCUboot trailer asks for a test swap. ECUReset (0x11) resets the device;
+ *   MCUboot verifies the RSA-2048 signature and refuses a lower version
+ *   (CONFIG_MCUBOOT_DOWNGRADE_PREVENTION), swaps, and boots the new image
+ *   once. main() confirms it (freertos_mcuboot_confirm()) once the UDS stack
+ *   is up; an image that never gets that far is reverted on the next reset.
+ *   qemu_cortex_m4 has no bootloader: its download is CRC-checked only.
  *
  * STANDARD: MISRA C:2012 alignment intended.
  * =============================================================================
@@ -67,6 +73,9 @@
 #include "freertos_can.h"
 #include "uds_init.h"
 #include "did_handlers.h"   /* did_read_activediagnosticsession() [EDS#636] */
+#if defined(EDS_FREERTOS_MCUBOOT) && (EDS_FREERTOS_MCUBOOT == 1)
+#include "freertos_mcuboot.h"   /* [EDS#319] MCUboot image policy + confirm */
+#endif
 #include "generated_config.h"
 
 #include <stdint.h>
@@ -332,6 +341,27 @@ int main(void)
     if (srv == NULL) {
         for (;;) { }
     }
+
+#if defined(EDS_FREERTOS_MCUBOOT) && (EDS_FREERTOS_MCUBOOT == 1)
+    /*
+     * ── 2b. MCUboot (EDS#319) ─────────────────────────────────────────────
+     *
+     * The image policy, as safeboot_ecu's main() registers it on Zephyr:
+     * 0x37 refuses an image without a valid MCUboot header and SHA-256 TLV,
+     * and arms a test swap for one that has them.
+     *
+     * Then confirm the running image: after a test swap MCUboot boots it
+     * once and reverts it on the next reset unless it is confirmed. The UDS
+     * stack is up at this point, which is this example's "worth keeping"
+     * criterion; a product would confirm after its own self-test.
+     */
+    if (freertos_mcuboot_policy_init() != UDS_STATUS_OK) {
+        for (;;) { }
+    }
+    if (freertos_mcuboot_confirm() != UDS_STATUS_OK) {
+        for (;;) { }
+    }
+#endif
 
     (void)uds_periodic_init();
     (void)uds_session_register_change_cb(srv->cfg.session_ctx,

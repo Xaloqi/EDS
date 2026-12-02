@@ -15,14 +15,18 @@
  * TARGET HARDWARE:
  *   STM32H743ZI — 2 MB dual-bank internal flash.
  *
- *   Flash layout (set in linker script / CMakeLists):
- *     Bank 1  0x08000000 – 0x080FFFFF  1 MB  running application
- *     Bank 2  0x08100000 – 0x081DFFFF  896 KB  OTA staging area
+ *   Flash layout (examples/safeboot_freertos_ecu/boards/nucleo_h743zi/
+ *   mcuboot.overlay is the source; linker.ld repeats it):
+ *     MCUboot 0x08000000 – 0x0801FFFF  128 KB  bootloader
+ *     slot0   0x08020000 – 0x080FFFFF  896 KB  running application (image-0)
+ *     slot1   0x08100000 – 0x081DFFFF  896 KB  OTA staging area (image-1)
  *     NVM     0x081E0000 – 0x081FFFFF  128 KB  last sector (reserved)
  *
- *   The OTA staging area (Bank 2, excluding NVM sector) is the writable
- *   region accepted by the UDS download services.  The running application
- *   in Bank 1 is never written directly by the UDS stack.
+ *   The OTA staging area (slot1) is the writable region accepted by the UDS
+ *   download services. The running application in slot0 is never written
+ *   by the download services; in an MCUboot build (EDS_FREERTOS_MCUBOOT)
+ *   the binding writes slot0's MCUboot trailer to confirm the running image,
+ *   and nothing else in slot0 (EDS#319).
  *
  * BACKEND SELECTION (compile-time):
  *   Defined STM32H7xx  → HAL_FLASH_* (real hardware, CubeIDE / Makefile)
@@ -73,6 +77,15 @@ extern "C" {
 /** Sector size on STM32H743ZI: 128 KB per sector. */
 #define FREERTOS_FLASH_SECTOR_SIZE ((uint32_t)(128U * 1024U))
 
+/** [EDS#319] MCUboot primary slot (image-0): the running image. */
+#define FREERTOS_FLASH_SLOT0_BASE  ((uint32_t)0x08020000UL)
+
+/** [EDS#319] Both MCUboot slots are the size of the OTA staging area. */
+#define FREERTOS_FLASH_SLOT_SIZE   FREERTOS_FLASH_OTA_SIZE
+
+/** [EDS#319] STM32H7 programs one 256-bit flash word at a time. */
+#define FREERTOS_FLASH_WRITE_SIZE  ((uint32_t)32U)
+
 /* --------------------------------------------------------------------------
  * Public API
  * -------------------------------------------------------------------------- */
@@ -89,6 +102,27 @@ extern "C" {
  * @return UDS_STATUS_ERR_PLATFORM if flash driver self-check fails.
  */
 uds_status_t freertos_flash_ops_init(void);
+
+/* --------------------------------------------------------------------------
+ * [EDS#319] Raw access for the MCUboot binding (platform/freertos/
+ * freertos_mcuboot.c). Not used by the download services, which go through
+ * the uds_flash_ops_t table above.
+ *
+ * Allowed ranges:
+ *   read     slot0 or slot1
+ *   program  slot1, or the last sector of slot0 (MCUboot's trailer)
+ *   erase    slot1 only
+ * Anything else returns UDS_STATUS_ERR_INVALID_PARAM and touches nothing.
+ * program needs address and length to be multiples of
+ * FREERTOS_FLASH_WRITE_SIZE.
+ *
+ * RAM stub backend (no STM32H7xx): slot1 is a static buffer, and so is the
+ * last sector of slot0 in an MCUboot build (EDS_FREERTOS_MCUBOOT=1); any
+ * other address returns UDS_STATUS_ERR_INVALID_PARAM.
+ * -------------------------------------------------------------------------- */
+uds_status_t freertos_flash_read(uint32_t address, uint8_t *buf, uint32_t length);
+uds_status_t freertos_flash_program(uint32_t address, const uint8_t *data, uint32_t length);
+uds_status_t freertos_flash_erase(uint32_t address, uint32_t size_bytes);
 
 #ifdef __cplusplus
 }
