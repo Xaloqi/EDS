@@ -59,6 +59,9 @@
  * Generated headers (from diagnostics_config.yaml via codegen.py)
  * -------------------------------------------------------------------------- */
 #include "uds_init.h"
+#if defined(CONFIG_EDS_AUTH_CRYPTO_PSA)
+#include "zephyr_auth_crypto.h"   /* [EDS#52 A1] */
+#endif
 #include "generated_config.h"
 #include "did_handlers.h"
 #if defined(DIAG_BENCH_SLOW_ROUTINE)
@@ -74,6 +77,7 @@
 #include <zephyr/drivers/flash.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/storage/flash_map.h>
+#include "platform_api.h"       /* [EDS#57] eds_platform_get_device_uid() */
 #include "eds_partition.h"      /* EDS_PARTITION_* : FIXED_PARTITION_* before Zephyr 4.4, PARTITION_* after (#516) */
 
 LOG_MODULE_REGISTER(basic_ecu, LOG_LEVEL_INF);
@@ -276,6 +280,19 @@ int main(void)
 
     LOG_INF("Xaloqi EDS BasicECU starting");
 
+#if defined(CONFIG_EDS_HW_DEVICE_UID)
+    /* [EDS#57] Bench check: compare this line with the debug probe's UID read
+     * (see boards/frdm_mcxn947/frdm_mcxn947.overlay, DEVICE UID). */
+    {
+        uint8_t uid[16];
+        if (eds_platform_get_device_uid(uid, sizeof(uid)) == UDS_STATUS_OK) {
+            LOG_HEXDUMP_INF(uid, sizeof(uid), "device UID");
+        } else {
+            LOG_WRN("device UID not readable on this board");
+        }
+    }
+#endif
+
     if (diag_mutex_init(&s_session_lock)  != UDS_STATUS_OK) { return -1; }
     if (diag_mutex_init(&s_security_lock) != UDS_STATUS_OK) { return -1; }
 
@@ -405,6 +422,14 @@ int main(void)
      */
     LOG_WRN("[SEC] Using placeholder AES keys — inject OEM keys before production.");
     (void)uds_security_algo_set_rng_cb(NULL);
+
+#if defined(CONFIG_EDS_AUTH_CRYPTO_PSA)
+    /* [EDS#52 A1] SID 0x29 crypto provider. Logs that challenges will be
+     * refused: basic_ecu registers no RNG callback. */
+    if (eds_auth_crypto_zephyr_init() != UDS_STATUS_OK) {
+        LOG_ERR("SID 0x29 crypto provider init failed");
+    }
+#endif
 
     status = uds_generated_init(can, DIAG_RX_CAN_ID, DIAG_TX_CAN_ID);
     if (status != UDS_STATUS_OK) {

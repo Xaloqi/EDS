@@ -339,6 +339,21 @@ else()
 endif()
 
 # ---------------------------------------------------------------------------
+# [EDS#52 A1] SID 0x29 crypto provider (off by default; CONFIG_EDS_AUTH_CRYPTO_PSA).
+# platform/crypto/ goes on the global Zephyr include path because mbedTLS
+# itself includes eds_mbedtls_user_config.h (CONFIG_MBEDTLS_USER_CONFIG_FILE).
+# ---------------------------------------------------------------------------
+if(CONFIG_EDS_AUTH_CRYPTO_PSA)
+    target_sources(app PRIVATE
+        ${DIAG_ROOT}/core/eds_auth_crypto.c
+        ${DIAG_ROOT}/platform/uds_sha256.c
+        ${DIAG_ROOT}/platform/crypto/eds_auth_crypto_psa.c
+        ${DIAG_ROOT}/platform/zephyr/zephyr_auth_crypto.c
+    )
+    zephyr_include_directories(${DIAG_ROOT}/platform/crypto)
+endif()
+
+# ---------------------------------------------------------------------------
 if(NOT DIAG_SKIP_CODEGEN AND TARGET run_codegen)
     add_dependencies(app run_codegen)
 endif()

@@ -141,14 +141,12 @@ static int diag_security_algo_init(void)
 #if defined(CONFIG_ENTROPY_GENERATOR)
     s_entropy_dev = DEVICE_DT_GET(DT_CHOSEN(zephyr_entropy));
     if (!device_is_ready(s_entropy_dev)) {
-        LOG_WRN("TRNG not ready — LFSR fallback.");
+        LOG_WRN("TRNG not ready.");
         s_entropy_dev = NULL;
     } else {
         uds_security_algo_set_rng_cb(diag_trng_cb);
         LOG_INF("TRNG: %s", s_entropy_dev->name);
     }
-#else
-    LOG_WRN("No entropy device — LFSR fallback (dev/CI only).");
 #endif
     LOG_WRN("Placeholder AES keys active — inject OEM keys before production.");
     return 0;

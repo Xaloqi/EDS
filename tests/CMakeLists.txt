@@ -388,6 +388,8 @@ set(DIAG_STACK_SRCS
     "${DIAG_PLATFORM}/uds_flash_ops.c"  # Flash ops singleton
     "${DIAG_PLATFORM}/uds_image_policy.c"  # [#232] Image verification policy singleton
     "${DIAG_PLATFORM}/uds_sha256.c"        # [#232 Phase 2] Streaming SHA-256
+    "${DIAG_CORE}/eds_auth_crypto.c"       # [EDS#52 A1] SID 0x29 crypto provider dispatch
+    "${DIAG_CORE}/eds_auth_cert.c"         # [EDS#52 A2] SID 0x29 certificate parser
     "${DIAG_PLATFORM}/uds_mcuboot_image.c" # [#232 Phase 2] MCUboot hdr/TLV parser
     # Transport
     "${DIAG_TRANSPORT}/isotp.c"
@@ -707,6 +709,12 @@ add_diag_test(test_key_source
         "${TEST_UNIT_DIR}/test_key_source.c"
 )
 
+# [EDS#57] platform/eds_device_uid.h: the mapping behind eds_platform_get_device_uid().
+add_diag_test(test_device_uid
+    SOURCES
+        "${TEST_UNIT_DIR}/test_device_uid.c"
+)
+
 # [EDS#411, EDS#412] core/eds_elapsed.h: carry, saturation, wrap.
 add_diag_test(test_eds_elapsed
     SOURCES
@@ -805,6 +813,28 @@ add_diag_test(test_image_policy_fail_closed
 add_diag_test(test_sha256
     SOURCES
         "${TEST_UNIT_DIR}/test_sha256.c"
+)
+
+# ---------------------------------------------------------------------------
+# test_auth_crypto / test_auth_crypto_dev_lfsr  [EDS#52 A1]
+#      Module under test: core/eds_auth_crypto.c, the SID 0x29 crypto
+#      provider dispatch. The second build turns on the development option
+#      that lets a challenge come from the 0x27 LFSR.
+# ---------------------------------------------------------------------------
+add_diag_test(test_auth_crypto
+    SOURCES
+        "${TEST_UNIT_DIR}/test_auth_crypto.c"
+)
+add_diag_test(test_auth_crypto_dev_lfsr
+    SOURCES
+        "${TEST_UNIT_DIR}/test_auth_crypto_dev_lfsr.c"
+    DEFINES
+        EDS_AUTH_DEV_LFSR_CHALLENGE=1
+)
+# test_auth_cert  [EDS#52 A2] core/eds_auth_cert.c, the 0x29 certificate parser.
+add_diag_test(test_auth_cert
+    SOURCES
+        "${TEST_UNIT_DIR}/test_auth_cert.c"
 )
 
 # ---------------------------------------------------------------------------
