@@ -194,9 +194,10 @@ target_sources(app PRIVATE
 option(DIAG_USE_MOCK_NVM "Link the RAM-backed NVM mock instead of the board's flash partition, even on real hardware" OFF)
 
 # [EDS#52 A3] SID 0x29 Authentication: only with -DEXTRA_CONF_FILE=auth.conf
-# (CONFIG_EDS_AUTH=y). The TEST-ONLY root is examples/common/auth/.
+# (CONFIG_EDS_AUTH=y). Root and roles: `authentication:` in
+# diagnostics_config.yaml, configured by the generated uds_init.c.
 include(${DIAG_ROOT}/cmake/eds_auth.cmake)
-eds_auth_sources(${DIAG_ROOT} ${DIAG_ROOT}/examples/common/auth/test_root_cert.pem)
+eds_auth_sources(${DIAG_ROOT})
 if(CONFIG_EDS_AUTH)
     target_sources(app PRIVATE ${DIAG_ROOT}/examples/common/auth/example_auth.c)
     target_include_directories(app PRIVATE ${DIAG_ROOT}/examples/common/auth)

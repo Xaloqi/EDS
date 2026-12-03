@@ -7,8 +7,9 @@
 #include "uds_types.h"
 
 /**
- * @brief RNG from the board's entropy driver (if none is registered yet),
- *        the PSA crypto provider, and the example roles. Call after
+ * @brief RNG from the board's entropy driver (if none is registered yet)
+ *        and the PSA crypto provider. The roles are configured by the
+ *        generated uds_init.c (authentication: in the YAML). Call after
  *        uds_security_algo_set_rng_cb() and before requests arrive.
  */
 uds_status_t eds_example_auth_init(void);

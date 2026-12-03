@@ -468,6 +468,8 @@ def load_config(config_path: Path) -> Dict[str, Any]:
     if not isinstance(cfg, dict):
         _fatal(f"Configuration root must be a YAML mapping: {config_path}", code=2)
 
+    # [EDS#52 A4] authentication.root_pem is relative to this file.
+    cfg["_config_dir"] = str(config_path.resolve().parent)
     return cfg  # type: ignore[return-value]
 
 
@@ -1053,6 +1055,9 @@ def validate_config(cfg: Dict[str, Any]) -> None:
     # ── wwh_obd.functional_group (optional) — 0x19 sub-function 0x55 [EDS#602] ──
     _wwh_obd_functional_group(cfg)
 
+    # ── authentication (optional) — SID 0x29 configuration [EDS#52 A4] ──
+    _authentication(cfg)
+
     # ── service_ids (optional override list) ─────────────────────────────────
     service_ids: List[Any] = cfg.get("service_ids", [])
     for idx, sid in enumerate(service_ids):
@@ -1591,6 +1596,151 @@ def _doip_discovery(cfg: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     }
 
 
+_AUTH_KEYS = ("enabled", "root_pem", "role_oid", "roles")
+_EC_PUBKEY_OID = bytes.fromhex("2a8648ce3d0201")
+_P256_OID = bytes.fromhex("2a8648ce3d030107")
+
+
+def _der_take(buf: bytes, pos: int, tag: int) -> Tuple[int, int]:
+    """One DER TLV with the expected tag -> (content start, end)."""
+    if pos + 2 > len(buf) or buf[pos] != tag:
+        raise ValueError(f"expected DER tag 0x{tag:02x} at offset {pos}")
+    l0, hdr = buf[pos + 1], 2
+    if l0 & 0x80:
+        n = l0 & 0x7F
+        if n == 0 or n > 3 or pos + 2 + n > len(buf):
+            raise ValueError("bad DER length")
+        length, hdr = int.from_bytes(buf[pos + 2:pos + 2 + n], "big"), 2 + n
+    else:
+        length = l0
+    if pos + hdr + length > len(buf):
+        raise ValueError("DER element runs past the end")
+    return pos + hdr, pos + hdr + length
+
+
+def _auth_root_from_pem(text: str) -> Tuple[bytes, Optional[bytes]]:
+    """(65-byte P-256 point, subject Name TLV or None) from a PUBLIC KEY or
+    CERTIFICATE PEM. Same rules as scripts/gen_auth_root_key.py (A2's build
+    step); kept here because codegen.py ships on its own in the toolchain
+    ZIP. tests/test_codegen_authentication.py checks that both agree."""
+    import base64
+    m = re.search(r"-----BEGIN (PUBLIC KEY|CERTIFICATE)-----(.*?)-----END \1-----", text, re.S)
+    if not m:
+        raise ValueError("no PUBLIC KEY or CERTIFICATE block in the PEM")
+    der = base64.b64decode("".join(m.group(2).split()))
+    subject = None
+    if m.group(1) == "PUBLIC KEY":
+        p = 0
+    else:
+        c0, _ = _der_take(der, 0, 0x30)
+        p, _ = _der_take(der, c0, 0x30)
+        if der[p] == 0xA0:
+            p = _der_take(der, p, 0xA0)[1]
+        for i, tag in enumerate((0x02, 0x30, 0x30, 0x30, 0x30)):  # serial, alg, issuer, validity, subject
+            nxt = _der_take(der, p, tag)[1]
+            if i == 4:
+                subject = der[p:nxt]
+            p = nxt
+    s0, _ = _der_take(der, p, 0x30)
+    a0, a1 = _der_take(der, s0, 0x30)
+    o0, o1 = _der_take(der, a0, 0x06)
+    if der[o0:o1] != _EC_PUBKEY_OID:
+        raise ValueError("not an EC public key (id-ecPublicKey)")
+    c0, c1 = _der_take(der, o1, 0x06)
+    if der[c0:c1] != _P256_OID:
+        raise ValueError("not a P-256 (prime256v1) key")
+    b0, b1 = _der_take(der, a1, 0x03)
+    bits = der[b0:b1]
+    if len(bits) != 66 or bits[0] != 0 or bits[1] != 0x04:
+        raise ValueError("not an uncompressed 65-byte point")
+    return bits[1:], subject
+
+
+def _oid_content(dotted: str) -> bytes:
+    """DER content bytes of an OBJECT IDENTIFIER in dotted form."""
+    if not re.fullmatch(r"[0-9]+(\.[0-9]+)+", dotted):
+        raise ValueError("not a dotted OID")
+    arcs = [int(a) for a in dotted.split(".")]
+    if arcs[0] > 2 or (arcs[0] < 2 and arcs[1] > 39):
+        raise ValueError("first two arcs out of range")
+    out = bytearray()
+    for v in [arcs[0] * 40 + arcs[1]] + arcs[2:]:
+        chunk = [v & 0x7F]
+        v >>= 7
+        while v:
+            chunk.append(0x80 | (v & 0x7F))
+            v >>= 7
+        out += bytes(reversed(chunk))
+    return bytes(out)
+
+
+def _authentication(cfg: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Validate `authentication:` and return its template context [EDS#52 A4].
+
+    None when the block is absent or `enabled: false`: the generated code is
+    then byte-identical to before. When enabled, uds_init.c calls
+    eds_auth_configure() inside `#if EDS_AUTH_ENABLED`, so the same generated
+    files build with and without CONFIG_EDS_AUTH.
+    """
+    auth = cfg.get("authentication")
+    if auth is None:
+        return None
+    if not isinstance(auth, dict):
+        _fatal("VALIDATION: 'authentication' must be a mapping (see docs/INTEGRATION_GUIDE.md, SID 0x29).")
+    for key in auth:
+        if key not in _AUTH_KEYS:
+            _fatal(f"VALIDATION: unknown 'authentication.{key}'. Known keys: {', '.join(_AUTH_KEYS)}.")
+    enabled = auth.get("enabled", True)
+    if not isinstance(enabled, bool):
+        _fatal(f"VALIDATION: 'authentication.enabled' must be true or false, got: {enabled!r}")
+    if not enabled:
+        return None
+
+    pem = auth.get("root_pem")
+    if not isinstance(pem, str) or not pem:
+        _fatal("VALIDATION: 'authentication.root_pem' is required: the path (relative to this "
+               "file) of the root's PUBLIC KEY or CERTIFICATE PEM, P-256.")
+    pem_path = Path(cfg.get("_config_dir", ".")) / pem
+    try:
+        point, subject = _auth_root_from_pem(pem_path.read_text(encoding="ascii"))
+    except (OSError, ValueError, IndexError) as exc:
+        _fatal(f"VALIDATION: 'authentication.root_pem' {pem}: {exc}")
+
+    oid = auth.get("role_oid")
+    try:
+        oid_bytes = _oid_content(str(oid)) if isinstance(oid, str) else b""
+    except ValueError as exc:
+        _fatal(f"VALIDATION: 'authentication.role_oid' {oid!r}: {exc}")
+    if not 1 <= len(oid_bytes) <= 32:
+        _fatal("VALIDATION: 'authentication.role_oid' must be a dotted OID of 1..32 encoded "
+               "bytes, as a string, e.g. \"2.25.312377264427627816602938339680700398068\".")
+
+    roles = auth.get("roles")
+    if not isinstance(roles, dict) or not roles:
+        _fatal("VALIDATION: 'authentication.roles' must map each certificate role to the 0x27 "
+               "level it is equivalent to, e.g. 'roles: {calibration: 1}'.")
+    out_roles = []
+    for name, level in roles.items():
+        if not isinstance(name, str) or not re.fullmatch(r"[\x20-\x7E]{1,32}", name) or \
+                '"' in name or "\\" in name:
+            _fatal(f"VALIDATION: 'authentication.roles' name {name!r} must be 1..32 printable "
+                   "ASCII characters without quotes or backslashes.")
+        if isinstance(level, bool) or not isinstance(level, int) or not 1 <= level <= 0x7D \
+                or level % 2 == 0:
+            _fatal(f"VALIDATION: 'authentication.roles.{name}' must be an odd 0x27 level "
+                   f"(the requestSeed value, 1..0x7D), got: {level!r}")
+        out_roles.append({"name": name, "level": level})
+
+    return {
+        "root_pem":     pem,
+        "root_pubkey":  list(point),
+        "root_subject": list(subject) if subject is not None else None,
+        "role_oid":     str(oid),
+        "role_oid_bytes": list(oid_bytes),
+        "roles":        out_roles,
+    }
+
+
 def build_uds_init_context(cfg: Dict[str, Any]) -> Dict[str, Any]:
     """Build the template context for uds_init.h and uds_init.c."""
     timing = cfg["timing"]
@@ -1627,6 +1777,8 @@ def build_uds_init_context(cfg: Dict[str, Any]) -> Dict[str, Any]:
         "doip_discovery":        _doip_discovery(cfg),
         # [EDS#602] None unless the YAML declares wwh_obd.functional_group.
         "wwh_obd_functional_group": _wwh_obd_functional_group(cfg),
+        # [EDS#52 A4] None unless the YAML enables 'authentication:' (SID 0x29).
+        "authentication":        _authentication(cfg),
     }
 
 

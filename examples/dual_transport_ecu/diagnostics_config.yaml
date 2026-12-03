@@ -112,3 +112,18 @@ routines:
     min_session:    "programming"
     security_level: 1
     support:        ["start", "results"]
+
+# ---------------------------------------------------------------------------
+# [EDS#52] SID 0x29 Authentication, APCE unidirectional (ECDSA P-256).
+# Compiled in only with CONFIG_EDS_AUTH (-DEXTRA_CONF_FILE=...;auth.conf);
+# without it the generated code builds exactly as before. The root is the
+# TEST-ONLY one of examples/common/auth/ (its private key is published).
+# Each role maps to the 0x27 level it is equivalent to.
+# ---------------------------------------------------------------------------
+authentication:
+  enabled: true
+  root_pem: ../common/auth/test_root_cert.pem
+  role_oid: "2.25.312377264427627816602938339680700398068"
+  roles:
+    calibration: 1
+    viewer: 3
