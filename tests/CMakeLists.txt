@@ -390,6 +390,7 @@ set(DIAG_STACK_SRCS
     "${DIAG_PLATFORM}/uds_sha256.c"        # [#232 Phase 2] Streaming SHA-256
     "${DIAG_CORE}/eds_auth_crypto.c"       # [EDS#52 A1] SID 0x29 crypto provider dispatch
     "${DIAG_CORE}/eds_auth_cert.c"         # [EDS#52 A2] SID 0x29 certificate parser
+    "${DIAG_SERVICES}/service_0x29.c"     # [EDS#52 A3] SID 0x29 (empty unless EDS_AUTH_ENABLED)
     "${DIAG_PLATFORM}/uds_mcuboot_image.c" # [#232 Phase 2] MCUboot hdr/TLV parser
     "${DIAG_PLATFORM}/uds_mcuboot_image_policy.c" # [EDS#319] MCUboot image policy (Zephyr + FreeRTOS)
     # Transport
@@ -836,6 +837,18 @@ add_diag_test(test_auth_crypto_dev_lfsr
 add_diag_test(test_auth_cert
     SOURCES
         "${TEST_UNIT_DIR}/test_auth_cert.c"
+)
+# test_service_0x29 / test_service_0x29_absent  [EDS#52 A3] SID 0x29 with
+# EDS_AUTH_ENABLED=1, and the default build without it.
+add_diag_test(test_service_0x29
+    SOURCES
+        "${TEST_UNIT_DIR}/test_service_0x29.c"
+    DEFINES
+        EDS_AUTH_ENABLED=1
+)
+add_diag_test(test_service_0x29_absent
+    SOURCES
+        "${TEST_UNIT_DIR}/test_service_0x29_absent.c"
 )
 
 # ---------------------------------------------------------------------------

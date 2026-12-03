@@ -135,6 +135,12 @@ typedef struct uds_security_ctx {
     /* [P3-SEC-01] NVM persistence callbacks (optional — NULL if not wired). */
     uds_status_t (*nvm_load_cb)(uint8_t *out_attempts, uint32_t *out_lockout_ms);
     uds_status_t (*nvm_save_cb)(uint8_t attempts, uint32_t lockout_ms);
+#if EDS_AUTH_ENABLED
+    /** [EDS#52 A3] Level the request being processed holds through SID 0x29
+     *  (its source's role), 0 when none. Set and cleared around each request
+     *  by uds_server_process_request_src(); never persisted. */
+    uint8_t                       auth_level;
+#endif
 } uds_security_ctx_t;
 
 /* --------------------------------------------------------------------------
@@ -275,6 +281,32 @@ uds_status_t uds_security_send_key(
     const uint8_t      *key,
     uint8_t             key_len
 );
+
+#if EDS_AUTH_ENABLED
+/**
+ * @brief [EDS#52 A3] Count one failed authentication attempt.
+ *
+ * The same counter, lockout and NVM persistence as a wrong 0x27 key: SID
+ * 0x29 counts a refused certificate and a refused proof of ownership here,
+ * so a tester cannot try more often through 0x29 than through 0x27.
+ *
+ * @return UDS_STATUS_OK if counted and the limit is not reached;
+ *         UDS_STATUS_ERR_SEC_ATTEMPT_EXCEEDED if this failure started the
+ *         lockout; UDS_STATUS_ERR_NULL_PTR / ERR_NOT_INITIALIZED.
+ */
+uds_status_t uds_security_count_failed_attempt(uds_security_ctx_t *ctx);
+
+/**
+ * @brief [EDS#52 A3] Clear the failed-attempt counter after a successful
+ *        authentication, as a successful 0x27 unlock does.
+ */
+void uds_security_clear_failed_attempts(uds_security_ctx_t *ctx);
+
+/**
+ * @brief [EDS#52 A3] True while the failed-attempt delay runs.
+ */
+bool uds_security_is_locked_out(const uds_security_ctx_t *ctx);
+#endif /* EDS_AUTH_ENABLED */
 
 /**
  * @brief Query whether a given security level is currently unlocked.

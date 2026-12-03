@@ -43,6 +43,7 @@ The following table covers every service defined in ISO 14229-1:2020. "Implement
 | 0x23 | ReadMemoryByAddress | **Implemented** | Programming session + Level 1 security required (enforced by ACL table). Parses `addressAndLengthFormatIdentifier` (1–4 byte address and size fields), validates the address range against the registered readable memory map (`uds_flash_ops_t`) before invoking `read_cb`. Request length is validated exactly against the address+size fields (no request-side data payload). |
 | 0x27 | SecurityAccess | **Implemented** | Odd sub-function = requestSeed, even = sendKey. Levels 1 and 2 active (0x01/0x02 and 0x03/0x04 sub-functions). AES-128-CMAC key derivation (RFC 4493). 8-byte seed with embedded sequence counter (replay protection). Lockout after configurable failed attempts: one counter and one delay for all levels. An undefined level is NRC 0x12, and a key for a level with no pending seed is 0x24. suppressPosRspMsgIndicationBit (bit 7) honoured (#486). Key injection via `uds_security_algo_set_level_key()`. |
 | 0x28 | CommunicationControl | **Implemented** | Sub-fn 0x00 enableRxAndTx, 0x01 enableRxAndDisableTx, 0x02 disableRxAndEnableTx, 0x03 disableRxAndTx. communicationType byte: 0x01 normalCommunication, 0x02 nmCommunication, 0x03 both. State is reset to enabled on return to Default Session. suppressPosRspMsgIndicationBit (bit 7) honoured (v1.7.0). |
+| 0x29 | Authentication | **Implemented, opt-in** (`CONFIG_EDS_AUTH`, EDS#52) | APCE unidirectional (PKI certificate exchange, ECDSA P-256): 0x00 deAuthenticate, 0x01 verifyCertificateUnidirectional, 0x03 proofOfOwnership, 0x08 authenticationConfiguration (returns APCE); other sub-functions NRC 0x12. One X.509 profile, one level (tester certificate signed by the root compiled into the image), the role in one configurable extension; certificate dates and revocation are not checked. A role maps to an equivalent 0x27 level: access passes if 0x27 unlocked that level or the request's source holds a role mapped to it. One state per request source, ended by deAuthenticate, `CONFIG_EDS_AUTH_TIMEOUT_MS` without a request from that source, ECUReset or that source's disconnect; not by a session change. In a build with 0x29 a refused secured request from a source that is neither unlocked nor authenticated answers NRC 0x34 instead of 0x33. Refused certificates (0x51/0x52/0x54/0x55) and proofs (0x58) count in the 0x27 lockout. No RNG: NRC 0x59. Without `CONFIG_EDS_AUTH`: not registered, NRC 0x11, and nothing else changes. |
 | 0x2A | ReadDataByPeriodicIdentifier | **Implemented** | transmissionMode 0x01 SLOW (1000 ms), 0x02 MEDIUM (100 ms), 0x03 FAST (10 ms), 0x04 stopSending. One-time subscription; the ECU autonomously pushes `[0x6A, periodicId, dataRecord...]` without repeated tester requests. Subscriptions are bulk-cancelled on return to Default Session. Up to 8 simultaneous subscriptions (configurable via `UDS_PERIODIC_MAX_SUBSCRIPTIONS`). DID access validated at subscription time via the 5-step safety chain. Requires `uds_periodic_tick_1ms()` and `uds_periodic_pop_due()` drain loop in the application poll loop — see §3.4. |
 | 0x2E | WriteDataByIdentifier | **Implemented** | ASIL-B-oriented 5-step safety wrapper enforced per DID. Data length validated against DID definition. |
 | 0x2F | InputOutputControlByIdentifier | **Implemented** | Non-default session + Level 1 security required. Four `inputOutputControlParameter` values: `returnControlToECU` (0x00), `resetToDefault` (0x01), `freezeCurrentState` (0x02), `shortTermAdjustment` (0x03). DID must set `DID_ACCESS_IO_CONTROL` flag and provide `io_control_cb`. `io_control_cb == NULL` returns NRC 0x31. |
@@ -60,7 +61,7 @@ The following table covers every service defined in ISO 14229-1:2020. "Implement
 
 **0x2F and an application safe state.** `io_control_cb` runs for every `inputOutputControlParameter`, including `returnControlToECU` (0x00) and `resetToDefault` (0x01), after the DID, session and security checks have passed (`core/uds_services/service_0x2F.c`). Whatever it returns is the answer: `UDS_STATUS_ERR_CONDITIONS_NOT_MET` becomes NRC 0x22 and the output is left alone. While your application holds a safety-relevant output in a safe state, refuse all four parameters from the callback; refusing only `shortTermAdjustment` (0x03) lets a tester take the output out of the safe state with `resetToDefault`. EDS keeps no I/O-control state, saves no output value and calls `io_control_cb` only when a 0x2F request arrives, not when a session ends. If your callbacks hold an output under tester control, end that control yourself when the session leaves the extended or programming session (including the S3Server timeout) with `uds_session_register_change_cb()`, and hand the output back to application code that keeps the safe state rather than restoring the value from before the tester took control. A 0x2F request in the default session, or without the DID's security level, never reaches the callback (NRC 0x31 and NRC 0x33).
 
-**Services not listed** (e.g. 0x24 ReadScalingDataByIdentifier, 0x29 Authentication, 0x2C DynamicallyDefineDataIdentifier) are all out of scope and return NRC 0x11. 0x23 ReadMemoryByAddress and 0x3D WriteMemoryByAddress ARE implemented -- see the table above, not this exclusion list (EDS#237).
+**Services not listed** (e.g. 0x24 ReadScalingDataByIdentifier, 0x2C DynamicallyDefineDataIdentifier; 0x29 Authentication unless `CONFIG_EDS_AUTH=y`) are all out of scope and return NRC 0x11. 0x23 ReadMemoryByAddress and 0x3D WriteMemoryByAddress ARE implemented -- see the table above, not this exclusion list (EDS#237).
 
 ---
 
@@ -354,12 +355,20 @@ target_sources(app PRIVATE
     # ${EDS_ROOT}/platform/uds_mcuboot_image.c
     # ${EDS_ROOT}/platform/uds_mcuboot_image_policy.c
     # ${EDS_ROOT}/platform/zephyr/zephyr_mcuboot_image_policy.c
-    # SID 0x29 crypto provider (optional; CONFIG_EDS_AUTH_CRYPTO_PSA=y, and
+    # SID 0x29 Authentication (optional; CONFIG_EDS_AUTH=y). One call adds the
+    # service, the certificate parser, the crypto provider and the root key
+    # header; it does nothing without CONFIG_EDS_AUTH (EDS#52 A3):
+    #   include(${EDS_ROOT}/cmake/eds_auth.cmake)
+    #   eds_auth_sources(${EDS_ROOT} ${CMAKE_CURRENT_SOURCE_DIR}/keys/root_cert.pem)
+    # then eds_auth_crypto_zephyr_init(), an RNG (uds_security_algo_set_rng_cb())
+    # and eds_auth_configure() at start-up (examples/common/auth/example_auth.c).
+    # The crypto provider alone (CONFIG_EDS_AUTH_CRYPTO_PSA=y, and
     # zephyr_include_directories(${EDS_ROOT}/platform/crypto) so mbedTLS finds
     # eds_mbedtls_user_config.h; see examples/basic_ecu/CMakeLists.txt). The
     # root public key comes from a PEM at build time:
     #   include(${EDS_ROOT}/cmake/eds_auth_root_key.cmake)
     #   eds_auth_root_key(${CMAKE_CURRENT_SOURCE_DIR}/keys/root_pub.pem)
+    # ${EDS_ROOT}/core/uds_services/service_0x29.c       # the service (A3)
     # ${EDS_ROOT}/core/eds_auth_crypto.c
     # ${EDS_ROOT}/core/eds_auth_cert.c                    # X.509 profile parser (A2)
     # ${EDS_ROOT}/platform/uds_sha256.c

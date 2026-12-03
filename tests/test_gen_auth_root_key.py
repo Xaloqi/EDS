@@ -54,3 +54,27 @@ def test_p384_key_refused(tmp_path):
     assert r.returncode == 1
     assert "P-256" in r.stderr
     assert not out.exists()
+
+
+def test_certificate_gives_subject_public_key_does_not(tmp_path):
+    """[EDS#52 A3] A CERTIFICATE PEM also gives the root's subject Name, which
+    0x29 compares with a tester certificate's issuer (NRC 0x52); a bare
+    PUBLIC KEY has none."""
+    pem = tmp_path / "root_cert.pem"
+    subprocess.run(["openssl", "req", "-new", "-x509", "-key", str(PKI / "root_key.pem"),
+                    "-subj", "/CN=EDS test root (TEST ONLY)", "-days", "1", "-out", str(pem)],
+                   check=True, capture_output=True)
+    der = subprocess.run(["openssl", "x509", "-in", str(pem), "-outform", "DER"],
+                         check=True, capture_output=True).stdout
+    r, out = _gen(pem, tmp_path)
+    assert r.returncode == 0, r.stderr
+    text = out.read_text()
+    assert "#define EDS_AUTH_ROOT_HAS_SUBJECT (1)" in text
+    subject = _array(text, "k_eds_auth_root_subject")
+    assert subject[0] == 0x30 and subject in der      # the Name TLV, byte for byte
+    assert b"EDS test root (TEST ONLY)" in subject
+
+    r, out = _gen(PKI / "root_pub.pem", tmp_path)
+    assert r.returncode == 0, r.stderr
+    assert "#define EDS_AUTH_ROOT_HAS_SUBJECT (0)" in out.read_text()
+    assert "k_eds_auth_root_subject" not in out.read_text()

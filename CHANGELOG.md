@@ -10,6 +10,38 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **SID 0x29 Authentication, APCE unidirectional (ECDSA P-256), opt-in with `CONFIG_EDS_AUTH`** (EDS#52, A3).
+  `core/uds_services/service_0x29.c`: deAuthenticate (0x00 → `69 00 10`), verifyCertificateUnidirectional
+  (0x01 → `69 01 11`, a 32-byte challenge, no ephemeral key), proofOfOwnership (0x03 → `69 03 12`, no session key),
+  authenticationConfiguration (0x08 → `69 08 02`, APCE); other sub-functions 0x12. Values and NRCs as checked against
+  ISO 14229-1:2026 in the scoping note §5.1: length 0x13, then sequence 0x24, then conditions (0x22, lockout 0x37),
+  then the certificate/proof codes 0x54 (outside the A2 profile), 0x52 (issuer is not the root's subject), 0x51
+  (signature), 0x55 (no role, or a role not in the map), 0x58 (proof), 0x59 (no RNG), 0x5C (communicationConfiguration
+  or ephemeral key); `CONFIG_EDS_AUTH_NRC_GENERAL_REJECT` answers 0x10 instead. The proof is a raw ECDSA-P256
+  signature over SHA-256(challengeServer || challengeClient); each challenge is used once (a replayed proof is 0x24,
+  a proof for an earlier challenge 0x58). **State per request source** (§5.1 ⚠d), independent of the session owner
+  and of 0x27; it ends on deAuthenticate, `CONFIG_EDS_AUTH_TIMEOUT_MS` (5000) without a request from that source
+  (every request restarts it), ECUReset and that source's DoIP disconnect (`uds_server_source_disconnected()`), **not
+  on a session change** (§5.1 ⚠c). A role maps to an equivalent 0x27 level (⬥5): `uds_security_is_unlocked()` passes
+  if 0x27 unlocked the level or the request's source holds a role mapped to it; the access table and DID levels do
+  not change (the default table gains a 0x29 row, all sessions, nothing to unlock). In a build with 0x29 a refused
+  secured request from a source that is neither unlocked nor authenticated answers **0x34** instead of 0x33 (§5.1
+  ⚠e). Refused certificates and proofs count in the 0x27 failed-attempt counter and lockout, persisted as today
+  (the failure that reaches the limit answers 0x36, as in 0x27). `eds_auth_configure()` takes the root key (and,
+  from a certificate PEM, the root's subject), the role OID and the role → level map;
+  `scripts/gen_auth_root_key.py` now also emits `k_eds_auth_root_subject` for a certificate PEM.
+  `cmake/eds_auth.cmake` (`eds_auth_sources()`) adds everything for a Zephyr app. **Examples:**
+  `dual_transport_ecu` (CAN + DoIP) and `basic_ecu_doip` build it with `-DEXTRA_CONF_FILE=...;auth.conf`, with the
+  TEST-ONLY root in `examples/common/auth/` (TestLab's test PKI). **Builds without `CONFIG_EDS_AUTH` are
+  byte-identical** to before (`zephyr.bin` compared for `dual_transport_ecu` on NUCLEO-H753ZI and `sensor_ecu` on
+  FRDM-MCXN947): the service is not registered (`7F 29 11`) and locked access keeps 0x33. Cost with `auth.conf`
+  (Zephyr v3.7.0, SDK 0.17.0, including A1's provider): NUCLEO-H753ZI +17,888 B flash / +1,152 B RAM
+  (`dual_transport_ecu` and `basic_ecu_doip`), FRDM-MCXN947 +13,104 B / +1,152 B; the service, parser and state are
+  4.7 KB of code. On the FRDM-MCXN947 (no RNG on v3.7, #670) every challenge answers 0x59. Tests:
+  `test_service_0x29` (23 cases, with `EDS_AUTH_ENABLED=1`) and `test_service_0x29_absent` (the default build); TestLab's
+  `core/examples/authentication/campaign.yaml` passes over DoIP and CAN against `dual_transport_ecu` on native_sim
+  (CI job in A5).
+
 - **DoIP: alive check on socket contention, so a dead tester no longer holds the slot for 5 minutes** (#409).
   While a tester is connected, the server now takes a second one from the listen backlog (at every idle poll and after
   every frame), reads its routing activation request, and sends the current tester an alive check request (0x0007).

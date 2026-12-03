@@ -52,6 +52,9 @@
 #include "zephyr_wdt.h"
 #include "eds_nvm_diag_nvs.h"
 #include "uds_init.h"
+#if defined(CONFIG_EDS_AUTH)
+#include "example_auth.h"     /* [EDS#52 A3] */
+#endif
 #include "generated_config.h"
 #include "can_producer.h"
 
@@ -228,6 +231,11 @@ int main(void)
             (unsigned)DOIP_ECU_LOGICAL_ADDR, (unsigned)DOIP_PORT);
     LOG_WRN("[SEC] Placeholder AES keys: inject OEM keys before production.");
     (void)uds_security_algo_set_rng_cb(NULL);
+#if defined(CONFIG_EDS_AUTH)
+    /* [EDS#52 A3] SID 0x29 (auth.conf): the board's RNG, the crypto
+     * provider and the example roles (examples/common/auth/). */
+    (void)eds_example_auth_init();
+#endif
 
     /* [EDS#408] Armed before the NVM store opens (an append-backend erase
      * feeds it); fail closed. A no-op on native_sim (CONFIG_WATCHDOG=n). */

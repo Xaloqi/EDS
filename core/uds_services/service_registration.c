@@ -411,6 +411,22 @@ const uds_service_entry_t g_uds_service_table[UDS_SERVICE_TABLE_COUNT] = {
         .handler                         = uds_service_0x37_handler,
         .suppress_pos_response_supported = false,
     },
+#if EDS_AUTH_ENABLED
+    {
+        /* [EDS#52 A3] SID 0x29 — Authentication, APCE unidirectional.
+         *
+         * Sub-functions 0x00, 0x01, 0x03, 0x08 (core/eds_auth.h). Bit 7 of
+         * the sub-function is the suppress bit (the general rule; 0x29 has
+         * no rule of its own).
+         *
+         * SAFETY: grants access. A role is equivalent to one 0x27 level; a
+         *         refused certificate or proof counts in the 0x27 lockout.
+         */
+        .service_id                      = UDS_SID_AUTHENTICATION,
+        .handler                         = uds_service_0x29_handler,
+        .suppress_pos_response_supported = true,
+    },
+#endif
 };
 
 /* =============================================================================

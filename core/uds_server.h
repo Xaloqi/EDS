@@ -35,7 +35,11 @@ extern "C" {
 
 /** Maximum number of registered service handlers. */
 #ifndef UDS_SERVER_MAX_HANDLERS
+#if EDS_AUTH_ENABLED
+#define UDS_SERVER_MAX_HANDLERS (20U)   /* [EDS#52 A3] + SID 0x29 */
+#else
 #define UDS_SERVER_MAX_HANDLERS (19U)
+#endif
 #endif
 
 /**
@@ -393,6 +397,23 @@ uint8_t uds_server_request_src(const uds_server_ctx_t *ctx);
  *         or ctx is NULL or not initialized.
  */
 bool uds_server_end_session(uds_server_ctx_t *ctx, uint8_t src);
+
+/**
+ * @brief [EDS#52 A3] A source's channel closed (a DoIP disconnect).
+ *
+ * Ends that source's SID 0x29 authentication (§5.1: the state belongs to the
+ * channel). Call it where uds_server_end_session() is called for the
+ * disconnect, on the thread that owns the server. No-op without 0x29.
+ */
+#if EDS_AUTH_ENABLED
+void uds_server_source_disconnected(uds_server_ctx_t *ctx, uint8_t src);
+#else
+static inline void uds_server_source_disconnected(uds_server_ctx_t *ctx, uint8_t src)
+{
+    (void)ctx;
+    (void)src;
+}
+#endif
 
 /**
  * @brief Periodic tick function — must be called at 1 ms resolution.

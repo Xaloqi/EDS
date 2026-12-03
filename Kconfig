@@ -369,6 +369,53 @@ config EDS_AUTH_DEV_LFSR_CHALLENGE
 	  compile it into a production build.
 	  TRACEABILITY: EDS#52 (A1), SEC-TRNG-FAILCLOSED-01
 
+config EDS_AUTH
+	bool "SID 0x29 Authentication, APCE unidirectional (ECDSA P-256)"
+	select EDS_AUTH_CRYPTO_PSA
+	help
+	  Registers SID 0x29 Authentication: deAuthenticate (0x00),
+	  verifyCertificateUnidirectional (0x01), proofOfOwnership (0x03) and
+	  authenticationConfiguration (0x08), PKI certificate exchange with
+	  one X.509 profile (core/eds_auth_cert.h). Not included: bidirectional
+	  authentication, transmitCertificate, challenge-response without
+	  certificates, session keys, revocation, certificate dates.
+
+	  The application compiles core/uds_services/service_0x29.c and
+	  core/eds_auth_cert.c, calls eds_auth_configure() (root key, role
+	  OID, role -> level map) and registers an RNG
+	  (uds_security_algo_set_rng_cb()): without one every challenge is
+	  refused with NRC 0x59. examples/dual_transport_ecu and
+	  examples/basic_ecu_doip build it with -DEXTRA_CONF_FILE=auth.conf.
+
+	  A role is equivalent to one 0x27 level: the access table and DID
+	  levels stay as they are. The state is per request source and ends on
+	  deAuthenticate, CONFIG_EDS_AUTH_TIMEOUT_MS without a request from
+	  that source, ECUReset or that source's disconnect, not on a session
+	  change. With this option a refused secured request from a source that
+	  is neither unlocked nor authenticated answers NRC 0x34 instead of
+	  0x33. Refused certificates and proofs count in the 0x27 lockout.
+	  TRACEABILITY: EDS#52 (A3)
+
+if EDS_AUTH
+
+config EDS_AUTH_TIMEOUT_MS
+	int "SID 0x29 inactivity timeout (ms)"
+	default 5000
+	range 1000 600000
+	help
+	  An authenticated (or half-authenticated, between 0x01 and 0x03)
+	  state ends after this long without a request from its source. Every
+	  request from that source restarts it. Default = S3server (5 s).
+
+config EDS_AUTH_NRC_GENERAL_REJECT
+	bool "Answer 0x10 instead of the detailed 0x29 NRCs (0x51-0x5C)"
+	help
+	  The detailed certificate and proof NRCs tell a tester which check
+	  failed. ISO 14229-1 allows a server to answer generalReject (0x10)
+	  instead; a production build may prefer that.
+
+endif # EDS_AUTH
+
 # ---------------------------------------------------------------------------
 # Access control table  [#113 FIX]
 # ---------------------------------------------------------------------------

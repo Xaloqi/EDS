@@ -124,6 +124,9 @@ DEFINES: List[str] = [
     # EDS_MSG_BUF_MAX_STACK_BYTES: suppress the assert body itself so cppcheck
     # does not attempt to evaluate sizeof() in an expression context.
     "EDS_MSG_BUF_MAX_STACK_BYTES=8192",
+    # [EDS#52 A3] Analyse SID 0x29 too: service_0x29.c and its hooks in
+    # uds_server.c / uds_security.c are compiled only with EDS_AUTH_ENABLED.
+    "EDS_AUTH_ENABLED=1",
     # EDS#572: cppcheck error lines now FAIL the gate. These stand in for
     # platform headers that are not on the analysis include path, so the DoIP
     # transports are analysed completely instead of "misra checking is
@@ -327,6 +330,7 @@ MISRA_DEVIATIONS: List[Dict[str, Any]] = [
             "core/uds_services/service_0x22.c",
             "core/uds_services/service_0x27.c",
             "core/uds_services/service_0x28.c",
+            "core/uds_services/service_0x29.c",   # Authentication (opt-in, EDS#52)
             "core/uds_services/service_0x2E.c",
             "core/uds_services/service_0x2F.c",
             "core/uds_services/service_0x3E.c",
@@ -1516,6 +1520,7 @@ MISRA_DEVIATIONS: List[Dict[str, Any]] = [
             "core/uds_server.c",
             "core/uds_session.c",
             "core/uds_session_stats.c",
+            "core/uds_services/service_0x29.c",
             "core/uds_services/service_0x34.c",
             "transport/can_transport.c",
             "transport/isotp.c",
@@ -1543,6 +1548,17 @@ MISRA_DEVIATIONS: List[Dict[str, Any]] = [
             "eds_auth_crypto_get_lfsr_challenge_count",  # [EDS#52 A1] field counter, like the TRNG one
             "eds_cert_parse",                    # [EDS#52 A2] SID 0x29 API (A3 calls it)
             "eds_cert_verify",                   # [EDS#52 A2] SID 0x29 API (A3 calls it)
+            "eds_auth_configure",                # [EDS#52 A3] generated/example code calls it
+            "eds_auth_level",                    # [EDS#52 A3] core/uds_server.c
+            "eds_auth_is_authenticated",         # [EDS#52 A3] core/uds_server.c
+            "eds_auth_on_request",               # [EDS#52 A3] core/uds_server.c
+            "eds_auth_end",                      # [EDS#52 A3] core/uds_server.c
+            "eds_auth_end_all",                  # [EDS#52 A3] core/uds_server.c
+            "eds_auth_tick_1ms",                 # [EDS#52 A3] core/uds_server.c
+            "uds_security_count_failed_attempt", # [EDS#52 A3] service_0x29.c
+            "uds_security_clear_failed_attempts", # [EDS#52 A3] service_0x29.c
+            "uds_security_is_locked_out",        # [EDS#52 A3] service_0x29.c
+            "uds_server_source_disconnected",    # [EDS#52 A3] transport/doip/doip_server.c
             "uds_security_algo_keys_are_placeholder",
             "uds_security_nvm_load",
             "uds_security_nvm_save",

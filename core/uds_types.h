@@ -48,6 +48,21 @@ extern "C" {
 /** Maximum UDS payload length (ISO 14229-1, single frame PDU limit over CAN). */
 #define UDS_MAX_PAYLOAD_LEN      (4095U)
 
+/*
+ * [EDS#52 A3] SID 0x29 Authentication in this build. Zephyr: CONFIG_EDS_AUTH.
+ * A host or FreeRTOS build sets EDS_AUTH_ENABLED=1 on the command line, for
+ * every translation unit (core, services and the application alike). Off:
+ * the service is not registered (7F 29 11), refused secured requests answer
+ * 0x33, and no 0x29 code or state is compiled in.
+ */
+#if !defined(EDS_AUTH_ENABLED)
+#  if defined(CONFIG_EDS_AUTH)
+#    define EDS_AUTH_ENABLED (1)
+#  else
+#    define EDS_AUTH_ENABLED (0)
+#  endif
+#endif
+
 /** Maximum single CAN frame data length (CAN FD max). */
 #define UDS_CAN_FRAME_MAX_LEN    (64U)
 
@@ -223,6 +238,15 @@ typedef enum uds_status {
                                                          (the parser's reject reason
                                                          says which part). */
 
+    /* --- SID 0x29 Authentication (EDS#52, A3); each maps to one NRC --- */
+    UDS_STATUS_ERR_AUTH_CERT_SIGNATURE   = 0x6CU, /**< NRC 0x51 */
+    UDS_STATUS_ERR_AUTH_CERT_ISSUER      = 0x6DU, /**< NRC 0x52 */
+    UDS_STATUS_ERR_AUTH_CERT_FORMAT      = 0x6EU, /**< NRC 0x54 */
+    UDS_STATUS_ERR_AUTH_CERT_ROLE        = 0x6FU, /**< NRC 0x55 */
+    UDS_STATUS_ERR_AUTH_PROOF            = 0x70U, /**< NRC 0x58 */
+    UDS_STATUS_ERR_AUTH_CHALLENGE        = 0x71U, /**< NRC 0x59 */
+    UDS_STATUS_ERR_AUTH_CONFIG           = 0x72U, /**< NRC 0x5C */
+
     UDS_STATUS_MAX                                /**< Sentinel — do not use as return value. */
 } uds_status_t;
 
@@ -263,6 +287,14 @@ typedef enum uds_nrc {
     UDS_NRC_INVALID_KEY                      = 0x35U,
     UDS_NRC_EXCEEDED_NUM_OF_ATTEMPTS         = 0x36U,
     UDS_NRC_REQUIRED_TIME_DELAY_NOT_EXPIRED  = 0x37U,
+    /* [EDS#52 A3] SID 0x29 Authentication (ISO 14229-1:2026 Table A.1). */
+    UDS_NRC_CERTIFICATE_VERIFICATION_FAILED_INVALID_SIGNATURE       = 0x51U, /**< certificate signature does not verify */
+    UDS_NRC_CERTIFICATE_VERIFICATION_FAILED_INVALID_CHAIN_OF_TRUST  = 0x52U, /**< not issued by the configured root     */
+    UDS_NRC_CERTIFICATE_VERIFICATION_FAILED_INVALID_FORMAT          = 0x54U, /**< certificate outside the profile       */
+    UDS_NRC_CERTIFICATE_VERIFICATION_FAILED_INVALID_CONTENT         = 0x55U, /**< role missing or not mapped            */
+    UDS_NRC_OWNERSHIP_VERIFICATION_FAILED                           = 0x58U, /**< proof does not verify                 */
+    UDS_NRC_CHALLENGE_CALCULATION_FAILED                            = 0x59U, /**< no challenge (no RNG)                 */
+    UDS_NRC_CONFIGURATION_DATA_USAGE_FAILED                         = 0x5CU, /**< communicationConfiguration/ephemeral key not supported */
     UDS_NRC_UPLOAD_DOWNLOAD_NOT_ACCEPTED     = 0x70U,
     UDS_NRC_TRANSFER_DATA_SUSPENDED          = 0x71U,
     UDS_NRC_GENERAL_PROG_FAILURE             = 0x72U,
@@ -286,6 +318,7 @@ typedef enum uds_nrc {
 #define UDS_SID_READ_DATA_BY_PERIODIC_ID      (0x2AU)
 #define UDS_SID_WRITE_DATA_BY_ID              (0x2EU)
 #define UDS_SID_INPUT_OUTPUT_CONTROL          (0x2FU)
+#define UDS_SID_AUTHENTICATION                (0x29U) /* [EDS#52 A3] */
 #define UDS_SID_ROUTINE_CONTROL               (0x31U)
 #define UDS_SID_REQUEST_DOWNLOAD              (0x34U)
 #define UDS_SID_REQUEST_UPLOAD                (0x35U)
