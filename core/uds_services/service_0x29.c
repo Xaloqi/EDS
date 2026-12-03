@@ -48,6 +48,11 @@
 #define SVC29_LEN_SHORT       (2U)  /* 29 sf                          */
 #define SVC29_LEN_01_MIN      (7U)  /* 29 01 CC Lcert(2) Lch(2)        */
 #define SVC29_LEN_03_MIN      (6U)  /* 29 03 Lpown(2) Lepk(2)          */
+#define SVC29_RESP_01_LEN     (39U) /* 69 01 11 Lch(2) challengeS Lepk(2) */
+
+#if (SVC29_RESP_01_LEN != (7U + EDS_AUTH_CHALLENGE_LEN))
+#error "SVC29_RESP_01_LEN must be 7 + EDS_AUTH_CHALLENGE_LEN"
+#endif
 
 typedef struct {
     /* Completed authentication. */
@@ -64,7 +69,6 @@ typedef struct {
 
 static const eds_auth_cfg_t *s_cfg;
 static auth_src_t            s_src[EDS_AUTH_MAX_SOURCES];
-static eds_cert_t            s_cert;   /* parse result; static: ~150 bytes */
 
 static uint16_t be16(const uint8_t *p)
 {
@@ -98,13 +102,29 @@ static uds_status_t count_failure(uds_server_ctx_t *ctx, uds_status_t refusal)
     return refusal;
 }
 
+/* The role name (a C string) equals the certificate's role bytes. Compared
+ * byte by byte: memcmp() is not for strings (MISRA 21.14, 21.16). */
+static bool role_name_eq(const char *name, const uint8_t *role, size_t role_len)
+{
+    size_t k  = 0U;
+    bool   eq = true;
+
+    while (eq && (k < role_len)) {
+        if ((name[k] == '\0') || ((uint8_t)name[k] != role[k])) {
+            eq = false;
+        } else {
+            k++;
+        }
+    }
+    return eq && (name[k] == '\0');
+}
+
 static uint8_t role_level(const uint8_t *role, size_t role_len)
 {
     uint8_t i;
 
     for (i = (uint8_t)0U; i < s_cfg->role_count; i++) {
-        const char *name = s_cfg->roles[i].name;
-        if ((strlen(name) == role_len) && (memcmp(name, role, role_len) == 0)) {
+        if (role_name_eq(s_cfg->roles[i].name, role, role_len)) {
             return s_cfg->roles[i].level;
         }
     }
@@ -117,6 +137,7 @@ static uds_status_t svc29_verify_cert(uds_server_ctx_t    *ctx,
                                       uds_msg_buf_t       *resp,
                                       uint8_t              src)
 {
+    static eds_cert_t s_cert;   /* parse result; static: ~150 bytes, not on the stack */
     const uint8_t *d = req->data;
     uint16_t       len = req->length;
     uint16_t       lcert;
@@ -198,7 +219,7 @@ static uds_status_t svc29_verify_cert(uds_server_ctx_t    *ctx,
     (void)memcpy(&resp->data[5], s->challenge, (size_t)EDS_AUTH_CHALLENGE_LEN);
     resp->data[5U + EDS_AUTH_CHALLENGE_LEN] = (uint8_t)0x00U;   /* Lepk = 0 */
     resp->data[6U + EDS_AUTH_CHALLENGE_LEN] = (uint8_t)0x00U;
-    resp->length  = (uint16_t)(7U + EDS_AUTH_CHALLENGE_LEN);
+    resp->length  = (uint16_t)SVC29_RESP_01_LEN;
     return UDS_STATUS_OK;
 }
 

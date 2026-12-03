@@ -330,6 +330,7 @@ MISRA_DEVIATIONS: List[Dict[str, Any]] = [
             "core/uds_services/service_0x22.c",
             "core/uds_services/service_0x27.c",
             "core/uds_services/service_0x28.c",
+            "core/uds_services/service_0x29.c",   # Authentication (opt-in, EDS#52)
             "core/uds_services/service_0x2E.c",
             "core/uds_services/service_0x2F.c",
             "core/uds_services/service_0x3E.c",
