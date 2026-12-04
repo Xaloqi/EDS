@@ -10,6 +10,12 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **MCUboot builds for `safeboot_ecu` on `nucleo_h743zi`** (EDS#690). Its overlay had no `boot_partition`, so README
+  step 1 failed (`undefined node label 'boot_partition'`) and the application linked at 0x0, where MCUboot belongs.
+  It now has the `nucleo_h753zi` table: MCUboot 256 KB, two 768 KB slots (512 KB largest install), NVM 256 KB. An
+  application previously flashed at 0x0 on that board has to be reflashed with MCUboot and a signed image. CI now
+  builds MCUboot with both board overlays. Built only; not run on a NUCLEO-H743ZI2.
+
 - **Two status codes had the value 0x69** (EDS#711). `UDS_STATUS_ERR_AUTH_PROVIDER_ABSENT` is now 0x73;
   `UDS_STATUS_ERR_NOT_SUPPORTED` keeps 0x69. Neither was in a release. `tests/unit_runnable/test_status_codes.c` makes
   the compiler check that every `uds_status_t` value is distinct and that every enumerator is checked; it does not

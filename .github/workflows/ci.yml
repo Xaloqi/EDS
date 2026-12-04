@@ -1506,6 +1506,27 @@ jobs:
           fi
           echo "PASS: stack-depth budget"
 
+      # [EDS#690] README step 1 for both boards it names. MCUboot links at
+      # boot_partition; the nucleo_h743zi overlay had none, and only the
+      # application was built here. Throwaway key, this run only.
+      - name: West build — MCUboot with each safeboot_ecu board overlay (EDS#690)
+        run: |
+          pip install -q -r bootloader/mcuboot/scripts/requirements.txt
+          M=${GITHUB_WORKSPACE}/bootloader/mcuboot
+          python3 $M/scripts/imgtool.py keygen --key ${GITHUB_WORKSPACE}/test-only-rsa-2048.pem --type rsa-2048
+          for board in nucleo_h743zi nucleo_h753zi; do
+            west build --pristine -d build-mcuboot-$board -b $board -s $M/boot/zephyr -- \
+              -DCONFIG_BOOT_SIGNATURE_TYPE_RSA=y \
+              "-DCONFIG_BOOT_SIGNATURE_KEY_FILE=\"${GITHUB_WORKSPACE}/test-only-rsa-2048.pem\"" \
+              -DCONFIG_MCUBOOT_DOWNGRADE_PREVENTION=y \
+              "-DDTC_OVERLAY_FILE=${GITHUB_WORKSPACE}/EDS/examples/safeboot_ecu/boards/$board/$board.overlay;$M/boot/zephyr/app.overlay"
+            grep -qx 'CONFIG_FLASH_LOAD_OFFSET=0x0' build-mcuboot-$board/zephyr/.config
+            grep -qx 'CONFIG_FLASH_LOAD_SIZE=0x40000' build-mcuboot-$board/zephyr/.config
+            echo "PASS: MCUboot for $board links in boot_partition"
+          done
+          grep -qx 'CONFIG_FLASH_LOAD_OFFSET=0x40000' build/zephyr/.config
+          echo "PASS: the application links in image-0, after MCUboot"
+
       # [EDS#56] The SecurityAccess key source. OTP needs Zephyr 4.4 or newer, so on
       # this job's 3.7 it must stop the build and say which Zephyr it found; the
       # application source must not link without the integrator's function.

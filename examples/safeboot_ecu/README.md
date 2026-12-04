@@ -243,6 +243,10 @@ Three constraints fix these numbers, and all three are easy to get wrong:
    back to `slot0_partition` and is linked at the same address as the
    application image.
 
+Both board overlays carry this table. CI builds MCUboot with each of them and
+the application for `nucleo_h743zi`; no NUCLEO-H743ZI2 has run this example
+([#690](https://github.com/Xaloqi/EDS/issues/690)).
+
 Those three together are why the slots are 768 KB rather than a rounder-looking
 896 KB: 2 MB minus 2 sectors for MCUboot and 2 for NVS leaves 12 sectors, split
 evenly between two equal slots.
