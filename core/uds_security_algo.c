@@ -127,9 +127,10 @@
  * failure whenever a production build is declared: it forces the
  * integrator to affirmatively prove intent — install real keys via
  * uds_security_algo_set_level_key() at runtime, or register a derivation
- * callback — and then flip the build-mode signal to production, before CONFIG_DIAG_PLACEHOLDER_KEYS_ONLY=n (or
- * the FreeRTOS/override equivalent) can be believed. The actual runtime
- * check of whether real keys were injected is
+ * callback — and then flip the build-mode signal to production, before
+ * CONFIG_DIAG_PLACEHOLDER_KEYS_ONLY=n (or the FreeRTOS/override
+ * equivalent) can be believed. The actual runtime check of whether real
+ * keys were injected is
  * uds_security_algo_keys_are_placeholder(), called from the generated
  * Step 7.1 init guard (see tools/templates/uds_init.c.j2) — this #error
  * does not duplicate that check, it just refuses to build at all until
