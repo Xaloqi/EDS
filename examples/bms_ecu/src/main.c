@@ -453,7 +453,7 @@ static void s_on_session_change(uds_session_type_t old_sess,
  *   3. uds_generated_get_server() / get_isotp() — retrieve context pointers
  *   4. Pass srv/can/tp to diagnostics thread as p1/p2/p3
  * ============================================================================= */
-int main(void)
+static int example_start(void)
 {
     uds_status_t      st;
     can_transport_t  *can  = NULL;
@@ -580,4 +580,16 @@ int main(void)
 
     /* main() returns — Zephyr scheduler takes over. */
     return 0;
+}
+
+int main(void)
+{
+    int rc = example_start();
+
+    if (rc != 0) {
+        /* [EDS#707] A failed start-up leaves the watchdog armed: let the log
+         * say why before it resets the board. */
+        diag_wdt_flush_log_before_reset(&s_wdt);
+    }
+    return rc;
 }

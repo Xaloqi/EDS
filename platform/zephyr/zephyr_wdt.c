@@ -28,6 +28,9 @@
 #include <zephyr/device.h>
 #include <zephyr/drivers/watchdog.h>
 #include <zephyr/logging/log.h>
+#if defined(CONFIG_LOG_PROCESS_THREAD)
+#include <zephyr/logging/log_ctrl.h>
+#endif
 #include <string.h>
 
 /* [FIX] Was LOG_MODULE_DECLARE(basic_ecu) — see transport/zephyr_can.c for rationale. */
@@ -253,4 +256,26 @@ uds_status_t diag_wdt_feed(diag_wdt_t *wdt)
     (void)wdt_feed(wi->wdt_dev, wi->channel);
 
     return UDS_STATUS_OK;
+}
+
+/* [EDS#707] 10 ms steps: about 2 s, enough for a start-up log at 115200 baud. */
+#define DIAG_WDT_FLUSH_STEPS     (200U)
+#define DIAG_WDT_FLUSH_STEP_MS   (10)
+/* After the queue is empty, the backend may still be sending the last line. */
+#define DIAG_WDT_FLUSH_TAIL_MS   (50)
+
+void diag_wdt_flush_log_before_reset(diag_wdt_t *wdt)
+{
+#if defined(CONFIG_LOG_PROCESS_THREAD)
+    uint32_t i;
+
+    for (i = 0U; (i < DIAG_WDT_FLUSH_STEPS) && log_data_pending(); i++) {
+        (void)diag_wdt_feed(wdt);
+        log_thread_trigger();
+        (void)k_msleep(DIAG_WDT_FLUSH_STEP_MS);
+    }
+#endif
+    (void)diag_wdt_feed(wdt);
+    (void)k_msleep(DIAG_WDT_FLUSH_TAIL_MS);
+    (void)diag_wdt_feed(wdt);
 }
