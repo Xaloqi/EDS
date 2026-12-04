@@ -10,6 +10,10 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **`SECURITY.md` supported versions** (EDS#701). The table listed 1.11.x as supported for critical fixes and
+  everything below 1.31 as unsupported. The policy is now stated once: only the current minor release receives
+  security fixes; for anything older, upgrade.
+
 - **MCUboot builds for `safeboot_ecu` on `nucleo_h743zi`** (EDS#690). Its overlay had no `boot_partition`, so README
   step 1 failed (`undefined node label 'boot_partition'`) and the application linked at 0x0, where MCUboot belongs.
   It now has the `nucleo_h753zi` table: MCUboot 256 KB, two 768 KB slots (512 KB largest install), NVM 256 KB. An
