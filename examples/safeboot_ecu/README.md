@@ -74,13 +74,16 @@ CI run, and is not a product key.
 
 **Anti-rollback / downgrade protection**, via MCUboot's own
 `CONFIG_MCUBOOT_DOWNGRADE_PREVENTION` (step 1 below): a software check that
-refuses to swap in an image whose version is not greater than the
+refuses to swap in an image whose version is lower than the
 currently-running one. This closes the threat this section originally warned
 about: a tester with valid SecurityAccess credentials — the same credentials
 the DFU sequence above already requires — flashing an older,
 previously-superseded signed image (including one with a known, since-fixed
-vulnerability). MCUboot logs `insufficient version` and refuses the swap
-instead.
+vulnerability). MCUboot erases the secondary slot instead and logs
+`Image 0 in slot 1 erased due to downgrade prevention`; the running image
+stays. Seen on a NUCLEO-H753ZI with `safeboot_freertos_ecu` (2026-12-04,
+[#710](https://github.com/Xaloqi/EDS/issues/710)); for this Zephyr example,
+same MCUboot configuration, the message is read from MCUboot's source.
 
 **Two residual limits, on both platforms**, both inherent to any *software*
 rollback check, not specific to this implementation:
@@ -379,8 +382,8 @@ which is not part of a public checkout.
 
 `CONFIG_MCUBOOT_DOWNGRADE_PREVENTION` (step 1) checks this `--version`
 against the currently-running image's — no separate `--security-counter`
-flag needed for it. Bump the version on every real release; MCUboot will
-refuse to swap in anything that doesn't increase it.
+flag needed for it. Bump the version on every real release: MCUboot refuses
+to swap in a lower one, and the build number after `+` is not compared.
 
 ```sh
 west sign -t imgtool \

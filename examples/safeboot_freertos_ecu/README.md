@@ -32,7 +32,7 @@ UDS tester (TestLab / CANoe / scan tool)
     │  0x11 0x01     ECUReset → hardReset
     │
     ▼
-MCUboot checks the RSA-2048 signature and that the version is higher
+MCUboot checks the RSA-2048 signature and that the version is not lower
 → swaps slot1 into slot0 → boots the new image once
 → main() confirms it (freertos_mcuboot_confirm()), or the next reset reverts it
 ```
@@ -177,14 +177,14 @@ openocd -f interface/stlink.cfg -f target/stm32h7x.cfg \
 ```
 
 The application has no UART output on the NUCLEO. MCUboot logs on the
-ST-LINK VCP (115200 baud). Expected, from MCUboot's source (the first
-hardware run is the bench check below):
+ST-LINK VCP (115200 baud). First boot, from the bench log below (lines
+omitted):
 
 ```
-*** Booting MCUboot v2.1.0 ***
-<inf> mcuboot: Image index: 0, Swap type: none
-<inf> mcuboot: Bootloader chainload address offset: 0x20000
-<inf> mcuboot: Jumping to the first image slot
+*** Booting MCUboot v2.1.0-34-gfb2cf0ec3da3 ***
+I: Image index: 0, Swap type: none
+I: Bootloader chainload address offset: 0x20000
+I: Jumping to the first image slot
 ```
 
 ### CI build (QEMU Cortex-M4, RAM stub)
@@ -338,14 +338,29 @@ In short, for `nucleo_h743zi`:
 
 ## Bench check ([#319](https://github.com/Xaloqi/EDS/issues/319))
 
-Not run yet. Three images on one board: a signed newer image boots, an
-unsigned one is refused, an older one is refused with `insufficient
-version`. This example has no CAN driver for the NUCLEO, so the images go
-into slot1 with the probe, already marked for a test swap
-(`imgtool sign --pad`). What the bench tests is MCUboot's decision on the
-FreeRTOS image and the image confirming itself. The 0x34/0x36/0x37 path is
-covered by the host tests (`tests/unit_runnable/test_freertos_mcuboot_policy.c`,
+**Run once on a NUCLEO-H753ZI, 2026-12-04** (EDS `cf5b7d4`, MCUboot v2.1.0 of
+the pinned v3.7.0 workspace, FreeRTOS-Kernel `c47de1b`, a test-only signing
+key). Steps 0 to 4 below, with the images loaded by the debug probe and the
+resets made through it:
+
+| Step | Seen |
+|---|---|
+| 0 | `Swap type: none`; version byte `01` (`image_ok` reads `FF`: the probe loaded this image, there was no swap to confirm) |
+| 1 | newer 2.0.0: `Swap type: test`, swap using move; then `image_ok` `01` (the FreeRTOS image confirmed itself) and version `02` |
+| 2 | reset: `Swap type: none`, still `02` |
+| 3 | unsigned 3.0.0: `Image in the secondary slot is not valid!`, still `02` |
+| 4 | older 0.9.0: `Image 0 in slot 1 erased due to downgrade prevention`, still `02` |
+
+**Not run:** the UDS download path (`0x34`/`0x36`/`0x37`) on hardware (this
+example has no CAN driver for the NUCLEO), and a NUCLEO-H743ZI2. So the bench
+shows MCUboot's decisions on the FreeRTOS image and the image confirming
+itself, nothing about a download. The download path is covered by the host
+tests (`tests/unit_runnable/test_freertos_mcuboot_policy.c`,
 `tests/freertos_mcuboot/`).
+
+To repeat it: three images on one board, a signed newer image, an unsigned one
+and an older one, put into slot1 with the probe, already marked for a test
+swap (`imgtool sign --pad`).
 
 Board: NUCLEO-H753ZI (or NUCLEO-H743ZI2), ST-LINK VCP open at 115200 baud.
 Build as in "Build" step 2 with a development key and `BOARD` set to the
@@ -370,7 +385,7 @@ OCD="openocd -f interface/stlink.cfg -c 'set DUAL_BANK 1' -f target/stm32h7x.cfg
 | 1 | `$OCD -c init -c "reset halt" -c "program slot1-v2.0.0-signed.bin 0x08100000 verify reset exit"` | `Swap type: test`, `Starting swap using move algorithm.`, `Jumping to the first image slot` | after 2 s: `mdb 0x080FFFC0 1` = `01` (the image confirmed itself); `mdb 0x08020014 1` = `02` (slot0 now holds version 2) |
 | 2 | Reset (button) | `Swap type: none`: no revert, step 1's image is confirmed | `mdb 0x08020014 1` = `02` |
 | 3 | As step 1 with `slot1-v3.0.0-unsigned.bin` | `Image in the secondary slot is not valid!`, then `Jumping to the first image slot` | `mdb 0x08020014 1` = `02` |
-| 4 | As step 1 with `slot1-v0.9.0-older.bin` | `insufficient version in secondary slot`, then `Jumping to the first image slot` | `mdb 0x08020014 1` = `02` |
+| 4 | As step 1 with `slot1-v0.9.0-older.bin` | `Image 0 in slot 1 erased due to downgrade prevention`, then `Jumping to the first image slot` | `mdb 0x08020014 1` = `02` |
 
 `0x08020014` is the `iv_major` byte of slot0's MCUboot header; `0x080FFFC0`
 is slot0's `image_ok` flag in MCUboot's trailer (32-byte write alignment).
