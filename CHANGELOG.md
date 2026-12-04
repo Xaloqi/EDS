@@ -16,6 +16,12 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   application previously flashed at 0x0 on that board has to be reflashed with MCUboot and a signed image. CI now
   builds MCUboot with both board overlays. Built only; not run on a NUCLEO-H743ZI2.
 
+- **safeboot READMEs and first-start notes** (EDS#710, EDS#709). A refused older image logs
+  `Image 0 in slot 1 erased due to downgrade prevention`, not `insufficient version`, and MCUboot refuses a lower
+  version (an equal one is not refused). `safeboot_freertos_ecu`'s README records the 2026-12-04 bench run on a
+  NUCLEO-H753ZI (MCUboot steps 0 to 4) and what it did not cover (the UDS download path, a NUCLEO-H743ZI2). Three
+  READMEs say that the first start after a full erase on the NUCLEO-H753ZI can take about 14 s. Documentation only.
+
 - **Two status codes had the value 0x69** (EDS#711). `UDS_STATUS_ERR_AUTH_PROVIDER_ABSENT` is now 0x73;
   `UDS_STATUS_ERR_NOT_SUPPORTED` keeps 0x69. Neither was in a release. `tests/unit_runnable/test_status_codes.c` makes
   the compiler check that every `uds_status_t` value is distinct and that every enumerator is checked; it does not

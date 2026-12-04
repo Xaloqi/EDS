@@ -436,6 +436,12 @@ On first boot, `main()` calls `boot_write_img_confirmed()`. Serial output
 <inf> safeboot_ecu: Diagnostics task started (stack: 4096 bytes, priority: 5).
 ```
 
+**The first start after a full erase is slower.** On a NUCLEO-H753ZI it can take
+about 14 s on first mount of the append NVM store (timed on
+`dual_transport_ecu`, 2026-12-04); this example took about 12 s before it was
+ready, and where that time goes was not pinned down
+([#709](https://github.com/Xaloqi/EDS/issues/709)). Later boots are quick.
+
 ---
 
 ## Performing a DFU update
