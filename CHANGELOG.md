@@ -165,6 +165,25 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **SID 0x29 no longer resets the board while it checks a signature** (EDS#708). An ECDSA-P256 verification took
+  about 240 ms on a NUCLEO-H753ZI, inside one request, on the thread that feeds the 100 ms watchdog: one certificate
+  request reset the ECU. The crypto provider can now verify outside the request (new optional
+  `eds_auth_crypto_ops_t.verify_start`/`verify_poll`, both or neither); the Zephyr binding does, on a low-priority
+  thread (`CONFIG_EDS_AUTH_VERIFY_THREAD`, default y, stack 4096, priority 12). 0x01 and 0x03 then answer `7F 29 78`
+  and finish as a response-pending job (`uds_server_defer()`), so the integration must call `uds_server_poll()` (the
+  diagnostic executor does). While it runs other requests get 0x21; a disconnect drops the job; a functionally
+  addressed 0x01/0x03 is refused 0x22. A provider without the two functions behaves as before (FreeRTOS reference
+  included). Builds without `CONFIG_EDS_AUTH` are not touched. Board, 2026-12-04, `dual_transport_ecu` + `auth.conf`,
+  100 ms watchdog: TestLab's authentication campaign 4/4 over CAN and over DoIP, no reset; `0x78` 2 to 5 ms after the
+  request, the result about 225 ms after it; the new thread used 1104 of its 4096 bytes. RAM +4.7 KB with 0x29.
+
+- **A failed start-up says why before the watchdog resets the board** (EDS#707). With deferred logging, an example
+  whose start-up failed after arming the watchdog rebooted about once a second without printing the reason. `main()`
+  now calls `diag_wdt_flush_log_before_reset()` (new, `platform/zephyr/zephyr_wdt.h`): it feeds the watchdog while the
+  log queue drains, then returns, and the watchdog expires as before. Eleven Zephyr examples; call it from your own
+  `main()` too. Board: `safeboot_ecu`, a failing key function and a missing HSM callback, 100 ms watchdog: the reason
+  is printed in each of 31 boots of each case.
+
 - **`robot_joint_controller_ecu` compiles for a hardware board again** (EDS#705). Its flash-backed NVM block is built
   on every board other than `native_sim`, but the two headers it needs were included only with
   `DIAG_BENCH_PERMANENT_DTC`. CI now builds the example for FRDM-MCXN947. Compile-checked on FRDM-MCXN947 and

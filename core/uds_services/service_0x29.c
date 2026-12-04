@@ -27,6 +27,14 @@
  *   The certificate is parsed in the request buffer and only its 65-byte
  *   public key is kept until the proof.
  *
+ * [EDS#708] VERIFICATION OUTSIDE THE REQUEST: if the crypto provider has
+ *   verify_start/verify_poll, 0x01 and 0x03 make every check that needs no
+ *   signature, start the verification, answer 7F 29 78 and finish in a
+ *   response-pending job (uds_server_defer()); the integration must drive it
+ *   with uds_server_poll(), which the diagnostic executor does. A
+ *   functionally addressed 0x01 or 0x03 is then refused with 0x22. Without
+ *   them the verification runs inside the request, as before.
+ *
  * TRACEABILITY: EDS#52 (A3)
  * =============================================================================
  */
@@ -67,8 +75,22 @@ typedef struct {
     uint32_t idle_ms;
 } auth_src_t;
 
+/* [EDS#708] What a verification in progress needs to finish its request. The
+ * server has one pending slot, so one of these. */
+typedef struct {
+    bool               active;                       /* false: result unwanted */
+    bool               is_proof;
+    uds_server_ctx_t  *ctx;
+    uint8_t            src;
+    uint8_t            level;                        /* the role's level */
+    uint8_t            lch;                          /* client challenge bytes */
+    uint8_t            client_challenge[EDS_AUTH_CLIENT_CHALLENGE_MAX];
+    uint8_t            pubkey[EDS_AUTH_P256_PUBKEY_LEN];
+} auth_job_t;
+
 static const eds_auth_cfg_t *s_cfg;
 static auth_src_t            s_src[EDS_AUTH_MAX_SOURCES];
+static auth_job_t            s_job;
 
 static uint16_t be16(const uint8_t *p)
 {
@@ -131,6 +153,136 @@ static uint8_t role_level(const uint8_t *role, size_t role_len)
     return (uint8_t)0U;
 }
 
+/* The rest of 29 01, once the certificate signature has been checked. */
+static uds_status_t svc29_finish_cert(uds_status_t sig_result, uds_msg_buf_t *resp)
+{
+    auth_src_t *s = &s_src[s_job.src];
+    uint8_t     lch = s_job.lch;
+
+    if (sig_result == UDS_STATUS_ERR_AUTH_SIGNATURE_INVALID) {
+        return count_failure(s_job.ctx, UDS_STATUS_ERR_AUTH_CERT_SIGNATURE); /* 0x51 */
+    }
+    if (sig_result != UDS_STATUS_OK) {
+        return UDS_STATUS_ERR_CONDITIONS_NOT_MET;                  /* provider: 0x22 */
+    }
+    if (s_job.level == (uint8_t)0U) {
+        return count_failure(s_job.ctx, UDS_STATUS_ERR_AUTH_CERT_ROLE); /* 0x55 */
+    }
+
+    if (eds_auth_crypto_challenge(s->challenge, (uint8_t)EDS_AUTH_CHALLENGE_LEN) != UDS_STATUS_OK) {
+        (void)memset(s->challenge, 0, sizeof(s->challenge));
+        return UDS_STATUS_ERR_AUTH_CHALLENGE;                      /* 0x59 */
+    }
+    if (lch > (uint8_t)0U) {
+        (void)memcpy(&s->challenge[EDS_AUTH_CHALLENGE_LEN], s_job.client_challenge, (size_t)lch);
+    }
+    (void)memcpy(s->pubkey, s_job.pubkey, sizeof(s->pubkey));
+    s->challenge_len = (uint8_t)((uint8_t)EDS_AUTH_CHALLENGE_LEN + lch);
+    s->pending_level = s_job.level;
+    s->pending       = true;
+    s->idle_ms       = EDS_AUTH_TIMEOUT_MS;
+
+    resp->data[0] = (uint8_t)(UDS_SID_AUTHENTICATION + UDS_SID_POSITIVE_RESPONSE_OFFSET);
+    resp->data[1] = (uint8_t)EDS_AUTH_SF_VERIFY_CERT_UNIDIR;
+    resp->data[2] = (uint8_t)EDS_AUTH_RV_CERT_VERIFIED_POWN;
+    resp->data[3] = (uint8_t)0x00U;
+    resp->data[4] = (uint8_t)EDS_AUTH_CHALLENGE_LEN;
+    (void)memcpy(&resp->data[5], s->challenge, (size_t)EDS_AUTH_CHALLENGE_LEN);
+    resp->data[5U + EDS_AUTH_CHALLENGE_LEN] = (uint8_t)0x00U;   /* Lepk = 0 */
+    resp->data[6U + EDS_AUTH_CHALLENGE_LEN] = (uint8_t)0x00U;
+    resp->length  = (uint16_t)SVC29_RESP_01_LEN;
+    return UDS_STATUS_OK;
+}
+
+/* The rest of 29 03, once the proof's signature has been checked. */
+static uds_status_t svc29_finish_proof(uds_status_t sig_result, uds_msg_buf_t *resp)
+{
+    auth_src_t *s = &s_src[s_job.src];
+
+    if (sig_result == UDS_STATUS_ERR_AUTH_SIGNATURE_INVALID) {
+        return count_failure(s_job.ctx, UDS_STATUS_ERR_AUTH_PROOF);  /* 0x58 */
+    }
+    if (sig_result != UDS_STATUS_OK) {
+        return UDS_STATUS_ERR_CONDITIONS_NOT_MET;                  /* provider: 0x22 */
+    }
+
+    s->level   = s_job.level;
+    s->idle_ms = EDS_AUTH_TIMEOUT_MS;
+    uds_security_clear_failed_attempts(s_job.ctx->cfg.security_ctx);
+
+    resp->data[0] = (uint8_t)(UDS_SID_AUTHENTICATION + UDS_SID_POSITIVE_RESPONSE_OFFSET);
+    resp->data[1] = (uint8_t)EDS_AUTH_SF_PROOF_OF_OWNERSHIP;
+    resp->data[2] = (uint8_t)EDS_AUTH_RV_OWNERSHIP_VERIFIED;
+    resp->data[3] = (uint8_t)0x00U;   /* Lski = 0: no session key */
+    resp->data[4] = (uint8_t)0x00U;
+    resp->length  = (uint16_t)5U;
+    return UDS_STATUS_OK;
+}
+
+/* [EDS#708] One step of the pending job: nothing to do until the provider has
+ * finished. It does not block. */
+static uds_step_result_t svc29_job_step(uds_msg_buf_t *final_resp, uds_nrc_t *nrc)
+{
+    uds_status_t sig = UDS_STATUS_ERR_PLATFORM;
+    uds_status_t st;
+
+    if (!eds_auth_crypto_verify_poll(&sig)) {
+        return UDS_STEP_IN_PROGRESS;
+    }
+    if (!s_job.active) {
+        *nrc = UDS_NRC_GENERAL_REJECT;       /* its state ended underneath it */
+        return UDS_STEP_FAILED;
+    }
+    s_job.active = false;
+    st = s_job.is_proof ? svc29_finish_proof(sig, final_resp)
+                        : svc29_finish_cert(sig, final_resp);
+    if (st != UDS_STATUS_OK) {
+        *nrc = uds_server_nrc_for_status(st);
+        return UDS_STEP_FAILED;
+    }
+    return UDS_STEP_DONE;
+}
+
+/* The server dropped the job: the verification may still run, its result is
+ * not used. */
+static void svc29_job_abort(void)
+{
+    s_job.active = false;
+}
+
+/* Start the verification and answer 0x78. s_job is filled by the caller. */
+static uds_status_t svc29_defer(uds_server_ctx_t *ctx,
+                                uds_msg_buf_t    *resp,
+                                const uint8_t    *pub,
+                                const uint8_t    *digest,
+                                const uint8_t    *sig)
+{
+    static const uds_pending_job_t k_job = {
+        .sid         = (uint8_t)UDS_SID_AUTHENTICATION,
+        .step_max_ms = 1U,                   /* a poll */
+        .step        = svc29_job_step,
+        .abort       = svc29_job_abort
+    };
+    uds_status_t st;
+
+    /* Refused here, not by uds_server_defer(), so nothing is started. */
+    if (ctx->rx_addressing == UDS_ADDRESSING_FUNCTIONAL) {
+        return UDS_STATUS_ERR_CONDITIONS_NOT_MET;                  /* 0x22 */
+    }
+    st = eds_auth_crypto_verify_start(pub, (size_t)EDS_AUTH_P256_PUBKEY_LEN, digest,
+                                      sig, (size_t)EDS_AUTH_P256_SIG_LEN);
+    if (st == UDS_STATUS_ERR_BUSY) {
+        return st;                           /* an abandoned one still runs: 0x21 */
+    }
+    if (st != UDS_STATUS_OK) {
+        /* Nothing was started: finish now with the refusal. */
+        return s_job.is_proof ? svc29_finish_proof(st, resp) : svc29_finish_cert(st, resp);
+    }
+    st = uds_server_defer(ctx, &k_job, resp);
+    s_job.active = (st == UDS_STATUS_OK);
+    return st;
+}
+
 /* 29 01 CC Lcert cert Lch [challengeClient] */
 static uds_status_t svc29_verify_cert(uds_server_ctx_t    *ctx,
                                       const uds_msg_buf_t *req,
@@ -143,6 +295,7 @@ static uds_status_t svc29_verify_cert(uds_server_ctx_t    *ctx,
     uint16_t       lcert;
     uint16_t       lch;
     uint8_t        level;
+    uint8_t        digest[EDS_AUTH_SHA256_LEN];
     uds_status_t   st;
     auth_src_t    *s;
 
@@ -186,41 +339,28 @@ static uds_status_t svc29_verify_cert(uds_server_ctx_t    *ctx,
          (memcmp(s_cert.issuer, s_cfg->root_subject, s_cert.issuer_len) != 0))) {
         return count_failure(ctx, UDS_STATUS_ERR_AUTH_CERT_ISSUER); /* 0x52 */
     }
-    st = eds_cert_verify(&s_cert, s_cfg->root_pubkey);
-    if (st == UDS_STATUS_ERR_AUTH_SIGNATURE_INVALID) {
-        return count_failure(ctx, UDS_STATUS_ERR_AUTH_CERT_SIGNATURE); /* 0x51 */
+    level = s_cert.has_role ? role_level(s_cert.role, s_cert.role_len) : (uint8_t)0U;
+    s_job.active   = false;
+    s_job.is_proof = false;
+    s_job.ctx      = ctx;
+    s_job.src      = src;
+    s_job.level    = level;
+    s_job.lch      = (uint8_t)lch;
+    (void)memcpy(s_job.pubkey, s_cert.pubkey, sizeof(s_job.pubkey));
+    if (lch > (uint16_t)0U) {
+        (void)memcpy(s_job.client_challenge, &d[7U + lcert], (size_t)lch);
     }
+
+    st = eds_auth_crypto_sha256(s_cert.tbs, s_cert.tbs_len, digest);
     if (st != UDS_STATUS_OK) {
         return UDS_STATUS_ERR_CONDITIONS_NOT_MET;                  /* provider: 0x22 */
     }
-    level = s_cert.has_role ? role_level(s_cert.role, s_cert.role_len) : (uint8_t)0U;
-    if (level == (uint8_t)0U) {
-        return count_failure(ctx, UDS_STATUS_ERR_AUTH_CERT_ROLE);  /* 0x55 */
+    if (eds_auth_crypto_verify_is_deferred()) {
+        return svc29_defer(ctx, resp, s_cfg->root_pubkey, digest, s_cert.sig);
     }
-
-    if (eds_auth_crypto_challenge(s->challenge, (uint8_t)EDS_AUTH_CHALLENGE_LEN) != UDS_STATUS_OK) {
-        (void)memset(s->challenge, 0, sizeof(s->challenge));
-        return UDS_STATUS_ERR_AUTH_CHALLENGE;                      /* 0x59 */
-    }
-    if (lch > (uint16_t)0U) {
-        (void)memcpy(&s->challenge[EDS_AUTH_CHALLENGE_LEN], &d[7U + lcert], (size_t)lch);
-    }
-    (void)memcpy(s->pubkey, s_cert.pubkey, sizeof(s->pubkey));
-    s->challenge_len = (uint8_t)((uint8_t)EDS_AUTH_CHALLENGE_LEN + (uint8_t)lch);
-    s->pending_level = level;
-    s->pending       = true;
-    s->idle_ms       = EDS_AUTH_TIMEOUT_MS;
-
-    resp->data[0] = (uint8_t)(UDS_SID_AUTHENTICATION + UDS_SID_POSITIVE_RESPONSE_OFFSET);
-    resp->data[1] = (uint8_t)EDS_AUTH_SF_VERIFY_CERT_UNIDIR;
-    resp->data[2] = (uint8_t)EDS_AUTH_RV_CERT_VERIFIED_POWN;
-    resp->data[3] = (uint8_t)0x00U;
-    resp->data[4] = (uint8_t)EDS_AUTH_CHALLENGE_LEN;
-    (void)memcpy(&resp->data[5], s->challenge, (size_t)EDS_AUTH_CHALLENGE_LEN);
-    resp->data[5U + EDS_AUTH_CHALLENGE_LEN] = (uint8_t)0x00U;   /* Lepk = 0 */
-    resp->data[6U + EDS_AUTH_CHALLENGE_LEN] = (uint8_t)0x00U;
-    resp->length  = (uint16_t)SVC29_RESP_01_LEN;
-    return UDS_STATUS_OK;
+    st = eds_auth_crypto_verify_p256(s_cfg->root_pubkey, (size_t)EDS_AUTH_P256_PUBKEY_LEN,
+                                     digest, s_cert.sig, sizeof(s_cert.sig));
+    return svc29_finish_cert(st, resp);
 }
 
 /* 29 03 Lpown proof Lepk [ephemeralKeyClient] */
@@ -270,28 +410,21 @@ static uds_status_t svc29_proof(uds_server_ctx_t    *ctx,
     }
 
     (void)eds_auth_crypto_sha256(s->challenge, (size_t)s->challenge_len, digest);
-    st = eds_auth_crypto_verify_p256(s->pubkey, sizeof(s->pubkey), digest,
-                                     &d[4], (size_t)EDS_AUTH_PROOF_LEN);
-    if (st != UDS_STATUS_OK) {
-        pending_clear(s);
-        if (st == UDS_STATUS_ERR_AUTH_SIGNATURE_INVALID) {
-            return count_failure(ctx, UDS_STATUS_ERR_AUTH_PROOF);  /* 0x58 */
-        }
-        return UDS_STATUS_ERR_CONDITIONS_NOT_MET;                  /* provider: 0x22 */
+    s_job.active   = false;
+    s_job.is_proof = true;
+    s_job.ctx      = ctx;
+    s_job.src      = src;
+    s_job.level    = s->pending_level;
+    s_job.lch      = (uint8_t)0U;
+    (void)memcpy(s_job.pubkey, s->pubkey, sizeof(s_job.pubkey));
+    pending_clear(s);                        /* the challenge is used up now */
+
+    if (eds_auth_crypto_verify_is_deferred()) {
+        return svc29_defer(ctx, resp, s_job.pubkey, digest, &d[4]);
     }
-
-    s->level   = s->pending_level;
-    s->idle_ms = EDS_AUTH_TIMEOUT_MS;
-    pending_clear(s);
-    uds_security_clear_failed_attempts(ctx->cfg.security_ctx);
-
-    resp->data[0] = (uint8_t)(UDS_SID_AUTHENTICATION + UDS_SID_POSITIVE_RESPONSE_OFFSET);
-    resp->data[1] = (uint8_t)EDS_AUTH_SF_PROOF_OF_OWNERSHIP;
-    resp->data[2] = (uint8_t)EDS_AUTH_RV_OWNERSHIP_VERIFIED;
-    resp->data[3] = (uint8_t)0x00U;   /* Lski = 0: no session key */
-    resp->data[4] = (uint8_t)0x00U;
-    resp->length  = (uint16_t)5U;
-    return UDS_STATUS_OK;
+    st = eds_auth_crypto_verify_p256(s_job.pubkey, sizeof(s_job.pubkey), digest,
+                                     &d[4], (size_t)EDS_AUTH_PROOF_LEN);
+    return svc29_finish_proof(st, resp);
 }
 
 uds_status_t uds_service_0x29_handler(
@@ -317,9 +450,7 @@ uds_status_t uds_service_0x29_handler(
             if (req->length != (uint16_t)SVC29_LEN_SHORT) {
                 return UDS_STATUS_ERR_INVALID_PARAM;
             }
-            if (src < (uint8_t)EDS_AUTH_MAX_SOURCES) {
-                src_clear(&s_src[src]);
-            }
+            eds_auth_end(src);
             resp->data[0] = (uint8_t)(UDS_SID_AUTHENTICATION + UDS_SID_POSITIVE_RESPONSE_OFFSET);
             resp->data[1] = sf;
             resp->data[2] = (uint8_t)EDS_AUTH_RV_DEAUTHENTICATED;
@@ -402,6 +533,9 @@ void eds_auth_end(uint8_t src)
 {
     if (src < (uint8_t)EDS_AUTH_MAX_SOURCES) {
         src_clear(&s_src[src]);
+        if (s_job.src == src) {
+            s_job.active = false;            /* [EDS#708] result no longer wanted */
+        }
     }
 }
 
@@ -412,6 +546,7 @@ void eds_auth_end_all(void)
     for (i = (uint8_t)0U; i < (uint8_t)EDS_AUTH_MAX_SOURCES; i++) {
         src_clear(&s_src[i]);
     }
+    s_job.active = false;
 }
 
 void eds_auth_tick_1ms(void)

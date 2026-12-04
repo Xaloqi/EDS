@@ -112,6 +112,21 @@ typedef void (*eds_auth_sha256_fn)(const uint8_t *data, size_t len,
                                    uint8_t *digest);
 
 /**
+ * @brief [EDS#708] Start a verification that runs outside the caller, e.g. on a
+ *        worker thread. The three buffers stay valid and unchanged until the
+ *        matching poll returns true. Only one verification is started at a time.
+ * @return UDS_STATUS_OK if it was started.
+ */
+typedef uds_status_t (*eds_auth_verify_start_fn)(
+    const uint8_t *pub, const uint8_t *digest, const uint8_t *sig);
+
+/**
+ * @brief [EDS#708] Has the started verification finished? Must not block.
+ * @return true once, with *result as ecdsa_p256_verify would have returned it.
+ */
+typedef bool (*eds_auth_verify_poll_fn)(uds_status_t *result);
+
+/**
  * @brief The 0x29 crypto provider.
  *
  * ecdsa_p256_verify is mandatory. sha256 and rng may be NULL:
@@ -123,6 +138,15 @@ typedef struct {
     eds_auth_ecdsa_p256_verify_fn ecdsa_p256_verify;
     eds_auth_sha256_fn            sha256;
     uds_algo_rng_cb_t             rng;
+    /*
+     * [EDS#708] Both set, or both NULL. With them, SID 0x29 answers 0x78 and
+     * verifies outside the diagnostic thread, which then keeps running (and
+     * keeps feeding the watchdog). Without them it verifies inside the request:
+     * on a Cortex-M7 at 480 MHz one verification took about 240 ms, longer than
+     * a 100 ms watchdog window and than P2server_max.
+     */
+    eds_auth_verify_start_fn      verify_start;
+    eds_auth_verify_poll_fn       verify_poll;
 } eds_auth_crypto_ops_t;
 
 /**
@@ -131,7 +155,8 @@ typedef struct {
  *
  * @param[in] ops  Provider, or NULL to unregister.
  * @return UDS_STATUS_OK, or UDS_STATUS_ERR_INVALID_PARAM if ops is non-NULL
- *         and has no ecdsa_p256_verify (the registration is then unchanged).
+ *         and has no ecdsa_p256_verify, or only one of verify_start and
+ *         verify_poll (the registration is then unchanged).
  */
 uds_status_t eds_auth_crypto_register(const eds_auth_crypto_ops_t *ops);
 
@@ -151,6 +176,31 @@ uds_status_t eds_auth_crypto_register(const eds_auth_crypto_ops_t *ops);
 uds_status_t eds_auth_crypto_verify_p256(const uint8_t *pub, size_t pub_len,
                                          const uint8_t *digest,
                                          const uint8_t *sig, size_t sig_len);
+
+/** @brief [EDS#708] True if the registered provider verifies outside the caller. */
+bool eds_auth_crypto_verify_is_deferred(void);
+
+/**
+ * @brief [EDS#708] Start a deferred verification. The inputs are copied.
+ *
+ * @return UDS_STATUS_OK                         started; poll for the result
+ *         UDS_STATUS_ERR_BUSY                   one is still running
+ *         UDS_STATUS_ERR_AUTH_PROVIDER_ABSENT   no deferred provider
+ *         UDS_STATUS_ERR_AUTH_SIGNATURE_INVALID bad lengths or key encoding
+ *         UDS_STATUS_ERR_NULL_PTR               a NULL argument
+ *         UDS_STATUS_ERR_PLATFORM               the provider did not start it
+ */
+uds_status_t eds_auth_crypto_verify_start(const uint8_t *pub, size_t pub_len,
+                                          const uint8_t *digest,
+                                          const uint8_t *sig, size_t sig_len);
+
+/**
+ * @brief [EDS#708] Poll the verification started last.
+ * @return false while it runs. true when it has finished, or when none was
+ *         running (*result is then UDS_STATUS_ERR_PLATFORM). *result takes the
+ *         values of eds_auth_crypto_verify_p256().
+ */
+bool eds_auth_crypto_verify_poll(uds_status_t *result);
 
 /**
  * @brief SHA-256 through the provider (EDS's own if none or sha256 NULL).
