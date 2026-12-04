@@ -10,6 +10,13 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **SID 0x29 runs end to end in CI** (EDS#52, A5). `scripts/e2e_authentication.py` runs the cases of TestLab's
+  authentication campaign (unlock, role not granted, wrong root, wrong key, replay, stale challenge, no role, lockout),
+  plus the per-source and inactivity-timeout rules, against native_sim builds with `auth.conf`: `dual_transport_ecu`
+  over CAN (vcan) and DoIP (TAP), `basic_ecu_doip` over DoIP. It sends the requests itself (TestLab's DoIP transport
+  is commercial) with the same test-only certificates, now in `examples/common/auth/pki/`. The same builds without
+  `auth.conf` fail it. native_sim only; no board.
+
 - **`authentication:` in `diagnostics_config.yaml` configures SID 0x29** (EDS#52, A4). `enabled`, `root_pem`
   (relative to the YAML; a PUBLIC KEY or CERTIFICATE PEM, P-256), `role_oid` (dotted, as a string) and `roles`
   (role → the odd 0x27 level it is equivalent to). `tools/codegen.py` validates the block, reads the PEM itself (same

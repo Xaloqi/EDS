@@ -2992,11 +2992,13 @@ jobs:
           P="${GITHUB_WORKSPACE}/EDS/examples/basic_ecu_doip"
           B="${GITHUB_WORKSPACE}/EDS/boards/native_sim"
           west build --pristine -d build-auth-dual -b native_sim EDS/examples/dual_transport_ecu -- \
-            -DDIAG_SKIP_CODEGEN=ON "-DEXTRA_CONF_FILE=${X}/boards/native_sim/native_sim.conf" \
+            -DDIAG_SKIP_CODEGEN=ON "-DEXTRA_CONF_FILE=${X}/boards/native_sim/native_sim.conf;${X}/auth.conf" \
             "-DDTC_OVERLAY_FILE=${X}/boards/native_sim/native_sim.overlay"
           west build --pristine -d build-auth-doip -b native_sim EDS/examples/basic_ecu_doip -- \
             -DDIAG_SKIP_CODEGEN=ON \
-            "-DEXTRA_CONF_FILE=${B}/native_sim.conf;${P}/boards/native_sim/native_sim_doip_realzeth.conf"
+            "-DEXTRA_CONF_FILE=${B}/native_sim.conf;${P}/boards/native_sim/native_sim_doip_realzeth.conf;${P}/auth.conf"
+          grep -qx 'CONFIG_EDS_AUTH=y' build-auth-dual/zephyr/.config
+          grep -qx 'CONFIG_EDS_AUTH=y' build-auth-doip/zephyr/.config
 
       - name: SID 0x29 end to end — CAN (vcan) and DoIP (TAP)
         run: |
