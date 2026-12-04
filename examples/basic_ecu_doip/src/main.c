@@ -204,7 +204,7 @@ static void exec_after_pass(void)
  * main()
  * ============================================================================= */
 
-int main(void)
+static int example_start(void)
 {
     uds_status_t      status;
     uds_server_ctx_t *srv = NULL;
@@ -397,4 +397,16 @@ int main(void)
      * doip_thread. In native_sim the process stays alive until killed.
      */
     return 0;
+}
+
+int main(void)
+{
+    int rc = example_start();
+
+    if (rc != 0) {
+        /* [EDS#707] A failed start-up leaves the watchdog armed: let the log
+         * say why before it resets the board. */
+        diag_wdt_flush_log_before_reset(&s_wdt);
+    }
+    return rc;
 }

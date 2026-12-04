@@ -12,7 +12,8 @@ over the zeth TAP). Signing needs pycryptodome.
 
 Each transport run starts a fresh ECU process:
 
-  auth_unlocks_write      0xF187 refused 0x34, writable after a valid proof,
+  auth_unlocks_write      0xF187 refused 0x34, writable after a valid proof
+                          (0x01 and 0x03 answering 0x78 first, EDS#708),
                           still writable after a return to the default session,
                           refused again after deAuthenticate
   auth_role_not_granted   a role of another level: 0x33
@@ -77,6 +78,7 @@ class Link:
     def __init__(self, name: str) -> None:
         self.name = name
         self.sock = None
+        self.pended = 0     # 7F 29 78 frames seen
         self.open()
 
     def open(self) -> None:
@@ -90,7 +92,19 @@ class Link:
         self.sock.close()
 
     def req(self, pdu: bytes) -> bytes:
-        return (h.can_req if self.name == "can" else h.doip_req)(self.sock, pdu)
+        r = (h.can_req if self.name == "can" else h.doip_req)(self.sock, pdu)
+        while len(r) == 3 and r[0] == 0x7F and r[2] == 0x78:    # responsePending
+            self.pended += 1
+            r = self.recv()
+        return r
+
+    def recv(self) -> bytes:
+        if self.name == "can":
+            return self.sock.recv(4096)
+        while True:
+            ptype, body = h.doip_read(self.sock)
+            if ptype == 0x8001:
+                return body[4:]
 
     def expect(self, pdu: bytes, prefix: str, what: str) -> bytes:
         r = self.req(pdu)
@@ -150,7 +164,12 @@ def auth_unlocks_write(c: Link) -> None:
     c.expect(bytes([0x29, 0x08]), "6908", "29 08 authenticationConfiguration")
     c.extended()
     c.write("7f2e34", "before authentication")
+    before = c.pended
     c.authenticate()
+    # EDS#708: on Zephyr the signature checks run outside the request, so 0x01
+    # and 0x03 each answer 0x78 first.
+    h.check(c.pended - before >= 2,
+            f"{c.name} 0x01 and 0x03 answered 0x78 before their result: {c.pended - before}")
     c.write("6ef187", "after a valid proof")
     c.default()
     c.extended()

@@ -44,6 +44,9 @@ static struct {
     uint32_t                     lfsr_count;
 } s_auth = { NULL, (uint32_t)0U };
 
+/* [EDS#708] A deferred verification is running (see below). */
+static bool s_verify_running;
+
 /* --------------------------------------------------------------------------
  * Internal
  * -------------------------------------------------------------------------- */
@@ -68,7 +71,8 @@ uds_status_t eds_auth_crypto_register(const eds_auth_crypto_ops_t *ops)
 
     if (ops == NULL) {
         s_auth.ops = NULL;
-    } else if (ops->ecdsa_p256_verify == NULL) {
+    } else if ((ops->ecdsa_p256_verify == NULL) ||
+               ((ops->verify_start == NULL) != (ops->verify_poll == NULL))) {
         st = UDS_STATUS_ERR_INVALID_PARAM;
     } else {
         s_auth.ops = ops;
@@ -76,6 +80,21 @@ uds_status_t eds_auth_crypto_register(const eds_auth_crypto_ops_t *ops)
     return st;
 }
 
+/* Exactly one success value reaches the caller. A provider returning
+ * something unexpected is a failure, never a pass. */
+static uds_status_t auth_normalise(uds_status_t prov)
+{
+    uds_status_t st;
+
+    if (prov == UDS_STATUS_OK) {
+        st = UDS_STATUS_OK;
+    } else if (prov == UDS_STATUS_ERR_AUTH_SIGNATURE_INVALID) {
+        st = UDS_STATUS_ERR_AUTH_SIGNATURE_INVALID;
+    } else {
+        st = UDS_STATUS_ERR_PLATFORM;
+    }
+    return st;
+}
 
 uds_status_t eds_auth_crypto_verify_p256(const uint8_t *pub, size_t pub_len,
                                          const uint8_t *digest,
@@ -92,16 +111,68 @@ uds_status_t eds_auth_crypto_verify_p256(const uint8_t *pub, size_t pub_len,
                (sig_len != (size_t)EDS_AUTH_P256_SIG_LEN)) {
         st = UDS_STATUS_ERR_AUTH_SIGNATURE_INVALID;
     } else {
-        uds_status_t prov = s_auth.ops->ecdsa_p256_verify(pub, digest, sig);
+        st = auth_normalise(s_auth.ops->ecdsa_p256_verify(pub, digest, sig));
+    }
+    return st;
+}
 
-        /*
-         * Normalise: exactly one success value reaches the caller. A
-         * provider returning something unexpected is a failure, never a pass.
-         */
-        if (prov == UDS_STATUS_OK) {
+/* --------------------------------------------------------------------------
+ * [EDS#708] Deferred verification: one at a time, inputs held here until the
+ * provider reports it finished (also when the caller no longer wants it).
+ * -------------------------------------------------------------------------- */
+
+
+bool eds_auth_crypto_verify_is_deferred(void)
+{
+    return (s_auth.ops != NULL) && (s_auth.ops->verify_start != NULL) &&
+           (s_auth.ops->verify_poll != NULL);
+}
+
+bool eds_auth_crypto_verify_poll(uds_status_t *result)
+{
+    uds_status_t prov     = UDS_STATUS_ERR_PLATFORM;
+    bool         finished = true;
+
+    if (s_verify_running && eds_auth_crypto_verify_is_deferred()) {
+        finished = s_auth.ops->verify_poll(&prov);
+    }
+    if (finished) {
+        s_verify_running = false;
+        if (result != NULL) {
+            *result = auth_normalise(prov);
+        }
+    }
+    return finished;
+}
+
+uds_status_t eds_auth_crypto_verify_start(const uint8_t *pub, size_t pub_len,
+                                          const uint8_t *digest,
+                                          const uint8_t *sig, size_t sig_len)
+{
+    /* The provider reads these until its poll returns true. */
+    static uint8_t s_verify_pub[EDS_AUTH_P256_PUBKEY_LEN];
+    static uint8_t s_verify_digest[EDS_AUTH_SHA256_LEN];
+    static uint8_t s_verify_sig[EDS_AUTH_P256_SIG_LEN];
+    uds_status_t   st;
+
+    if ((pub == NULL) || (digest == NULL) || (sig == NULL)) {
+        st = UDS_STATUS_ERR_NULL_PTR;
+    } else if (!eds_auth_crypto_verify_is_deferred()) {
+        st = UDS_STATUS_ERR_AUTH_PROVIDER_ABSENT;
+    } else if ((pub_len != (size_t)EDS_AUTH_P256_PUBKEY_LEN) ||
+               (pub[0] != (uint8_t)EDS_AUTH_SEC1_UNCOMPRESSED) ||
+               (sig_len != (size_t)EDS_AUTH_P256_SIG_LEN)) {
+        st = UDS_STATUS_ERR_AUTH_SIGNATURE_INVALID;
+    } else if (s_verify_running && !eds_auth_crypto_verify_poll(NULL)) {
+        st = UDS_STATUS_ERR_BUSY;
+    } else {
+        (void)memcpy(s_verify_pub, pub, sizeof(s_verify_pub));
+        (void)memcpy(s_verify_digest, digest, sizeof(s_verify_digest));
+        (void)memcpy(s_verify_sig, sig, sizeof(s_verify_sig));
+        if (s_auth.ops->verify_start(s_verify_pub, s_verify_digest, s_verify_sig) ==
+            UDS_STATUS_OK) {
+            s_verify_running = true;
             st = UDS_STATUS_OK;
-        } else if (prov == UDS_STATUS_ERR_AUTH_SIGNATURE_INVALID) {
-            st = UDS_STATUS_ERR_AUTH_SIGNATURE_INVALID;
         } else {
             st = UDS_STATUS_ERR_PLATFORM;
         }
@@ -183,6 +254,7 @@ const eds_auth_crypto_ops_t *eds_auth_crypto_get_ops(void)
 
 void eds_auth_crypto_reset(void)
 {
+    s_verify_running = false;
     s_auth.ops = NULL;
     s_auth.lfsr_count = (uint32_t)0U;
 }

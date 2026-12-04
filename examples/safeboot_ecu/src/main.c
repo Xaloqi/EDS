@@ -658,7 +658,7 @@ uds_status_t did_read_activediagnosticsession(uint8_t  *buf,
  * main() exits after starting the diagnostics thread. The Zephyr scheduler
  * takes over and the diagnostics thread runs indefinitely.
  * ============================================================================= */
-int main(void)
+static int example_start(void)
 {
     uds_status_t      status;
     can_transport_t  *can  = NULL;
@@ -899,4 +899,16 @@ int main(void)
      * diagnostics thread (diag_task) runs indefinitely under RTOS control.
      */
     return 0;
+}
+
+int main(void)
+{
+    int rc = example_start();
+
+    if (rc != 0) {
+        /* [EDS#707] A failed start-up leaves the watchdog armed: let the log
+         * say why before it resets the board. */
+        diag_wdt_flush_log_before_reset(&s_wdt);
+    }
+    return rc;
 }

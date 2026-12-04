@@ -896,6 +896,9 @@ static uds_nrc_t srv_status_to_nrc(uds_status_t status)
         case UDS_STATUS_ERR_AUTH_CHALLENGE:
         case UDS_STATUS_ERR_AUTH_CONFIG:
             return srv_auth_nrc(status);
+
+        case UDS_STATUS_ERR_BUSY:                 /* [EDS#708] 0x29 verification */
+            return UDS_NRC_BUSY_REPEAT_REQUEST;
 #endif
 
         case UDS_STATUS_ERR_RESPONSE_TOO_LONG:
@@ -1009,6 +1012,11 @@ static uds_nrc_t srv_auth_required_nrc(const uds_server_ctx_t *ctx,
 }
 
 #if EDS_AUTH_ENABLED
+uds_nrc_t uds_server_nrc_for_status(uds_status_t status)
+{
+    return srv_status_to_nrc(status);
+}
+
 static uds_nrc_t srv_auth_nrc(uds_status_t status)
 {
 #if EDS_AUTH_NRC_GENERAL_REJECT

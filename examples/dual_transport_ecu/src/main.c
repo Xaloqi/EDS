@@ -220,7 +220,7 @@ static uds_status_t can_channel_init(can_transport_t *can)
  * main()
  * ---------------------------------------------------------------------------*/
 
-int main(void)
+static int example_start(void)
 {
     uds_status_t      status;
     can_transport_t  *can = NULL;
@@ -337,4 +337,16 @@ int main(void)
             (unsigned)GEN_CAN_RX_ID, (unsigned)GEN_CAN_TX_ID,
             (unsigned)GEN_CAN_FUNCTIONAL_RX_ID, (unsigned)DOIP_PORT);
     return 0;
+}
+
+int main(void)
+{
+    int rc = example_start();
+
+    if (rc != 0) {
+        /* [EDS#707] A failed start-up leaves the watchdog armed: let the log
+         * say why before it resets the board. */
+        diag_wdt_flush_log_before_reset(&s_wdt);
+    }
+    return rc;
 }

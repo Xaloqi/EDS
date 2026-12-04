@@ -1425,7 +1425,13 @@ CAs; no bidirectional authentication, no secured communication. The full list is
    source, survives a session change, and ends on deAuthenticate, after
    `CONFIG_EDS_AUTH_TIMEOUT_MS` (5 s) without a request from that source, on ECUReset and on that
    source's disconnect.
-6. **Test it.** TestLab's `authenticate` action and `core/examples/authentication/` (from the
+6. **Timing, and who finishes the request.** A verification takes about 225 ms on a Cortex-M7 at
+   480 MHz, so on Zephyr it runs on its own thread (`CONFIG_EDS_AUTH_VERIFY_THREAD`, default y;
+   `CONFIG_EDS_AUTH_VERIFY_STACK_SIZE`, 4096) and 0x01 and 0x03 answer 0x78 first. Your integration
+   must drive the pending job with `uds_server_poll()`: the diagnostic executor does; a loop of your
+   own has to (see [Response pending](#response-pending) above). The tester must wait through 0x78.
+   A functionally addressed 0x01 or 0x03 is refused (0x22).
+7. **Test it.** TestLab's `authenticate` action and `core/examples/authentication/` (from the
    first TestLab release after 1.5.13). The examples' root, `examples/common/auth/`, is
    TEST-ONLY.
 

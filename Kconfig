@@ -407,6 +407,34 @@ config EDS_AUTH_TIMEOUT_MS
 	  state ends after this long without a request from its source. Every
 	  request from that source restarts it. Default = S3server (5 s).
 
+config EDS_AUTH_VERIFY_THREAD
+	bool "Verify SID 0x29 signatures on their own thread"
+	default y
+	help
+	  An ECDSA-P256 verification takes long on a microcontroller (about
+	  240 ms on a Cortex-M7 at 480 MHz), more than a 100 ms watchdog
+	  window and than P2server_max (EDS#708). With this option the Zephyr
+	  provider verifies on a low-priority thread, SID 0x29 answers 0x78 at
+	  once, and the diagnostic thread keeps running. The integration must
+	  drive the pending job with uds_server_poll(); the diagnostic executor
+	  does. Without it the verification runs inside the request, which is
+	  only usable where it is shorter than the watchdog window.
+
+config EDS_AUTH_VERIFY_STACK_SIZE
+	int "Stack of the verification thread (bytes)"
+	depends on EDS_AUTH_VERIFY_THREAD
+	default 4096
+	range 2048 16384
+
+config EDS_AUTH_VERIFY_PRIORITY
+	int "Preemptible priority of the verification thread"
+	depends on EDS_AUTH_VERIFY_THREAD
+	default 12
+	range 0 14
+	help
+	  Keep it numerically above (less urgent than) the diagnostic executor
+	  and the CAN and DoIP threads, so that they preempt a verification.
+
 config EDS_AUTH_NRC_GENERAL_REJECT
 	bool "Answer 0x10 instead of the detailed 0x29 NRCs (0x51-0x5C)"
 	help

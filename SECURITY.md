@@ -265,8 +265,17 @@ ISO 14229-1:2026 clause 9.6 by the founder (values and NRCs). What it does and d
 - **It needs a hardware RNG in every build**, development included: without one every challenge is
   refused with NRC 0x59. Of the Zephyr example boards on v3.7.0, the NUCLEO-H743ZI/H753ZI have one;
   the FRDM-MCXN947 and the MR-CANHUBK3 do not ([per board](docs/SECURITY_NOTICE.md#entropy-per-board-zephyr-examples)).
-- The Zephyr provider and service are tested on the host and on native_sim. This text claims
-  nothing about their behaviour on a board.
+- **A signature check takes long on a microcontroller:** about 225 ms per check on a Cortex-M7 at
+  480 MHz. The Zephyr provider therefore verifies on its own low-priority thread
+  (`CONFIG_EDS_AUTH_VERIFY_THREAD`, default y): 0x01 and 0x03 answer 0x78 and then the result, and
+  the diagnostic thread goes on running (#708; before that fix one request reset a NUCLEO-H753ZI,
+  its 100 ms watchdog expiring). A provider without `verify_start`/`verify_poll`, the FreeRTOS
+  reference included, verifies inside the request: only usable where that is shorter than the
+  watchdog window and P2server_max.
+- Anyone who can send 0x01 can make the ECU spend one verification (a certificate must reach the
+  signature check: right format and issuer). Failures count in the lockout.
+- Tested on the host, on native_sim, and on one NUCLEO-H753ZI (2026-12-04: TestLab's
+  authentication campaign over CAN and over DoIP with the 100 ms watchdog). Other boards: not run.
 - How to turn it on: [`docs/INTEGRATION_GUIDE.md`](docs/INTEGRATION_GUIDE.md#authentication).
 
 **Firmware download and boot (`safeboot_ecu`, `safeboot_freertos_ecu` on `nucleo_h743zi`):** both

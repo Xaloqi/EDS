@@ -99,6 +99,21 @@ uds_status_t diag_wdt_init(diag_wdt_t *wdt);
  */
 uds_status_t diag_wdt_feed(diag_wdt_t *wdt);
 
+/**
+ * @brief [EDS#707] Let the log say why start-up failed before the watchdog
+ *        resets the board.
+ *
+ * Call before main() returns after a failed start-up. With deferred logging
+ * the queued lines would otherwise be lost: nothing feeds the watchdog any
+ * more, and it expires first. This feeds it while the log thread drains the
+ * queue, for at most about 2 s, then returns; the watchdog then expires as
+ * before. Does not stop or reconfigure the watchdog.
+ *
+ * @param[in] wdt  The context given to diag_wdt_init(), initialised or not
+ *                 (a zeroed static context is a no-op to feed).
+ */
+void diag_wdt_flush_log_before_reset(diag_wdt_t *wdt);
+
 #ifdef __cplusplus
 }
 #endif

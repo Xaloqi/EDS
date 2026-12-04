@@ -543,6 +543,14 @@ uds_poll_result_t uds_server_poll(uds_server_ctx_t *ctx,
  */
 void uds_server_frame_sent(uds_server_ctx_t *ctx);
 
+#if EDS_AUTH_ENABLED
+/**
+ * @brief [EDS#708] The NRC the server sends for a handler status, for a
+ *        pending job that ends with a refusal.
+ */
+uds_nrc_t uds_server_nrc_for_status(uds_status_t status);
+#endif
+
 #if defined(EDS_TEST_HOOKS)   /* EDS#599: test-only, absent from a production build */
 /** @brief [EDS#282] True while a job is pending (or its final frame owed). */
 bool uds_server_pending_active(const uds_server_ctx_t *ctx);

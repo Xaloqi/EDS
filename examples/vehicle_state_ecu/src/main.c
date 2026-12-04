@@ -260,7 +260,7 @@ static void s_on_session_change(uds_session_type_t old_sess,
  * main()
  * ============================================================================= */
 
-int main(void)
+static int example_start(void)
 {
     uds_status_t      status;
     can_transport_t  *can = NULL;
@@ -338,4 +338,16 @@ int main(void)
     k_thread_name_set(&s_diag_thread, "diag_task");
 
     return 0;
+}
+
+int main(void)
+{
+    int rc = example_start();
+
+    if (rc != 0) {
+        /* [EDS#707] A failed start-up leaves the watchdog armed: let the log
+         * say why before it resets the board. */
+        diag_wdt_flush_log_before_reset(&s_wdt);
+    }
+    return rc;
 }

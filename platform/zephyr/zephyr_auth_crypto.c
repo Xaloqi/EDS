@@ -10,6 +10,11 @@
  *          (platform/crypto/eds_auth_crypto_psa.c), EDS's own SHA-256, and
  *          the 0x27 TRNG callback for challenges.
  *
+ * [EDS#708] With CONFIG_EDS_AUTH_VERIFY_THREAD the verification runs on a
+ * low-priority thread of its own: SID 0x29 answers 0x78 and the diagnostic
+ * thread goes on running and feeding the watchdog. It is the only thread that
+ * calls PSA after start-up.
+ *
  * Logs, once at init, what 0x29 challenges will come from:
  *   - an RNG callback is registered:        nothing to say;
  *   - none, and the dev option is off:      challenges will be refused;
@@ -29,6 +34,7 @@
 #include "uds_security_algo.h"
 
 #include <psa/crypto.h>
+#include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 
 LOG_MODULE_REGISTER(eds_auth_crypto, LOG_LEVEL_INF);
@@ -67,12 +73,81 @@ psa_status_t mbedtls_psa_external_get_random(
 }
 #endif
 
+#if defined(CONFIG_EDS_AUTH_VERIFY_THREAD)
+/* --------------------------------------------------------------------------
+ * [EDS#708] The verification thread. The core starts one verification at a
+ * time and keeps its three buffers unchanged until the poll returns true.
+ * -------------------------------------------------------------------------- */
+
+static K_THREAD_STACK_DEFINE(s_verify_stack, CONFIG_EDS_AUTH_VERIFY_STACK_SIZE);
+static struct k_thread s_verify_thread;
+static K_SEM_DEFINE(s_verify_go, 0, 1);
+static K_SEM_DEFINE(s_verify_done, 0, 1);
+static const uint8_t *s_pub;
+static const uint8_t *s_digest;
+static const uint8_t *s_sig;
+static uds_status_t   s_result;
+static eds_auth_crypto_ops_t s_ops;      /* the PSA ops plus start and poll */
+static bool           s_thread_started;
+
+static void verify_thread(void *a, void *b, void *c)
+{
+    ARG_UNUSED(a);
+    ARG_UNUSED(b);
+    ARG_UNUSED(c);
+    for (;;) {
+        (void)k_sem_take(&s_verify_go, K_FOREVER);
+        s_result = eds_auth_crypto_psa_ops()->ecdsa_p256_verify(s_pub, s_digest, s_sig);
+        k_sem_give(&s_verify_done);
+    }
+}
+
+static uds_status_t verify_start(const uint8_t *pub, const uint8_t *digest, const uint8_t *sig)
+{
+    s_pub    = pub;
+    s_digest = digest;
+    s_sig    = sig;
+    k_sem_give(&s_verify_go);
+    return UDS_STATUS_OK;
+}
+
+static bool verify_poll(uds_status_t *result)
+{
+    if (k_sem_take(&s_verify_done, K_NO_WAIT) != 0) {
+        return false;
+    }
+    *result = s_result;
+    return true;
+}
+
+static const eds_auth_crypto_ops_t *zephyr_auth_ops(void)
+{
+    if (!s_thread_started) {
+        (void)k_thread_create(&s_verify_thread, s_verify_stack,
+                              K_THREAD_STACK_SIZEOF(s_verify_stack), verify_thread,
+                              NULL, NULL, NULL,
+                              K_PRIO_PREEMPT(CONFIG_EDS_AUTH_VERIFY_PRIORITY), 0U, K_NO_WAIT);
+        (void)k_thread_name_set(&s_verify_thread, "eds_verify");
+        s_thread_started = true;
+    }
+    s_ops              = *eds_auth_crypto_psa_ops();
+    s_ops.verify_start = verify_start;
+    s_ops.verify_poll  = verify_poll;
+    return &s_ops;
+}
+#else
+static const eds_auth_crypto_ops_t *zephyr_auth_ops(void)
+{
+    return eds_auth_crypto_psa_ops();
+}
+#endif /* CONFIG_EDS_AUTH_VERIFY_THREAD */
+
 uds_status_t eds_auth_crypto_zephyr_init(void)
 {
     uds_status_t st = eds_auth_crypto_psa_init();
 
     if (st == UDS_STATUS_OK) {
-        st = eds_auth_crypto_register(eds_auth_crypto_psa_ops());
+        st = eds_auth_crypto_register(zephyr_auth_ops());
     }
     if (st != UDS_STATUS_OK) {
         LOG_ERR("[P1-SEC] SID 0x29 crypto provider: PSA init failed — every authentication will be refused");

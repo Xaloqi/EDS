@@ -44,6 +44,13 @@
  *   TC-29-021  0x27 unlock at another level, not authenticated -> 0x33
  *   TC-29-022  suppress bit; eds_auth_configure() argument checks
  *   TC-29-023  EDS_AUTH_NRC_GENERAL_REJECT is off by default: detailed NRCs
+ *   TC-29-024  [EDS#708] deferred provider: 0x01 and 0x03 answer 0x78 at once,
+ *              nothing is verified inside the request, then the result
+ *   TC-29-025  refusals from the job: 0x51, 0x58, counted; other requests 0x21
+ *   TC-29-026  disconnect drops the job; no state; 0x21 while the abandoned
+ *              verification still runs, then a new one starts
+ *   TC-29-027  functional 0x01 is refused 0x22 and starts nothing
+ *   TC-29-028  a provider with only one of verify_start/verify_poll is refused
  * =============================================================================
  */
 
@@ -115,6 +122,32 @@ static uds_status_t stub_verify(const uint8_t *pub, const uint8_t *digest, const
                                                        : UDS_STATUS_ERR_AUTH_SIGNATURE_INVALID;
     }
     return UDS_STATUS_ERR_AUTH_SIGNATURE_INVALID;
+}
+
+/* [EDS#708] A deferred provider: the "worker" finishes when s_done is set. */
+static const uint8_t *s_def_pub;
+static const uint8_t *s_def_digest;
+static const uint8_t *s_def_sig;
+static bool           s_def_done;
+static uint32_t       s_def_starts;
+
+static uds_status_t stub_verify_start(const uint8_t *pub, const uint8_t *digest, const uint8_t *sig)
+{
+    s_def_pub = pub;
+    s_def_digest = digest;
+    s_def_sig = sig;
+    s_def_done = false;
+    s_def_starts++;
+    return UDS_STATUS_OK;
+}
+
+static bool stub_verify_poll(uds_status_t *result)
+{
+    if (!s_def_done) {
+        return false;
+    }
+    *result = stub_verify(s_def_pub, s_def_digest, s_def_sig);
+    return true;
 }
 
 static uds_status_t stub_rng(uint8_t *buf, uint8_t len)
@@ -277,7 +310,9 @@ static void setup(void)
         g_ready = true;
     }
 
+    uds_server_pending_abort(&g_srv);
     eds_auth_crypto_reset();
+    s_def_starts = 0U;
     zassert_equal(eds_auth_crypto_register(&k_ops), UDS_STATUS_OK, "");
     s_root_signed = 0U;
     root_signed(k_valid_tester_ok, sizeof(k_valid_tester_ok));
@@ -400,6 +435,31 @@ static void read_l3(uint8_t src)
 }
 
 /* ------------------------------------------------------------------------- */
+
+/* -- [EDS#708] deferred verification -------------------------------------- */
+
+static const eds_auth_crypto_ops_t k_ops_deferred = {
+    .ecdsa_p256_verify = stub_verify,
+    .sha256            = NULL,
+    .rng               = stub_rng,
+    .verify_start      = stub_verify_start,
+    .verify_poll       = stub_verify_poll
+};
+
+static void setup_deferred(void)
+{
+    setup();
+    zassert_equal(eds_auth_crypto_register(&k_ops_deferred), UDS_STATUS_OK, "");
+}
+
+/* Let the "worker" finish and take the job's final frame into g_resp. */
+static void finish_job(void)
+{
+    s_def_done = true;
+    memset(&g_resp, 0, sizeof(g_resp));
+    zassert_equal(uds_server_poll(&g_srv, &g_resp), UDS_POLL_FRAME, "final frame");
+    uds_server_frame_sent(&g_srv);
+}
 
 ZTEST(test_service_0x29, tc001_configuration_apce)
 {
@@ -809,6 +869,112 @@ ZTEST(test_service_0x29, tc023_detailed_nrcs_by_default)
     zassert_equal(g_resp.data[2], 0x55U, "");
 }
 
+ZTEST(test_service_0x29, tc024_deferred_exchange)
+{
+    uint8_t chs[32];
+    uint8_t proof[64];
+    setup_deferred();
+    extended(SRC_CAN);
+    send_ok_cert(SRC_CAN);
+    expect_nrc(0x29U, 0x78U);
+    zassert_equal(s_def_starts, 1U, "one verification started");
+    zassert_equal(s_verify_calls, 0U, "nothing verified inside the request");
+    zassert_equal(uds_server_poll(&g_srv, &g_resp), UDS_POLL_NOTHING_NOW, "still running");
+    finish_job();
+    zassert_equal(g_resp.length, 39U, "0x01 positive after 0x78");
+    zassert_equal(g_resp.data[1], 0x01U, "");
+    memcpy(chs, &g_resp.data[5], 32U);
+    make_proof(chs, NULL, 0U, proof);
+    send_proof_raw(SRC_CAN, proof, 64U, 0U);
+    expect_nrc(0x29U, 0x78U);
+    zassert_false(eds_auth_is_authenticated(SRC_CAN), "not before the result");
+    finish_job();
+    zassert_equal(g_resp.length, 5U, "0x03 positive");
+    zassert_true(eds_auth_is_authenticated(SRC_CAN), "authenticated");
+    zassert_equal(uds_server_poll(&g_srv, &g_resp), UDS_POLL_IDLE, "job released");
+    write_vin(SRC_CAN);
+    zassert_equal(g_resp.data[0], 0x6EU, "the role grants the write");
+    send_proof_raw(SRC_CAN, proof, 64U, 0U);
+    expect_nrc(0x29U, 0x24U);                 /* replay */
+}
+
+ZTEST(test_service_0x29, tc025_deferred_refusals_and_busy)
+{
+    uint8_t chs[32];
+    uint8_t proof[64];
+    static const uint8_t tp[] = { 0x3EU, 0x00U };
+    setup_deferred();
+    s_root_signed = 0U;                       /* the root "never signed" it */
+    send_ok_cert(SRC_CAN);
+    expect_nrc(0x29U, 0x78U);
+    (void)send_src(SRC_DOIP, tp, sizeof(tp));
+    expect_nrc(0x3EU, 0x21U);                 /* busy while the job runs */
+    finish_job();
+    expect_nrc(0x29U, 0x51U);
+    zassert_equal(g_sec.failed_attempts, 1U, "counted");
+    root_signed(k_valid_tester_ok, sizeof(k_valid_tester_ok));
+    send_ok_cert(SRC_CAN);
+    finish_job();
+    zassert_equal(g_resp.length, 39U, "");
+    memcpy(chs, &g_resp.data[5], 32U);
+    make_proof(chs, NULL, 0U, proof);
+    proof[0] ^= 0x01U;
+    send_proof_raw(SRC_CAN, proof, 64U, 0U);
+    expect_nrc(0x29U, 0x78U);
+    finish_job();
+    expect_nrc(0x29U, 0x58U);
+    zassert_equal(g_sec.failed_attempts, 2U, "counted");
+}
+
+ZTEST(test_service_0x29, tc026_deferred_dropped_on_disconnect)
+{
+    setup_deferred();
+    send_ok_cert(SRC_DOIP);
+    expect_nrc(0x29U, 0x78U);
+    (void)uds_server_end_session(&g_srv, SRC_DOIP);      /* as the DoIP server does */
+    uds_server_source_disconnected(&g_srv, SRC_DOIP);
+    zassert_equal(uds_server_poll(&g_srv, &g_resp), UDS_POLL_IDLE, "job dropped");
+    send_ok_cert(SRC_CAN);
+    expect_nrc(0x29U, 0x21U);                 /* the abandoned one still runs */
+    s_def_done = true;
+    send_ok_cert(SRC_CAN);
+    expect_nrc(0x29U, 0x78U);                 /* a new one starts */
+    zassert_equal(s_def_starts, 2U, "");
+    zassert_false(eds_auth_is_authenticated(SRC_DOIP), "no state from the dropped one");
+    finish_job();
+    zassert_equal(g_resp.length, 39U, "");
+}
+
+ZTEST(test_service_0x29, tc027_deferred_functional_refused)
+{
+    static uint8_t pdu[1200];
+    uint16_t clen = (uint16_t)sizeof(k_valid_tester_ok);
+    uint16_t n = 0U;
+    setup_deferred();
+    pdu[n++] = 0x29U; pdu[n++] = 0x01U; pdu[n++] = 0x00U;
+    pdu[n++] = (uint8_t)(clen >> 8); pdu[n++] = (uint8_t)clen;
+    memcpy(&pdu[n], k_valid_tester_ok, clen); n = (uint16_t)(n + clen);
+    pdu[n++] = 0x00U; pdu[n++] = 0x00U;
+    memset(&g_resp, 0, sizeof(g_resp));
+    memcpy(g_req.data, pdu, n);
+    g_req.length = n;
+    (void)uds_server_process_request_src(&g_srv, &g_req, &g_resp,
+                                         UDS_ADDRESSING_FUNCTIONAL, SRC_CAN);
+    zassert_equal(s_def_starts, 0U, "nothing started");
+    zassert_equal(uds_server_poll(&g_srv, &g_resp), UDS_POLL_IDLE, "no job");
+}
+
+ZTEST(test_service_0x29, tc028_half_a_deferred_provider_refused)
+{
+    static const eds_auth_crypto_ops_t half = {
+        .ecdsa_p256_verify = stub_verify,
+        .verify_start      = stub_verify_start
+    };
+    setup();
+    zassert_equal(eds_auth_crypto_register(&half), UDS_STATUS_ERR_INVALID_PARAM, "");
+    zassert_false(eds_auth_crypto_verify_is_deferred(), "the synchronous one stays");
+}
+
 extern void test_service_0x29__tc001_configuration_apce(void);
 extern void test_service_0x29__tc002_exchange_layout(void);
 extern void test_service_0x29__tc003_locked_service_0x34_then_granted(void);
@@ -832,6 +998,11 @@ extern void test_service_0x29__tc020_reauthentication_keeps_old_role(void);
 extern void test_service_0x29__tc021_unlocked_elsewhere_keeps_0x33(void);
 extern void test_service_0x29__tc022_suppress_and_configure_args(void);
 extern void test_service_0x29__tc023_detailed_nrcs_by_default(void);
+extern void test_service_0x29__tc024_deferred_exchange(void);
+extern void test_service_0x29__tc025_deferred_refusals_and_busy(void);
+extern void test_service_0x29__tc026_deferred_dropped_on_disconnect(void);
+extern void test_service_0x29__tc027_deferred_functional_refused(void);
+extern void test_service_0x29__tc028_half_a_deferred_provider_refused(void);
 
 void run_all_tests(void)
 {
@@ -858,4 +1029,9 @@ void run_all_tests(void)
     RUN_TEST(test_service_0x29__tc021_unlocked_elsewhere_keeps_0x33);
     RUN_TEST(test_service_0x29__tc022_suppress_and_configure_args);
     RUN_TEST(test_service_0x29__tc023_detailed_nrcs_by_default);
+    RUN_TEST(test_service_0x29__tc024_deferred_exchange);
+    RUN_TEST(test_service_0x29__tc025_deferred_refusals_and_busy);
+    RUN_TEST(test_service_0x29__tc026_deferred_dropped_on_disconnect);
+    RUN_TEST(test_service_0x29__tc027_deferred_functional_refused);
+    RUN_TEST(test_service_0x29__tc028_half_a_deferred_provider_refused);
 }
