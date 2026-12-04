@@ -293,7 +293,7 @@ jobs:
           fi
           git diff --name-only "$BASE...$HEAD" > changed.txt
           cat changed.txt
-          if grep -E -q '^(core/|transport/|platform/|boards/|cmake/|examples/(robot_joint_controller_ecu|bms_ecu|canfd_ecu|basic_ecu)/|scripts/(smoke_|e2e_)[a-z0-9_]+\.py$|Kconfig$|west\.yml$|\.github/workflows/ci\.yml$)' changed.txt; then
+          if grep -E -q '^(core/|transport/|platform/|boards/|cmake/|examples/(robot_joint_controller_ecu|bms_ecu|canfd_ecu|basic_ecu|basic_ecu_doip|dual_transport_ecu|common)/|scripts/(smoke_|e2e_)[a-z0-9_]+\.py$|Kconfig$|west\.yml$|\.github/workflows/ci\.yml$)' changed.txt; then
             echo "runtime=true" >> "$GITHUB_OUTPUT"
           else
             echo "runtime=false" >> "$GITHUB_OUTPUT"
@@ -2979,6 +2979,32 @@ jobs:
           sudo ip addr add 192.0.2.2/24 dev zeth
           python3 EDS/scripts/smoke_dual_transport_ecu.py build-classic/zephyr/zephyr.exe
           python3 EDS/scripts/smoke_dual_transport_ecu.py build-fd/zephyr/zephyr.exe --fd
+
+      # [EDS#52] A5: SID 0x29 end to end, the cases of TestLab's authentication
+      # campaign with the same test-only certificates, over this job's vcan and
+      # TAP: dual_transport_ecu over CAN and DoIP, basic_ecu_doip over DoIP,
+      # both built with their auth.conf.
+      - name: West build — dual_transport_ecu and basic_ecu_doip with SID 0x29
+        env:
+          ZEPHYR_TOOLCHAIN_VARIANT: host
+        run: |
+          X="${GITHUB_WORKSPACE}/EDS/examples/dual_transport_ecu"
+          P="${GITHUB_WORKSPACE}/EDS/examples/basic_ecu_doip"
+          B="${GITHUB_WORKSPACE}/EDS/boards/native_sim"
+          west build --pristine -d build-auth-dual -b native_sim EDS/examples/dual_transport_ecu -- \
+            -DDIAG_SKIP_CODEGEN=ON "-DEXTRA_CONF_FILE=${X}/boards/native_sim/native_sim.conf;${X}/auth.conf" \
+            "-DDTC_OVERLAY_FILE=${X}/boards/native_sim/native_sim.overlay"
+          west build --pristine -d build-auth-doip -b native_sim EDS/examples/basic_ecu_doip -- \
+            -DDIAG_SKIP_CODEGEN=ON \
+            "-DEXTRA_CONF_FILE=${B}/native_sim.conf;${P}/boards/native_sim/native_sim_doip_realzeth.conf;${P}/auth.conf"
+          grep -qx 'CONFIG_EDS_AUTH=y' build-auth-dual/zephyr/.config
+          grep -qx 'CONFIG_EDS_AUTH=y' build-auth-doip/zephyr/.config
+
+      - name: SID 0x29 end to end — CAN (vcan) and DoIP (TAP)
+        run: |
+          pip install -q pycryptodome
+          python3 EDS/scripts/e2e_authentication.py build-auth-dual/zephyr/zephyr.exe --transport both
+          python3 EDS/scripts/e2e_authentication.py build-auth-doip/zephyr/zephyr.exe --transport doip
 
   # [EDS#282] The server's response-pending path end to end: basic_ecu on
   # native_sim with the bench-only slow routine (RID 0xF0F0), the free tester
