@@ -717,6 +717,13 @@ add_diag_test(test_device_uid
         "${TEST_UNIT_DIR}/test_device_uid.c"
 )
 
+# [EDS#711] core/uds_types.h: every uds_status_t value is distinct (checked
+# by the compiler).
+add_diag_test(test_status_codes
+    SOURCES
+        "${TEST_UNIT_DIR}/test_status_codes.c"
+)
+
 # [EDS#411, EDS#412] core/eds_elapsed.h: carry, saturation, wrap.
 add_diag_test(test_eds_elapsed
     SOURCES

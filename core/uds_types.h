@@ -214,19 +214,15 @@ typedef enum uds_status {
                                                          SecurityAccess delay timer runs
                                                          (NRC 0x37, ISO 14229-1:2026
                                                          Table 45). */
-    UDS_STATUS_ERR_RESPONSE_TOO_LONG     = 0x67U,
-    UDS_STATUS_ERR_REQUEST_SEQUENCE      = 0x68U, /**< Request out of sequence (NRC 0x24), e.g. routine results before start [EDS#484]. */ /**< [EDS#465] Response would exceed
+    UDS_STATUS_ERR_RESPONSE_TOO_LONG     = 0x67U, /**< [EDS#465] Response would exceed
                                                          the transport limit (NRC 0x14
                                                          responseTooLong, ISO 14229-1:2026
                                                          Table 190). */
+    UDS_STATUS_ERR_REQUEST_SEQUENCE      = 0x68U, /**< Request out of sequence (NRC 0x24), e.g. routine results before start [EDS#484]. */
     UDS_STATUS_ERR_NOT_SUPPORTED         = 0x69U, /**< [EDS#57] The platform has no such feature
                                                          (e.g. no readable device UID). Not a fault. */
 
     /* --- SID 0x29 crypto provider (EDS#52, A1) --- */
-    UDS_STATUS_ERR_AUTH_PROVIDER_ABSENT  = 0x69U, /**< No eds_auth_crypto_ops_t is
-                                                         registered, or a registered
-                                                         one lacks a mandatory entry.
-                                                         Authentication is refused. */
     UDS_STATUS_ERR_AUTH_SIGNATURE_INVALID = 0x6AU, /**< ECDSA-P256 verification did
                                                          not succeed: wrong key, wrong
                                                          digest, malformed signature or
@@ -246,6 +242,10 @@ typedef enum uds_status {
     UDS_STATUS_ERR_AUTH_PROOF            = 0x70U, /**< NRC 0x58 */
     UDS_STATUS_ERR_AUTH_CHALLENGE        = 0x71U, /**< NRC 0x59 */
     UDS_STATUS_ERR_AUTH_CONFIG           = 0x72U, /**< NRC 0x5C */
+    UDS_STATUS_ERR_AUTH_PROVIDER_ABSENT  = 0x73U, /**< [EDS#52 A1] No eds_auth_crypto_ops_t
+                                                         is registered, or a registered
+                                                         one lacks a mandatory entry.
+                                                         Authentication is refused. */
 
     UDS_STATUS_MAX                                /**< Sentinel — do not use as return value. */
 } uds_status_t;

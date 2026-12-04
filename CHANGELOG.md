@@ -8,6 +8,13 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ---
 ## [Unreleased]
 
+### Fixed
+
+- **Two status codes had the value 0x69** (EDS#711). `UDS_STATUS_ERR_AUTH_PROVIDER_ABSENT` is now 0x73;
+  `UDS_STATUS_ERR_NOT_SUPPORTED` keeps 0x69. Neither was in a release. `tests/unit_runnable/test_status_codes.c` makes
+  the compiler check that every `uds_status_t` value is distinct and that every enumerator is checked; it does not
+  compile on the header as it was.
+
 ### Added
 
 - **SID 0x29 runs end to end in CI** (EDS#52, A5). `scripts/e2e_authentication.py` runs the cases of TestLab's
@@ -146,7 +153,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   the tests assert that after every verify. Cost on `basic_ecu` (SDK 0.16.8, newlib): 11.2 KB flash / 1.4 KB RAM on
   nucleo_h753zi, 7.4 KB / 728 B on frdm_mcxn947 (CI prints the numbers per change). mbedTLS's default allocator
   is a refusing stub, so the C library's calloc/free are not linked. `basic_ecu` wires it behind the option, off by
-  default. New status codes `UDS_STATUS_ERR_AUTH_PROVIDER_ABSENT` (0x69) and `_SIGNATURE_INVALID` (0x6A); new
+  default. New status codes `UDS_STATUS_ERR_AUTH_PROVIDER_ABSENT` (0x73, see EDS#711) and `_SIGNATURE_INVALID` (0x6A); new
   `uds_security_algo_fill_random()`. MISRA: six functions join DEV-ACCS-02 (Rule 8.7, documented API; 54 functions,
   still 43 records); `eds_auth_crypto_get_ops()`/`_reset()` are `EDS_TEST_HOOKS` only. Limits in `SECURITY.md`.
 

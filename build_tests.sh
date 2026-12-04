@@ -436,6 +436,8 @@ TESTS=(
     test_key_source
     # [EDS#57] platform/eds_device_uid.h: the mapping behind eds_platform_get_device_uid().
     test_device_uid
+    # [EDS#711] core/uds_types.h: every uds_status_t value is distinct.
+    test_status_codes
     # [EDS#411, EDS#412] core/eds_elapsed.h: carry, saturation, wrap.
     test_eds_elapsed
     # [SEC-TRNG-FAILCLOSED-01] Production-configuration entropy fail-closed
