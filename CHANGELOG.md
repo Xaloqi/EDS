@@ -10,6 +10,12 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **Table-of-contents and cross-document links** (EDS#702). `docs/INTEGRATION_GUIDE.md` used `{#id}` heading
+  anchors, which GitHub prints as text and does not turn into link targets. Links now use GitHub's own heading
+  slugs ("Response pending" became a heading so it has one); two other broken anchors, in `README.md` and
+  `docs/Safety_Model.md`, are fixed too. Bookmarks to the old ids did not work on GitHub. CI now checks every
+  heading link between the repository's Markdown files (`scripts/verify_doc_anchors.py`).
+
 - **`SECURITY.md` supported versions** (EDS#701). The table listed 1.11.x as supported for critical fixes and
   everything below 1.31 as unsupported. The policy is now stated once: only the current minor release receives
   security fixes; for anything older, upgrade.

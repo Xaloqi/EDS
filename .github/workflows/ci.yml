@@ -369,6 +369,11 @@ jobs:
       - name: Verify docs agree with the real test count
         run: python3 scripts/verify_doc_counts.py
 
+      # [EDS#702] A "{#id}" heading attribute is not an anchor on GitHub, so
+      # eight table-of-contents and cross-document links went nowhere.
+      - name: Verify Markdown heading links resolve
+        run: python3 scripts/verify_doc_anchors.py
+
       # [EDS#599] The 12 accessors only tests call are compiled only under
       # EDS_TEST_HOOKS. Proves a build without it neither defines nor declares them.
       - name: Verify a production build exports no test-only accessor

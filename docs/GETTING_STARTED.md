@@ -186,7 +186,7 @@ west build -b native_sim examples/basic_ecu \
 If the build fails, see the [Troubleshooting](#troubleshooting) section at the bottom.
 
 > **Using FreeRTOS instead of Zephyr?**
-> Steps 1–5 (Python tools and codegen) are identical — the same YAML produces the same C code on both platforms. Skip Steps 6–8 and go directly to [`docs/INTEGRATION_GUIDE.md` — FreeRTOS Integration](INTEGRATION_GUIDE.md#freertos-integration). You need `arm-none-eabi-gcc`, `cmake`, and a clone of [FreeRTOS-Kernel](https://github.com/FreeRTOS/FreeRTOS-Kernel). No Zephyr SDK or West required.
+> Steps 1–5 (Python tools and codegen) are identical — the same YAML produces the same C code on both platforms. Skip Steps 6–8 and go directly to [`docs/INTEGRATION_GUIDE.md` — FreeRTOS Integration](INTEGRATION_GUIDE.md#4-freertos-integration). You need `arm-none-eabi-gcc`, `cmake`, and a clone of [FreeRTOS-Kernel](https://github.com/FreeRTOS/FreeRTOS-Kernel). No Zephyr SDK or West required.
 
 ---
 
