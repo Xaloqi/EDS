@@ -62,6 +62,9 @@ and credit you in the release notes unless you prefer to remain anonymous.
 |---|---|
 | `core/uds_security.c` | Seed/key state machine, lockout bypass, session escalation |
 | `core/uds_security_algo.c` + `uds_aes_cmac.c` | AES-128-CMAC correctness, timing side-channels, key placeholder gate |
+| `core/uds_services/service_0x29.c`, `core/eds_auth_cert.c`, `core/eds_auth_crypto.c` | Authentication bypass, a certificate outside the profile accepted, proof replay, state leaking between sources |
+| `platform/uds_mcuboot_image_policy.c` | An image accepted for download that the policy should refuse |
+| `transport/doip/` | Malformed DoIP frames, a live tester displaced, the single slot held by a silent one |
 | `core/uds_safety.c` | 5-step ASIL-B-oriented chain bypass, safety self-test defeat |
 | `transport/isotp.c` | Buffer overflow via malformed ISO-TP frames, state machine confusion |
 | `tools/codegen.py` | Generated code that weakens security or safety invariants |
@@ -134,6 +137,15 @@ deployment of placeholder keys, both derived from a single shared build-mode pri
   `set_level_key()` and no application derivation callback registered. A registered
   callback satisfies this check; what the callback does is the integrator's to verify.
 
+**Where production keys come from.** One of four sources, chosen at build time
+(`CONFIG_EDS_KEYS_*`; on FreeRTOS the same names as compile definitions or your own code):
+the compile-time placeholders (development only), your function
+(`CONFIG_EDS_KEYS_APP`), OTP fuses (`CONFIG_EDS_KEYS_OTP`, Zephyr 4.4 or newer; tested against
+Zephyr's OTP emulator, not run against real fuses) or a derivation callback in your HSM
+(`CONFIG_EDS_KEYS_HSM`). Editing the key array in `core/uds_security_algo.c` is not a source:
+a production build made that way refuses to start (#687). The Zephyr details are in
+[`examples/safeboot_ecu`](examples/safeboot_ecu/README.md#securityaccess-keys-where-they-come-from-56).
+
 **Zephyr**: set `CONFIG_DIAG_PLACEHOLDER_KEYS_ONLY=n` in your production `prj.conf` to
 declare a production build (unchanged from before this fix — what changed is that this
 now actually works: previously, Zephyr's generated `autoconf.h` OMITS the Kconfig
@@ -184,7 +196,7 @@ request, so the gap never surfaced there. `-DEDS_PLACEHOLDER_KEYS_ONLY=ON` (the 
 FreeRTOS CMake default) now gives FreeRTOS the same supported development opt-in
 Zephyr's Kconfig always had.
 
-**SID 0x29 crypto provider (EDS#52, first of five changes; no 0x29 service yet):**
+**SID 0x29 crypto provider (EDS#52 A1):**
 `core/eds_auth_crypto.c` dispatches ECDSA-P256 verification, SHA-256 and challenge
 randomness to a provider the integrator registers (`eds_auth_crypto_ops_t`). EDS ships
 two bindings over mbedTLS 3.6's PSA Crypto API with the p256-m driver: Zephyr
@@ -213,7 +225,7 @@ was not:
   flash and 1.4 KB RAM on the NUCLEO-H753ZI, 7.4 KB flash and 728 B RAM on the FRDM-MCXN947.
   The CI jobs print the numbers for each change in the job summary.
 
-**SID 0x29 certificate profile (EDS#52, A2; no 0x29 service yet):** `core/eds_auth_cert.c`
+**SID 0x29 certificate profile (EDS#52, A2):** `core/eds_auth_cert.c`
 parses tester certificates in one X.509 profile and refuses everything else: v3, strict DER, at most
 1024 bytes, ecdsa-with-SHA256, a P-256 key (uncompressed), the role as one UTF8String of 1 to 32 bytes
 in one extension whose OID the integrator chooses. keyUsage must allow digitalSignature,
@@ -250,6 +262,23 @@ ISO 14229-1:2026 clause 9.6 by the founder (values and NRCs). What it does and d
 - The example root (`examples/common/auth/test_root_cert.pem`) is TEST-ONLY: its private key is
   published in TestLab. A build that trusts it accepts certificates anyone can sign.
 - Builds without `CONFIG_EDS_AUTH` are byte-identical to builds before this change.
+- **It needs a hardware RNG in every build**, development included: without one every challenge is
+  refused with NRC 0x59. Of the Zephyr example boards on v3.7.0, the NUCLEO-H743ZI/H753ZI have one;
+  the FRDM-MCXN947 and the MR-CANHUBK3 do not ([per board](docs/SECURITY_NOTICE.md#entropy-per-board-zephyr-examples)).
+- The Zephyr provider and service are tested on the host and on native_sim. This text claims
+  nothing about their behaviour on a board.
+- How to turn it on: [`docs/INTEGRATION_GUIDE.md`](docs/INTEGRATION_GUIDE.md#authentication).
+
+**Firmware download and boot (`safeboot_ecu`, `safeboot_freertos_ecu` on `nucleo_h743zi`):** both
+require an MCUboot-signed image and refuse a lower version (a software check). EDS's own check
+during `0x36`/`0x37` is integrity only; authenticity rests on MCUboot's signature check and your
+signing key, and a debug probe bypasses both. `safeboot_freertos_ecu` on `qemu_cortex_m4` is
+CRC-only. Limits: [Security boundary](examples/safeboot_ecu/README.md#security-boundary-what-this-actually-guarantees-232-319).
+
+**DoIP, one tester at a time:** a second tester that asks for routing activation makes the server
+send the current one an alive check; a silent tester is replaced, a live one is kept and the
+newcomer gets response code 0x01 (#409). This is availability handling, not access control: DoIP
+carries no authentication here, and source addresses are not proof of identity.
 
 **ASIL-B-oriented DID access chain:** The 5-step validation chain is enforced at code generation
 time. It cannot be disabled by runtime configuration. Any mechanism that allows DID

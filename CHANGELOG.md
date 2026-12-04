@@ -17,6 +17,11 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   is commercial) with the same test-only certificates, now in `examples/common/auth/pki/`. The same builds without
   `auth.conf` fail it. native_sim only; no board.
 
+- **Security documentation for February's changes** (EDS#52). `SECURITY.md`: key sources, the MCUboot download
+  examples, the DoIP alive check, 0x29's RNG requirement, scope rows. README: the security row and a per-board
+  hardware-RNG row. `docs/INTEGRATION_GUIDE.md`: a SID 0x29 section; the FreeRTOS SafeBoot text now says the
+  example boots under MCUboot. Documentation and comments only.
+
 - **`authentication:` in `diagnostics_config.yaml` configures SID 0x29** (EDS#52, A4). `enabled`, `root_pem`
   (relative to the YAML; a PUBLIC KEY or CERTIFICATE PEM, P-256), `role_oid` (dotted, as a string) and `roles`
   (role → the odd 0x27 level it is equivalent to). `tools/codegen.py` validates the block, reads the PEM itself (same
@@ -164,6 +169,11 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   for v3.7 (EDS#57) carried the label `uuid`, which 4.4 and 4.5 already define, so devicetree stopped on a duplicate
   label. The node has no label now; same address and size. Checked: `basic_ecu` with `CONFIG_EDS_HW_DEVICE_UID=y`
   builds on v3.7.0 and v4.5.0 with `eds_platform_get_device_uid()` linked. Not read on a board here.
+
+- **Editing the key array is no longer offered as a way to supply production keys** (EDS#687). The notices in
+  `core/uds_security_algo.c` (and `SECURITY.md`) suggested replacing `s_level_keys[]` in a controlled build; a
+  production build made that way cannot start through the generated init. Use `uds_security_algo_set_level_key()`
+  or a derivation callback. Comments and documents only.
 
 - **A development build without an RNG callback says so at boot** (#674). `uds_generated_init()` logs one
   `[P1-SEC] ... LFSR seed fallback active` warning on Zephyr when no callback is registered, so six examples that

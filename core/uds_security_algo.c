@@ -20,9 +20,11 @@
  *     1. Do NOT commit real OEM keys to source control.
  *     2. Inject keys at runtime via uds_security_algo_set_level_key()
  *        from a secure source (OTP fuses, HSM, secure boot chain), OR
- *        replace s_level_keys[] in a secure build environment, OR
  *        register a uds_algo_derive_cb_t that calls your HSM directly
  *        (no level keys needed; Zephyr: CONFIG_EDS_KEYS_HSM) [EDS#686].
+ *     Editing s_level_keys[] in the source is not one of the ways: the
+ *     start-up check of a production build cannot tell an edited array from
+ *     the placeholder and refuses to start [EDS#687].
  *
  * REPLAY PROTECTION — where it actually comes from [EDS#328]:
  *   Replay resistance is a property of the seed/key state machine in
@@ -123,12 +125,12 @@
  * values, and no mechanism anywhere in this codebase extracts those bytes
  * into a preprocessor-visible macro. The gate is an unconditional compile
  * failure whenever a production build is declared: it forces the
- * integrator to affirmatively prove intent — inject real keys via
- * uds_security_algo_set_level_key() at runtime, or edit s_level_keys[]
- * directly in a secure build environment — and then flip the build-mode
- * signal to production, before CONFIG_DIAG_PLACEHOLDER_KEYS_ONLY=n (or
- * the FreeRTOS/override equivalent) can be believed. The actual runtime
- * check of whether real keys were injected is
+ * integrator to affirmatively prove intent — install real keys via
+ * uds_security_algo_set_level_key() at runtime, or register a derivation
+ * callback — and then flip the build-mode signal to production, before
+ * CONFIG_DIAG_PLACEHOLDER_KEYS_ONLY=n (or the FreeRTOS/override
+ * equivalent) can be believed. The actual runtime check of whether real
+ * keys were injected is
  * uds_security_algo_keys_are_placeholder(), called from the generated
  * Step 7.1 init guard (see tools/templates/uds_init.c.j2) — this #error
  * does not duplicate that check, it just refuses to build at all until
@@ -280,7 +282,7 @@
  *
  * !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
  * SECURITY NOTICE: THESE ARE PLACEHOLDER KEYS — NOT FOR PRODUCTION USE.
- * Replace via uds_security_algo_set_level_key() or in a secure build.
+ * Replace at run time via uds_security_algo_set_level_key() [EDS#687].
  * See header and file header above for OEM integration requirements.
  * !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
  *

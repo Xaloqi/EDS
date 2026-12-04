@@ -137,6 +137,10 @@ build (fail-closed entropy) refuses every seed instead.
 | FRDM-MCXN947 | **none**: LFSR, development only | TRNG (`nxp,els-trng`); enable it with `boards/frdm_mcxn947/frdm_mcxn947_zephyr45.conf` and `.overlay` |
 | MR-CANHUBK3 (S32K344) | **none**: LFSR, development only | not checked |
 
+SID 0x29 Authentication (`CONFIG_EDS_AUTH`) draws its challenges from the same RNG callback and has
+no LFSR fallback: on a board with **none** above it refuses every challenge (NRC 0x59), in
+development builds too (`CONFIG_EDS_AUTH_DEV_LFSR_CHALLENGE` allows the LFSR for bring-up only).
+
 The FRDM-MCXN947 row is checked in Zephyr's devicetree and drivers and built in CI on Zephyr 4.5.
 EDS has not read random bytes from that TRNG on a board.
 

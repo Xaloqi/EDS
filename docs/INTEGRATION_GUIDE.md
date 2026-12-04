@@ -21,6 +21,7 @@
 4. [FreeRTOS Integration](#freertos-integration)
 5. [SafeBoot — MCUboot DFU over UDS](#safeboot)
 5b. [DoIP Integration — Ethernet/TCP transport](#doip-integration)
+5c. [SID 0x29 Authentication](#authentication)
 6. [Board Compatibility Matrix](#6-board-compatibility-matrix)
 7. [SOVD CDA — EDS Capability Description](#7-sovd-cda)
 8. [Testing Your ECU — Simulator, Harness, and Robustness Campaign](#8-testing)
@@ -475,7 +476,10 @@ const zephyr_port_cfg_t port_cfg = { .can_dev = DIAG_CAN_DEV };
 can_transport_t *can;
 zephyr_port_init(&port_cfg, &can);
 
-/* 2. (Production) Inject OEM AES-128 keys before stack init */
+/* 2. (Production) Inject OEM AES-128 keys before stack init. The four key
+ *    sources (placeholder, your function, OTP, HSM) are CONFIG_EDS_KEYS_*:
+ *    examples/safeboot_ecu/README.md "SecurityAccess keys". Do not edit the
+ *    key array in uds_security_algo.c (EDS#687). */
 uint8_t key_l1[16] = { /* load from OTP / NVM */ };
 uds_security_algo_set_level_key(0x01U, key_l1);
 memset(key_l1, 0, sizeof(key_l1));
@@ -927,7 +931,7 @@ Two platform paths are available:
 | `safeboot.platform` | Flash driver | MCUboot | Reference example |
 |---|---|---|---|
 | `zephyr` (default) | `zephyr_flash_ops.c` — MCUboot `image_1` secondary slot | Required | `examples/safeboot_ecu/` |
-| `freertos` | `freertos_flash_ops.c` — STM32H743 Bank 2 dual-bank write | Not required | `examples/safeboot_freertos_ecu/` |
+| `freertos` | `freertos_flash_ops.c` — STM32H743 Bank 2 as the second slot | Used by the example on `nucleo_h743zi` (EDS#319); not on `qemu_cortex_m4` (CRC only) | `examples/safeboot_freertos_ecu/` |
 
 ### 5.1 Enable SafeBoot
 
@@ -1018,8 +1022,10 @@ After the reset, MCUboot detects a valid image in `image_1`, copies it to
 
 **FreeRTOS (`platform: freertos`, v1.8.0+):**
 - STM32H743ZI (or compatible dual-bank STM32H7) with HAL enabled (`-DSTM32H743xx`)
-- Bank 2 (0x08100000, 896 KB) used as OTA staging area — no partition table required
-- Customer bootloader responsible for bank swap at reset; EDS only writes and verifies Bank 2
+- Bank 2 (0x08100000, 896 KB) used as OTA staging area
+- A bootloader verifies and swaps at reset. The example uses MCUboot (RSA-2048, downgrade prevention) with
+  `platform/uds_mcuboot_image_policy.c` and `platform/freertos/freertos_mcuboot.c`: see its README for the layout
+  and the [security boundary](../examples/safeboot_ecu/README.md#security-boundary-what-this-actually-guarantees-232-319)
 - CI/QEMU: RAM stub activates automatically when `STM32H743xx` is not defined — no STM32 HAL needed
 - See `examples/safeboot_freertos_ecu/` for a complete working example
 
@@ -1382,6 +1388,46 @@ opt out as above.
 **Resources.** One more socket (Zephyr: one `NET_MAX_CONTEXTS` entry and one fd; lwIP: one
 UDP PCB, `LWIP_UDP=1`) and about 120 bytes of static state.
 
+
+---
+
+<a id="authentication"></a>
+
+## 5c. SID 0x29 Authentication
+
+Optional. It implements SID 0x29 certificate exchange, unidirectional (APCE), with an X.509
+ECDSA-P256 profile. A tester sends its certificate, signs the ECU's challenge, and its role then
+stands for a 0x27 level. What is not checked: certificate validity dates, revocation, intermediate
+CAs; no bidirectional authentication, no secured communication. The full list is in
+[`SECURITY.md`](../SECURITY.md#security-architecture-notes).
+
+1. **A hardware RNG.** Register it with `uds_security_algo_set_rng_cb()`. Without one every
+   challenge is refused (NRC 0x59) ([per board](SECURITY_NOTICE.md#entropy-per-board-zephyr-examples)).
+2. **Your root certificate and roles**, in `diagnostics_config.yaml`:
+
+   ```yaml
+   authentication:
+     enabled: true
+     root_pem: keys/root_cert.pem      # P-256; your own root, never the example's
+     role_oid: "<the extension OID your PKI puts the role in>"
+     roles:
+       calibration: 1                  # role -> the odd 0x27 level it is equivalent to
+   ```
+
+   Regenerate. The generated `uds_init.c` calls `eds_auth_configure()` (Step 8.1), compiled only
+   in a build with 0x29.
+3. **CMake and Kconfig.** `include(${EDS_ROOT}/cmake/eds_auth.cmake)`,
+   `eds_auth_sources(${EDS_ROOT})`, and `CONFIG_EDS_AUTH=y` (see an example's `auth.conf`).
+4. **At start-up, before `uds_generated_init()`:** your RNG callback and
+   `eds_auth_crypto_zephyr_init()`, as in `examples/common/auth/example_auth.c`.
+5. **Behaviour your tester sees.** In a build with 0x29, a refused secured request from a source
+   that is neither unlocked nor authenticated answers NRC 0x34, not 0x33. The role is per request
+   source, survives a session change, and ends on deAuthenticate, after
+   `CONFIG_EDS_AUTH_TIMEOUT_MS` (5 s) without a request from that source, on ECUReset and on that
+   source's disconnect.
+6. **Test it.** TestLab's `authenticate` action and `core/examples/authentication/` (from the
+   first TestLab release after 1.5.13). The examples' root, `examples/common/auth/`, is
+   TEST-ONLY.
 
 ---
 
