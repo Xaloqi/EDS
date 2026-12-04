@@ -165,6 +165,11 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **`robot_joint_controller_ecu` compiles for a hardware board again** (EDS#705). Its flash-backed NVM block is built
+  on every board other than `native_sim`, but the two headers it needs were included only with
+  `DIAG_BENCH_PERMANENT_DTC`. CI now builds the example for FRDM-MCXN947. Compile-checked on FRDM-MCXN947 and
+  NUCLEO-H753ZI (v3.7.0); not run on a board.
+
 - **FRDM-MCXN947 DoIP: `basic_ecu_doip` no longer runs out of net TX buffers** (EDS#703). On Zephyr v3.7.0 the board
   loses TX buffers on DoIP traffic alone, not only with CAN and DoIP at once (EDS#669): the example stopped answering
   after about 12 minutes of load. Its board conf now sets `CONFIG_NET_TC_TX_COUNT=1`, as `dual_transport_ecu`'s does.
