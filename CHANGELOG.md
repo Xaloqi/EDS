@@ -165,6 +165,13 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **FRDM-MCXN947 DoIP: `basic_ecu_doip` no longer runs out of net TX buffers** (EDS#703). On Zephyr v3.7.0 the board
+  loses TX buffers on DoIP traffic alone, not only with CAN and DoIP at once (EDS#669): the example stopped answering
+  after about 12 minutes of load. Its board conf now sets `CONFIG_NET_TC_TX_COUNT=1`, as `dual_transport_ecu`'s does.
+  Bench 2026-12-04, one run each, 30 minute DoIP-only soak: without it 521 773 answers, then none, pool 36 → 0; with
+  it 1 356 791 answers, no error, 36 free at the end. **An application of your own that uses DoIP on this board with
+  v3.7 should set it too.** CI checks the option in both FRDM DoIP builds.
+
 - **FRDM-MCXN947: the base board overlay builds on Zephyr 4.4 and later again** (EDS#697). The device-UID node added
   for v3.7 (EDS#57) carried the label `uuid`, which 4.4 and 4.5 already define, so devicetree stopped on a duplicate
   label. The node has no label now; same address and size. Checked: `basic_ecu` with `CONFIG_EDS_HW_DEVICE_UID=y`

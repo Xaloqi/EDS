@@ -1685,6 +1685,8 @@ jobs:
             "-DEXTRA_CONF_FILE=${GITHUB_WORKSPACE}/EDS/boards/frdm_mcxn947/frdm_mcxn947.conf;${GITHUB_WORKSPACE}/EDS/examples/basic_ecu_doip/boards/frdm_mcxn947/frdm_mcxn947_doip.conf" \
             "-DDTC_OVERLAY_FILE=${GITHUB_WORKSPACE}/EDS/boards/frdm_mcxn947/frdm_mcxn947.overlay"
           test -f build-doip/zephyr/zephyr.elf
+          # [EDS#703] without the TX thread v3.7.0 loses TX buffers on this board.
+          grep -qx 'CONFIG_NET_TC_TX_COUNT=1' build-doip/zephyr/.config
 
       # [EDS#197] CAN (FlexCAN0) + DoIP on the executor, classic CAN; the
       # EDS#648 MTU in the example's board conf.
@@ -1702,6 +1704,7 @@ jobs:
             "-DDTC_OVERLAY_FILE=${GITHUB_WORKSPACE}/EDS/boards/frdm_mcxn947/frdm_mcxn947.overlay"
           test -f build-dual/zephyr/zephyr.elf
           grep -q "^CONFIG_EDS_DOIP_EXAMPLE_NET_IF_MTU=1498" build-dual/zephyr/.config
+          grep -qx 'CONFIG_NET_TC_TX_COUNT=1' build-dual/zephyr/.config
 
       - name: Verify the NVM partition is wired on every example (EDS#643)
         run: |
