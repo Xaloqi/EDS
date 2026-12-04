@@ -102,6 +102,10 @@ west flash
   reset) add `-DDIAG_USE_MOCK_NVM=ON` and drop `DTC_OVERLAY_FILE`
   ([#403](https://github.com/Xaloqi/EDS/issues/403)); the firmware-download
   bench below keeps that setting.
+- **First start after a full erase:** on the NUCLEO-H753ZI the append store's
+  first mount took about 14 s on `dual_transport_ecu` (2026-12-04,
+  [#709](https://github.com/Xaloqi/EDS/issues/709)). This example uses the same
+  store; expect a delay of that order before it answers. Not timed here.
 - **Watchdog:** the overlay enables the IWDG. `main()` arms it before the NVM
   store opens, so the append backend can feed it across a bank erase, and the
   diagnostic executor's loop feeds it only while the DoIP server keeps

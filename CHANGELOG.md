@@ -8,6 +8,25 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ---
 ## [Unreleased]
 
+### Fixed
+
+- **MCUboot builds for `safeboot_ecu` on `nucleo_h743zi`** (EDS#690). Its overlay had no `boot_partition`, so README
+  step 1 failed (`undefined node label 'boot_partition'`) and the application linked at 0x0, where MCUboot belongs.
+  It now has the `nucleo_h753zi` table: MCUboot 256 KB, two 768 KB slots (512 KB largest install), NVM 256 KB. An
+  application previously flashed at 0x0 on that board has to be reflashed with MCUboot and a signed image. CI now
+  builds MCUboot with both board overlays. Built only; not run on a NUCLEO-H743ZI2.
+
+- **safeboot READMEs and first-start notes** (EDS#710, EDS#709). A refused older image logs
+  `Image 0 in slot 1 erased due to downgrade prevention`, not `insufficient version`, and MCUboot refuses a lower
+  version (an equal one is not refused). `safeboot_freertos_ecu`'s README records the 2026-12-04 bench run on a
+  NUCLEO-H753ZI (MCUboot steps 0 to 4) and what it did not cover (the UDS download path, a NUCLEO-H743ZI2). Three
+  READMEs say that the first start after a full erase on the NUCLEO-H753ZI can take about 14 s. Documentation only.
+
+- **Two status codes had the value 0x69** (EDS#711). `UDS_STATUS_ERR_AUTH_PROVIDER_ABSENT` is now 0x73;
+  `UDS_STATUS_ERR_NOT_SUPPORTED` keeps 0x69. Neither was in a release. `tests/unit_runnable/test_status_codes.c` makes
+  the compiler check that every `uds_status_t` value is distinct and that every enumerator is checked; it does not
+  compile on the header as it was.
+
 ### Added
 
 - **SID 0x29 runs end to end in CI** (EDS#52, A5). `scripts/e2e_authentication.py` runs the cases of TestLab's
@@ -146,7 +165,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   the tests assert that after every verify. Cost on `basic_ecu` (SDK 0.16.8, newlib): 11.2 KB flash / 1.4 KB RAM on
   nucleo_h753zi, 7.4 KB / 728 B on frdm_mcxn947 (CI prints the numbers per change). mbedTLS's default allocator
   is a refusing stub, so the C library's calloc/free are not linked. `basic_ecu` wires it behind the option, off by
-  default. New status codes `UDS_STATUS_ERR_AUTH_PROVIDER_ABSENT` (0x69) and `_SIGNATURE_INVALID` (0x6A); new
+  default. New status codes `UDS_STATUS_ERR_AUTH_PROVIDER_ABSENT` (0x73, see EDS#711) and `_SIGNATURE_INVALID` (0x6A); new
   `uds_security_algo_fill_random()`. MISRA: six functions join DEV-ACCS-02 (Rule 8.7, documented API; 54 functions,
   still 43 records); `eds_auth_crypto_get_ops()`/`_reset()` are `EDS_TEST_HOOKS` only. Limits in `SECURITY.md`.
 

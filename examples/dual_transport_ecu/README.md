@@ -47,6 +47,11 @@ west build -b nucleo_h753zi $X -- -DDIAG_SKIP_CODEGEN=ON \
   -DEXTRA_DTC_OVERLAY_FILE=$X/boards/nucleo_h753zi/nucleo_h753zi.overlay
 ```
 
+**First start after a full erase (NUCLEO-H753ZI):** it can take about 14 s before
+the ECU answers, while the append NVM store mounts for the first time; a request
+sent meanwhile is not answered. Seen with `auth.conf` on 2026-12-04; later boots
+mount at once ([#709](https://github.com/Xaloqi/EDS/issues/709)).
+
 **CAN FD:** add `$X/fd.conf` to `EXTRA_CONF_FILE` (`CONFIG_CAN_FD_MODE=y`). The
 example then opens its ISO-TP channel as an FD channel (TX_DL 64, bit rate switch
 on). On the FRDM-MCXN947 also add
@@ -84,4 +89,4 @@ testers under load against `P2server_max`; and, after an ECUReset, that the
 | Built | native\_sim (classic and FD), FRDM-MCXN947 (classic and FD), NUCLEO-H753ZI |
 | `smoke_dual_transport_ecu.py`, classic and FD | native\_sim, in CI (`example-dual-transport-runtime`) |
 | The CAN producer's contracts and C2 (CAN + DoIP producers, ThreadSanitizer) | host, `tests/concurrency/`, in CI (`concurrency-tsan`) |
-| Hardware | FRDM-MCXN947 (700-90818 A1), 2026-11-28, EDS 2f24b77: `core_validation` 8/8 over CAN and over DoIP; the cross-transport ownership campaign 10/10; a 2 442-request mix on both buses, `request_count` equal, p99 4.25 ms, no reset; one CAN FD round trip (FD image) and DoIP 8/8 on it. **The 30 minute soak failed in 3 of 3 runs at about 15 minutes** (a DoIP request left unanswered, no reset): [EDS#669](https://github.com/Xaloqi/EDS/issues/669), a net TX buffer leak under CAN + DoIP load; with `CONFIG_NET_TC_TX_COUNT=1` ([EDS#677](https://github.com/Xaloqi/EDS/pull/677), merged) a clean build passed the 30 minute soak on 2026-11-29 (504 rounds, 1 014 146 requests), one run. NUCLEO-H753ZI not run. MCX is NXP's industrial line, not automotive silicon |
+| Hardware | FRDM-MCXN947 (700-90818 A1), 2026-11-28, EDS 2f24b77: `core_validation` 8/8 over CAN and over DoIP; the cross-transport ownership campaign 10/10; a 2 442-request mix on both buses, `request_count` equal, p99 4.25 ms, no reset; one CAN FD round trip (FD image) and DoIP 8/8 on it. **The 30 minute soak failed in 3 of 3 runs at about 15 minutes** (a DoIP request left unanswered, no reset): [EDS#669](https://github.com/Xaloqi/EDS/issues/669), a net TX buffer leak under CAN + DoIP load; with `CONFIG_NET_TC_TX_COUNT=1` ([EDS#677](https://github.com/Xaloqi/EDS/pull/677), merged) a clean build passed the 30 minute soak on 2026-11-29 (504 rounds, 1 014 146 requests), one run. MCX is NXP's industrial line, not automotive silicon. NUCLEO-H753ZI, 2026-12-04: a 30 minute soak on **classic** CAN + DoIP, EDS cf5b7d4 with a TX-pool print module (519 rounds, 1 044 257 requests, 0 FAIL, the rerun); the authentication campaign with `auth.conf` over CAN and over DoIP 4/4 jobs with the [#712](https://github.com/Xaloqi/EDS/pull/712) fix (it failed before it, [#708](https://github.com/Xaloqi/EDS/issues/708)). CAN FD not run on the NUCLEO |
