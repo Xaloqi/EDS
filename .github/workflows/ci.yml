@@ -1641,9 +1641,11 @@ jobs:
 
       # [EDS#643] Every example with a hardware branch gets its NVM on the board's
       # diag_nvs partition, append backend here (128-byte write block, EDS#640).
-      - name: West build — bms_ecu, motor_controller_ecu on frdm_mcxn947 (NVM partition)
+      # [EDS#705] robot_joint_controller_ecu's hardware branch was never
+      # compiled here, and did not build.
+      - name: West build — bms_ecu, motor_controller_ecu, robot_joint_controller_ecu on frdm_mcxn947 (NVM partition)
         run: |
-          for ex in bms_ecu motor_controller_ecu; do
+          for ex in bms_ecu motor_controller_ecu robot_joint_controller_ecu; do
             west build \
               --pristine \
               -d build-$ex \
@@ -1708,7 +1710,7 @@ jobs:
 
       - name: Verify the NVM partition is wired on every example (EDS#643)
         run: |
-          for d in build build-canfd build-sensor_ecu build-bms_ecu build-motor_controller_ecu build-doip build-dual; do
+          for d in build build-canfd build-sensor_ecu build-bms_ecu build-motor_controller_ecu build-robot_joint_controller_ecu build-doip build-dual; do
             python3 EDS/scripts/verify_hw_nvm_wiring.py "$d" --backend append
           done
 

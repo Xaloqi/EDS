@@ -65,6 +65,10 @@
 #include "joint_sim.h"
 #if defined(DIAG_BENCH_PERMANENT_DTC)
 #include "bench_permanent_dtc.h"
+#endif
+#if (defined(DIAG_BENCH_PERMANENT_DTC) && defined(CONFIG_NVS)) || \
+    !defined(CONFIG_BOARD_NATIVE_SIM)
+/* [EDS#705] Same condition as the NVM store block in main() that uses them. */
 #include "eds_partition.h"
 #include <zephyr/drivers/flash.h>
 #endif
@@ -338,10 +342,11 @@ int main(void)
     /*
      * [EDS#200] Must run before uds_generated_init() (dtc_mirror_init() at
      * Step 3.5 sits on top of nvm_store and silently no-ops until this
-     * succeeds). This example only targets native_sim, where
+     * succeeds). On native_sim without the bench option,
      * platform/zephyr/nvm_store_mock.c (RAM-backed) is linked instead of
-     * the real NVS backend — its nvm_store_init() ignores cfg entirely, so
-     * NULL is correct here (see nvm_store.h: "may be NULL on host").
+     * a real backend — its nvm_store_init() ignores cfg entirely, so
+     * NULL is correct there (see nvm_store.h: "may be NULL on host").
+     * Every other build passes a flash partition, below.
      */
 #if defined(DIAG_NVM_BACKEND_APPEND)
     /* [EDS#504] The append backend feeds the watchdog across its bank erase.
