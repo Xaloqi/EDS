@@ -46,8 +46,9 @@
  *   Zephyr v3.7's MCX N94x devicetree has no node for the factory UID, though
  *   its hwinfo driver (nxp,lpc-uid) is a plain register read. The node below
  *   adds it at 0x01100000, the address and size v4.5's DTS uses, so
- *   CONFIG_EDS_HW_DEVICE_UID=y works on the v3.7 pin (EDS#57). On v4.5 the
- *   node already exists and this one merges with it unchanged.
+ *   CONFIG_EDS_HW_DEVICE_UID=y works on the v3.7 pin (EDS#57). Zephyr 4.4 and
+ *   4.5 have their own node under /soc, labelled uuid. This one carries no
+ *   label so that the two do not collide; it names the same registers.
  *   Compare against a debug probe: pyocd cmd -t mcxn947 -c "read32 0x01100000 16"
  *   (the length is in bytes) prints four words; the UID is those four words, each big-endian, in order.
  *
@@ -156,10 +157,11 @@
 };
 
 /* ── Device UID (EDS#57): hwinfo_get_device_id() on v3.7 ────────────────────
- * Same node, address and size as Zephyr v4.5's nxp_mcxnx4x_common.dtsi.
+ * Same address and size as Zephyr v4.5's nxp_mcxnx4x_common.dtsi. No label:
+ * 4.4 and later already define "uuid".
  * ─────────────────────────────────────────────────────────────────────────── */
 / {
-	uuid: uuid@1100000 {
+	uuid@1100000 {
 		compatible = "nxp,lpc-uid";
 		reg = <0x01100000 0x10>;
 	};

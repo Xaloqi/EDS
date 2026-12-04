@@ -153,6 +153,11 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **FRDM-MCXN947: the base board overlay builds on Zephyr 4.4 and later again** (EDS#697). The device-UID node added
+  for v3.7 (EDS#57) carried the label `uuid`, which 4.4 and 4.5 already define, so devicetree stopped on a duplicate
+  label. The node has no label now; same address and size. Checked: `basic_ecu` with `CONFIG_EDS_HW_DEVICE_UID=y`
+  builds on v3.7.0 and v4.5.0 with `eds_platform_get_device_uid()` linked. Not read on a board here.
+
 - **A development build without an RNG callback says so at boot** (#674). `uds_generated_init()` logs one
   `[P1-SEC] ... LFSR seed fallback active` warning on Zephyr when no callback is registered, so six examples that
   were silent now say it (`basic_ecu`, `basic_ecu_doip`, `basic_ecu_cda_demo`, `dual_transport_ecu`,
