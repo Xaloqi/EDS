@@ -103,9 +103,13 @@ west flash
   ([#403](https://github.com/Xaloqi/EDS/issues/403)); the firmware-download
   bench below keeps that setting.
 - **First start after a full erase:** on the NUCLEO-H753ZI the append store's
-  first mount took about 14 s on `dual_transport_ecu` (2026-12-04,
-  [#709](https://github.com/Xaloqi/EDS/issues/709)). This example uses the same
-  store; expect a delay of that order before it answers. Not timed here.
+  first mount takes several seconds: 6.8 and 7.1 s on `dual_transport_ecu`
+  (one board, 2026-12-05, [#709](https://github.com/Xaloqi/EDS/issues/709)).
+  This example uses the same store; not timed here. It starts the DoIP server
+  only after the mount, so do not expect a connection before then. On
+  `dual_transport_ecu`, CAN requests sent during the mount were not dropped but
+  answered after it, late (of five `3E 00`: four `7F 3E 21`, one `7E 00`);
+  DoIP was not tried during the mount.
 - **Watchdog:** the overlay enables the IWDG. `main()` arms it before the NVM
   store opens, so the append backend can feed it across a bank erase, and the
   diagnostic executor's loop feeds it only while the DoIP server keeps
