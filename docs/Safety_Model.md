@@ -32,7 +32,7 @@
 5. [ASIL-B 5-Step Validation Chain](#5-asil-b-5-step-validation-chain)
 6. [Negative Response Codes](#6-negative-response-codes)
 7. [Security Access (SID 0x27)](#7-security-access-sid-0x27)
-8. [DTC Fault Persistence (REQ-DTC-NVM-01)](#8-dtc-fault-persistence-req-dtc-nvm-01)
+8. [DTC Fault Persistence (REQ-DTC-NVM-01 / REQ-DTC-NVM-02)](#8-dtc-fault-persistence-req-dtc-nvm-01--req-dtc-nvm-02)
 9. [Generated Safety Code](#9-generated-safety-code)
 10. [Safety Boundaries and Assumptions](#10-safety-boundaries-and-assumptions)
 11. [MISRA C:2012 Alignment](#11-misra-c2012-alignment)

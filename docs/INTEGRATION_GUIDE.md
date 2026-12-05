@@ -18,13 +18,13 @@
 1. [Supported Scope Matrix](#1-supported-scope-matrix)
 2. [RAM and Flash Footprint](#2-ram-and-flash-footprint)
 3. [Five Steps to Integrate into Your Zephyr ECU](#3-five-steps-to-integrate-into-your-zephyr-ecu)
-4. [FreeRTOS Integration](#freertos-integration)
-5. [SafeBoot — MCUboot DFU over UDS](#safeboot)
-5b. [DoIP Integration — Ethernet/TCP transport](#doip-integration)
-5c. [SID 0x29 Authentication](#authentication)
+4. [FreeRTOS Integration](#4-freertos-integration)
+5. [SafeBoot — MCUboot DFU over UDS](#5-safeboot--ota-dfu-over-uds)
+   - 5b: [DoIP Integration — Ethernet/TCP transport](#5b-doip-integration--ethernettcp-transport)
+   - 5c: [SID 0x29 Authentication](#authentication)
 6. [Board Compatibility Matrix](#6-board-compatibility-matrix)
-7. [SOVD CDA — EDS Capability Description](#7-sovd-cda)
-8. [Testing Your ECU — Simulator, Harness, and Robustness Campaign](#8-testing)
+7. [SOVD CDA — EDS Capability Description](#7-sovd-cda--eds-capability-description)
+8. [Testing Your ECU — Simulator, Harness, and Robustness Campaign](#8-testing-your-ecu--simulator-harness-and-robustness-campaign)
 
 ---
 
@@ -48,7 +48,7 @@ The following table covers every service defined in ISO 14229-1:2020. "Implement
 | 0x2A | ReadDataByPeriodicIdentifier | **Implemented** | transmissionMode 0x01 SLOW (1000 ms), 0x02 MEDIUM (100 ms), 0x03 FAST (10 ms), 0x04 stopSending. One-time subscription; the ECU autonomously pushes `[0x6A, periodicId, dataRecord...]` without repeated tester requests. Subscriptions are bulk-cancelled on return to Default Session. Up to 8 simultaneous subscriptions (configurable via `UDS_PERIODIC_MAX_SUBSCRIPTIONS`). DID access validated at subscription time via the 5-step safety chain. Requires `uds_periodic_tick_1ms()` and `uds_periodic_pop_due()` drain loop in the application poll loop — see §3.4. |
 | 0x2E | WriteDataByIdentifier | **Implemented** | ASIL-B-oriented 5-step safety wrapper enforced per DID. Data length validated against DID definition. |
 | 0x2F | InputOutputControlByIdentifier | **Implemented** | Non-default session + Level 1 security required. Four `inputOutputControlParameter` values: `returnControlToECU` (0x00), `resetToDefault` (0x01), `freezeCurrentState` (0x02), `shortTermAdjustment` (0x03). DID must set `DID_ACCESS_IO_CONTROL` flag and provide `io_control_cb`. `io_control_cb == NULL` returns NRC 0x31. |
-| 0x31 | RoutineControl | **Implemented** | Sub-fn 0x01 startRoutine, 0x02 stopRoutine (optional per routine descriptor), 0x03 requestRoutineResults (optional). Session and security level enforced per-routine via `routine_entry_t.min_session` and `.security_level`. Routine option record forwarded to callback. Status record (0–64 bytes) appended to positive response. requestRoutineResults before any start, or stopRoutine while not running, is NRC 0x24 (ISO 14229-1:2026 Table 430, #484). The RID is checked before the sub-function (Figure 31, #492). suppressPosRspMsgIndicationBit (bit 7) honoured (#486; earlier versions answered 0x12 despite this table). A long startRoutine can opt in to NRC 0x78 with `routine_database_set_deferral()` (#282, see [Response pending](#response-pending)). |
+| 0x31 | RoutineControl | **Implemented** | Sub-fn 0x01 startRoutine, 0x02 stopRoutine (optional per routine descriptor), 0x03 requestRoutineResults (optional). Session and security level enforced per-routine via `routine_entry_t.min_session` and `.security_level`. Routine option record forwarded to callback. Status record (0–64 bytes) appended to positive response. requestRoutineResults before any start, or stopRoutine while not running, is NRC 0x24 (ISO 14229-1:2026 Table 430, #484). The RID is checked before the sub-function (Figure 31, #492). suppressPosRspMsgIndicationBit (bit 7) honoured (#486; earlier versions answered 0x12 despite this table). A long startRoutine can opt in to NRC 0x78 with `routine_database_set_deferral()` (#282, see [Response pending](#response-pending-nrc-0x78-drive-uds_server_poll-from-your-loop)). |
 | 0x34 | RequestDownload | **Implemented** | Programming session + Level 1 security required (enforced by ACL table). Validates `dataFormatIdentifier` (0x00 only — no compression/encryption), parses `addressAndLengthFormatIdentifier` (1–4 byte address and size fields), validates target address range against the registered flash memory map (`uds_flash_ops_t`), erases flash, and initialises the block-transfer state machine. Returns `maxNumberOfBlockLength`. **Requires** `uds_flash_ops_register()` before the first 0x34 request (see Step 5 integration note). |
 | 0x35 | RequestUpload | **Implemented** | Programming session + Level 1 security required (same gates as 0x34). ECU-to-tester data readback. Validates address range, requires `read_cb` registered in `uds_flash_ops_t` (NRC 0x22 if NULL — backward-compatible). Initialises the transfer state machine in upload direction. No flash erase. Block data returned in 0x36 responses. |
 | 0x36 | TransferData | **Implemented** | Programming session required. Direction-aware: in download mode accumulates payload into flash via `flash_write_cb`; in upload mode reads memory via `read_cb` and returns data in the response. Validates block sequence counter (starts at 0x01, rolls over 0xFF → 0x00 per ISO 14229-1 and REQ-DL-001). Maintains a running CRC-32 accumulator (download only). When `uds_flash_ops_t.verify_step_cb` is registered (the Zephyr flash ops do), each chunk is read back right after it is written and a block that reads back wrong is NRC 0x72 (EDS#543). |
@@ -546,7 +546,7 @@ uds_status_t your_ecu_read_coolanttemperature(uint8_t *buf)
 
 The ASIL-B-oriented safety wrappers in `generated/did_safety_wrappers.c` call your handler only after passing the 5-step validation chain (DID exists → session valid → security level met → access permission → length matches). You do not need to add your own guards.
 
-**Response pending (NRC 0x78) — drive `uds_server_poll()` from your loop:** {#response-pending}
+#### Response pending (NRC 0x78): drive `uds_server_poll()` from your loop
 
 A service that cannot answer within P2server_max defers the rest of the request to the server (`uds_server_defer()`, #282): the server answers `7F sid 78` at once and runs the job in bounded steps when you poll it. Today that is RequestDownload's chunked erase (when the flash ops provide `erase_step_cb`) and any routine you opt in. Poll once per loop iteration, under the same lock as `uds_server_process_request()`, and report each frame you managed to send:
 
@@ -602,7 +602,7 @@ safeboot:
 
 Codegen then generates the platform flash ops init automatically into `uds_init.c` (`zephyr_flash_ops_init()` for `platform: zephyr`, `freertos_flash_ops_init()` for `platform: freertos`). Add the matching source file to your CMakeLists. No other application code changes required.
 
-See the `examples/safeboot_ecu/` example and [`docs/INTEGRATION_GUIDE.md` — SafeBoot section](#safeboot) for the full DFU sequence, Python flash script, and MCUboot setup requirements.
+See the `examples/safeboot_ecu/` example and [`docs/INTEGRATION_GUIDE.md` — SafeBoot section](#5-safeboot--ota-dfu-over-uds) for the full DFU sequence, Python flash script, and MCUboot setup requirements.
 
 **Manual flash ops registration (advanced / custom flash backend):**
 
@@ -620,7 +620,7 @@ Without flash ops registered (and without `safeboot.enabled: true`), any `0x34 R
 
 ---
 
-## 4. FreeRTOS Integration {#freertos-integration}
+## 4. FreeRTOS Integration
 
 This section covers everything needed to run EDS on a FreeRTOS target. The same YAML configuration, the same codegen, and the same 19 UDS services work identically — only the platform layer differs.
 
@@ -910,7 +910,7 @@ A minimal `FreeRTOSConfig.h` for QEMU Cortex-M4 is provided at `examples/basic_e
 
 ---
 
-## 5. SafeBoot — OTA DFU over UDS {#safeboot}
+## 5. SafeBoot — OTA DFU over UDS
 
 SafeBoot integrates platform flash storage with UDS download services
 (0x34 RequestDownload / 0x36 TransferData / 0x37 RequestTransferExit) via
@@ -1065,7 +1065,7 @@ See `examples/safeboot_ecu/README.md` for the complete annotated script.
 
 ---
 
-## 5b. DoIP Integration — Ethernet/TCP transport {#doip-integration}
+## 5b. DoIP Integration — Ethernet/TCP transport
 
 DoIP (ISO 13400-2) was added in EDS v1.6.0. EDS implements a **DoIP diagnostic server
 subset** — routing activation and diagnostic messaging (the entity/server side that a
@@ -1429,7 +1429,7 @@ CAs; no bidirectional authentication, no secured communication. The full list is
    480 MHz, so on Zephyr it runs on its own thread (`CONFIG_EDS_AUTH_VERIFY_THREAD`, default y;
    `CONFIG_EDS_AUTH_VERIFY_STACK_SIZE`, 4096) and 0x01 and 0x03 answer 0x78 first. Your integration
    must drive the pending job with `uds_server_poll()`: the diagnostic executor does; a loop of your
-   own has to (see [Response pending](#response-pending) above). The tester must wait through 0x78.
+   own has to (see [Response pending](#response-pending-nrc-0x78-drive-uds_server_poll-from-your-loop) above). The tester must wait through 0x78.
    A functionally addressed 0x01 or 0x03 is refused (0x22).
 7. **Test it.** TestLab's `authenticate` action and `core/examples/authentication/` (from the
    first TestLab release after 1.5.13). The examples' root, `examples/common/auth/`, is
@@ -1543,7 +1543,7 @@ No changes to the EDS stack source files are required for new board support. The
 
 ---
 
-## 7. SOVD CDA — EDS Capability Description {#7-sovd-cda}
+## 7. SOVD CDA — EDS Capability Description
 
 Added in **v1.7.0**. The `--sovd` flag generates a `sovd_cda.json` file alongside the
 standard C output. The CDA (Capability Description and Advertisement) is a flat JSON
@@ -1652,7 +1652,7 @@ pytest test_robustness_J_sovd_cda.py -v
 
 ---
 
-## 8. Testing Your ECU — Simulator, Harness, and Robustness Campaign {#8-testing}
+## 8. Testing Your ECU — Simulator, Harness, and Robustness Campaign
 
 EDS ships with three complementary test layers. All three run without CAN hardware.
 

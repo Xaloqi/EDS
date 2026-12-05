@@ -291,7 +291,7 @@ cmake -B build_freertos \
 ninja -C build_freertos
 ```
 
-For the full FreeRTOS integration guide (callbacks, NVM, reset, production porting), see [`docs/INTEGRATION_GUIDE.md`](docs/INTEGRATION_GUIDE.md#freertos-integration).
+For the full FreeRTOS integration guide (callbacks, NVM, reset, production porting), see [`docs/INTEGRATION_GUIDE.md`](docs/INTEGRATION_GUIDE.md#4-freertos-integration).
 
 ### Independent conformance vectors
 
@@ -422,7 +422,7 @@ bash run_python_tests.sh
 > runs the C stack: the robustness campaign's protocol phases (B, C, E, G,
 > H, I) check the generated suite's Python simulator, a model of the stack.
 > The release gate ties that model to the compiled firmware; see
-> [what the protocol phases verify](docs/TESTING_STRATEGY.md#what-the-protocol-phases-verify--the-simulator-and-how-it-is-tied-to-the-stack).
+> [what the protocol phases verify](docs/TESTING_STRATEGY.md#what-the-protocol-phases-verify--the-simulator-and-the-c-stack).
 > See [docs/TESTING_STRATEGY.md](docs/TESTING_STRATEGY.md) for the per-suite
 > breakdown.
 

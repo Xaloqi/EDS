@@ -663,7 +663,7 @@ UDS-to-flash bridge — 0x34/0x36/0x37 wiring, CRC-32 verification, and the MCUb
 secondary-slot / STM32H743 dual-bank backend. EDS + SafeBoot are not a complete secure-update
 platform: image signing, anti-rollback policy, A/B/transactional apply with power-loss
 recovery, and HSM integration are integrator-supplied and out of scope. See
-[`docs/INTEGRATION_GUIDE.md` §5](INTEGRATION_GUIDE.md#safeboot) for the full boundary
+[`docs/INTEGRATION_GUIDE.md` §5](INTEGRATION_GUIDE.md#5-safeboot--ota-dfu-over-uds) for the full boundary
 statement.
 
 ---
