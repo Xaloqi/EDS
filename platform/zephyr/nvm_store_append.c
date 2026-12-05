@@ -12,7 +12,8 @@
  *   platform/zephyr/nvm_store.c hardwires Zephyr's NVS filesystem, which is
  *   architecturally unsound on STM32H7: `max-erase-time = 4000` (ms) per
  *   128 KB sector (this SoC's own devicetree binding) means a single
- *   reclamation-triggered erase can legitimately block for up to 4 seconds —
+ *   reclamation-triggered erase can legitimately block for seconds (see ERASE
+ *   TIME below) —
  *   40x this project's 100 ms ASIL-B watchdog window — and worse, on
  *   EVERY failed SecurityAccess attempt (core/uds_security.c writes
  *   NVM_KEY_SEC_STATE on every failure, by design, per EDS#211's
@@ -20,6 +21,13 @@
  *   attacker-controllable: enough bad keys eventually force a reclamation
  *   cycle. See #304's full analysis for the complete reasoning; this file
  *   is Stage 2 of the resolution path posted there.
+ *
+ * ERASE TIME (EDS#709): do not take the binding's 4000 ms as a bound. On one
+ *   NUCLEO-H753ZI (2026-12-05) the sector under bank 1, 0x081E0000, took
+ *   5.3 to 6.6 s to erase, also when blank; the one under bank 0 about 0.8 s.
+ *   Zephyr v3.7.0's STM32H7 flash driver gives up at twice max-erase-time,
+ *   8 s. Compaction into that bank, a first mount and nvm_store_erase_all()
+ *   block for as long as their erases take.
  *
  * DESIGN — two 128 KB banks, log-structured, erase decoupled from write:
  *   - Every write APPENDS a record (never an in-place update) to the
@@ -90,6 +98,20 @@ static uint8_t s_mock_flash[NVM_APPEND_MOCK_FLASH_SIZE];
  *  nvm_mock_set_write_block() (EDS#640: 128, the MCX N947's). */
 #define NVM_APPEND_WRITE_BLOCK      (8U)
 static size_t s_mock_write_block = NVM_APPEND_WRITE_BLOCK;
+static uint32_t s_mock_erase_count;
+/** Erases and writes left before the mock "loses power" and refuses both. */
+static uint32_t s_mock_ops_left = UINT32_MAX;
+
+static bool mock_has_power(void)
+{
+    if (s_mock_ops_left == 0U) {
+        return false;
+    }
+    if (s_mock_ops_left != UINT32_MAX) {
+        s_mock_ops_left--;
+    }
+    return true;
+}
 
 #else /* real Zephyr target */
 
@@ -267,6 +289,9 @@ static int raw_write(uint32_t rel_offset, const void *data, size_t len)
         ((len % s_mock_write_block) != 0U)) {
         return -1;
     }
+    if (!mock_has_power()) {
+        return -1;
+    }
     (void)memcpy(&s_mock_flash[rel_offset], data, len);
     return 0;
 #else
@@ -284,7 +309,11 @@ static int raw_erase(uint32_t rel_offset, size_t len)
     if ((rel_offset + len) > (uint32_t)sizeof(s_mock_flash)) {
         return -1;
     }
+    if (!mock_has_power()) {
+        return -1;
+    }
     (void)memset(&s_mock_flash[rel_offset], 0xFF, len);
+    s_mock_erase_count++;
     return 0;
 #else
     int rc;
@@ -750,10 +779,9 @@ uds_status_t nvm_store_init(const nvm_store_cfg_t *cfg)
     bank1_valid = read_bank_header(1U, &gen1);
 
     if (!bank0_valid && !bank1_valid) {
-        rc = full_wipe();
-        if (rc != UDS_STATUS_OK) {
-            return rc;
-        }
+        /* [EDS#709] Nothing to scan. The schema check below finds no record
+         * and does the one wipe; wiping here as well erased both banks twice. */
+        index_clear();
     } else {
         s_active_bank = (bank0_valid && (!bank1_valid || gen0 > gen1)) ? 0U : 1U;
         s_generation  = (s_active_bank == 0U) ? gen0 : gen1;
@@ -964,6 +992,8 @@ void nvm_mock_reset(void)
 {
     (void)memset(s_mock_flash, 0xFF, sizeof(s_mock_flash));
     s_mock_write_block = NVM_APPEND_WRITE_BLOCK;
+    s_mock_erase_count = 0U;
+    s_mock_ops_left = UINT32_MAX;
     index_clear();
     s_initialized  = false;
     s_active_bank  = 0U;
@@ -979,6 +1009,21 @@ void nvm_mock_deinit(void)
 void nvm_mock_set_write_block(size_t write_block)
 {
     s_mock_write_block = write_block;
+}
+
+uint32_t nvm_mock_erase_count(void)
+{
+    return s_mock_erase_count;
+}
+
+void nvm_mock_cut_power_after(uint32_t operations)
+{
+    s_mock_ops_left = operations;
+}
+
+void nvm_mock_restore_power(void)
+{
+    s_mock_ops_left = UINT32_MAX;
 }
 
 void nvm_mock_corrupt_byte(uint32_t byte_offset)

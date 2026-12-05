@@ -47,10 +47,14 @@ west build -b nucleo_h753zi $X -- -DDIAG_SKIP_CODEGEN=ON \
   -DEXTRA_DTC_OVERLAY_FILE=$X/boards/nucleo_h753zi/nucleo_h753zi.overlay
 ```
 
-**First start after a full erase (NUCLEO-H753ZI):** it can take about 14 s before
-the ECU answers, while the append NVM store mounts for the first time; a request
-sent meanwhile is not answered. Seen with `auth.conf` on 2026-12-04; later boots
-mount at once ([#709](https://github.com/Xaloqi/EDS/issues/709)).
+**First start after a full erase (NUCLEO-H753ZI):** it takes several seconds before
+the ECU answers, while the append NVM store mounts for the first time: 6.8 and
+7.1 s on two boots of one board with `auth.conf` (2026-12-05). v1.33.0 and
+earlier erased the partition twice and took 13.0 to 13.5 s. CAN requests sent
+meanwhile are not dropped: they are answered after the mount, too late for a
+tester's P2 timeout. Of five `3E 00` sent during the mount, four got
+`7F 3E 21` (busyRepeatRequest) and one `7E 00`. Later boots mount at once
+([#709](https://github.com/Xaloqi/EDS/issues/709)).
 
 **CAN FD:** add `$X/fd.conf` to `EXTRA_CONF_FILE` (`CONFIG_CAN_FD_MODE=y`). The
 example then opens its ISO-TP channel as an FD channel (TX_DL 64, bit rate switch

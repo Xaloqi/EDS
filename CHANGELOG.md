@@ -8,6 +8,13 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ---
 ## [Unreleased]
 
+### Fixed
+
+- **The append NVM store wiped a blank partition twice on its first mount** (#709). `nvm_store_init()` now erases each
+  bank once. On one NUCLEO-H753ZI `dual_transport_ecu` mounted in 6.8 and 7.1 s after a full erase, against
+  13.0–13.5 s for v1.33.0. The three example READMEs now say that requests sent during the first mount are answered
+  late, not dropped.
+
 ## [1.33.0] — 2026-12-05
 
 ### Changed

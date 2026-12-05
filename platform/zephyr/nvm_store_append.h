@@ -25,13 +25,14 @@ extern "C" {
  * @brief Register the watchdog instance to feed across this backend's one
  *        bounded bank-erase call (compaction, or first-boot formatting).
  *
- * OPTIONAL. Without it, compaction still works but a bank erase (this
- * hardware's own worst case: up to 4000 ms, STM32H7's documented
- * max-erase-time per 128 KB sector) is not bridged and may exceed a short
- * poll-loop watchdog window. Call once from main(), after diag_wdt_init()
- * and before nvm_store_init(), exactly like
- * platform/zephyr/zephyr_flash_ops.c's zephyr_flash_ops_set_wdt() (issue
- * #312) — the same pattern, applied to this file's own one erase call site.
+ * OPTIONAL. Without it, compaction still works but a bank erase (seconds on
+ * STM32H7: the devicetree max-erase-time is 4000 ms per 128 KB sector, and
+ * one NUCLEO-H753ZI sector took 5.3 to 6.6 s, EDS#709; Zephyr's driver times
+ * out at 8 s) is not bridged and may exceed a short poll-loop watchdog
+ * window. Call once from main(), after diag_wdt_init() and before
+ * nvm_store_init(), exactly like platform/zephyr/zephyr_flash_ops.c's
+ * zephyr_flash_ops_set_wdt() (issue #312) — the same pattern, applied to this
+ * file's own one erase call site.
  * Pass NULL to stop feeding.
  *
  * @param[in] wdt  Watchdog instance to feed, or NULL.

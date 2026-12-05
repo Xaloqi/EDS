@@ -436,11 +436,15 @@ On first boot, `main()` calls `boot_write_img_confirmed()`. Serial output
 <inf> safeboot_ecu: Diagnostics task started (stack: 4096 bytes, priority: 5).
 ```
 
-**The first start after a full erase is slower.** On a NUCLEO-H753ZI it can take
-about 14 s on first mount of the append NVM store (timed on
-`dual_transport_ecu`, 2026-12-04); this example took about 12 s before it was
-ready, and where that time goes was not pinned down
-([#709](https://github.com/Xaloqi/EDS/issues/709)). Later boots are quick.
+**The first start after a full erase is slower.** On a NUCLEO-H753ZI the first
+mount of the append NVM store takes several seconds: this example mounted 6.8 s
+after boot, twice, on one board (2026-12-05); v1.33.0 and earlier erased the
+partition twice and took about twice as long. The console stays silent until the
+mount ends. CAN requests sent meanwhile are not dropped: they are answered after
+the mount, too late for a tester's P2 timeout. Five `3E 00` sent during it got
+five `7E 00` together here; on `dual_transport_ecu` four got `7F 3E 21`
+(busyRepeatRequest) and one `7E 00`. Later boots are quick
+([#709](https://github.com/Xaloqi/EDS/issues/709)).
 
 ---
 
