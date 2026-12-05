@@ -4,7 +4,7 @@
 
 | Version | Security fixes |
 |---|---|
-| 1.32.x (current) | ✅ Yes |
+| 1.33.x (current) | ✅ Yes |
 | older | ❌ No — please upgrade |
 
 Only the current minor release receives security fixes. Pre-release and

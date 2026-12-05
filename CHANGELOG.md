@@ -8,34 +8,20 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ---
 ## [Unreleased]
 
-### Fixed
+## [1.33.0] — 2026-12-05
 
-- **Table-of-contents and cross-document links** (EDS#702). `docs/INTEGRATION_GUIDE.md` used `{#id}` heading
-  anchors, which GitHub prints as text and does not turn into link targets. Links now use GitHub's own heading
-  slugs ("Response pending" became a heading so it has one); two other broken anchors, in `README.md` and
-  `docs/Safety_Model.md`, are fixed too. Bookmarks to the old ids did not work on GitHub. CI now checks every
-  heading link between the repository's Markdown files (`scripts/verify_doc_anchors.py`).
+### Changed
 
-- **`SECURITY.md` supported versions** (EDS#701). The table listed 1.11.x as supported for critical fixes and
-  everything below 1.31 as unsupported. The policy is now stated once: only the current minor release receives
-  security fixes; for anything older, upgrade.
-
-- **MCUboot builds for `safeboot_ecu` on `nucleo_h743zi`** (EDS#690). Its overlay had no `boot_partition`, so README
-  step 1 failed (`undefined node label 'boot_partition'`) and the application linked at 0x0, where MCUboot belongs.
-  It now has the `nucleo_h753zi` table: MCUboot 256 KB, two 768 KB slots (512 KB largest install), NVM 256 KB. An
-  application previously flashed at 0x0 on that board has to be reflashed with MCUboot and a signed image. CI now
-  builds MCUboot with both board overlays. Built only; not run on a NUCLEO-H743ZI2.
-
-- **safeboot READMEs and first-start notes** (EDS#710, EDS#709). A refused older image logs
-  `Image 0 in slot 1 erased due to downgrade prevention`, not `insufficient version`, and MCUboot refuses a lower
-  version (an equal one is not refused). `safeboot_freertos_ecu`'s README records the 2026-12-04 bench run on a
-  NUCLEO-H753ZI (MCUboot steps 0 to 4) and what it did not cover (the UDS download path, a NUCLEO-H743ZI2). Three
-  READMEs say that the first start after a full erase on the NUCLEO-H753ZI can take about 14 s. Documentation only.
-
-- **Two status codes had the value 0x69** (EDS#711). `UDS_STATUS_ERR_AUTH_PROVIDER_ABSENT` is now 0x73;
-  `UDS_STATUS_ERR_NOT_SUPPORTED` keeps 0x69. Neither was in a release. `tests/unit_runnable/test_status_codes.c` makes
-  the compiler check that every `uds_status_t` value is distinct and that every enumerator is checked; it does not
-  compile on the header as it was.
+- **`safeboot_freertos_ecu` now needs a signed MCUboot image** (#319). A header-less, unsigned image, which the
+  previous release accepted, is refused with NRC 0x72, and RequestDownload accepts at most 640 KB. See the entry
+  under Added.
+- **`safeboot_ecu` on `nucleo_h743zi`: new partition table** (EDS#690). An application previously flashed at 0x0 on
+  that board has to be reflashed with MCUboot and a signed image.
+- **DoIP: a second tester is now read and answered while one is connected** (#409). A live first tester stays and the
+  second gets routing activation response 0x01; a dead one is replaced. A custom platform binding must honour
+  `timeout_ms = 0` in `tcp_accept()`.
+- **In a build with `CONFIG_EDS_AUTH`, a refused secured request answers NRC 0x34 instead of 0x33** (EDS#52) from a
+  source that is neither unlocked nor authenticated. Builds without it are unchanged.
 
 ### Added
 
@@ -113,7 +99,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   `doip_server_state_t`: `alive_checks_sent`, `testers_replaced`, `testers_refused`, `waiting_dropped`. Tests: seven
   lifecycle tests (`tests/unit_runnable/test_doip_lifecycle.c`, four red on main), and
   `scripts/doip_alive_check_probe.py` in the `doip-integration` job: two testers over the native\_sim TAP, one frozen
-  with `SIGSTOP` (a pulled cable without FIN/RST). Not yet run on hardware.
+  with `SIGSTOP` (a pulled cable without FIN/RST). On a NUCLEO-H753ZI, `basic_ecu_doip`, 2026-12-04, one run: probe
+  12/12, a live tester kept and the newcomer refused; a frozen tester replaced. A pulled cable was not run.
 
 - **safeboot\_freertos\_ecu: booted by MCUboot, signature and version checked before boot** (#319). On
   `nucleo_h743zi` the FreeRTOS image is linked at slot0 + a 0x400 MCUboot header (`boards/nucleo_h743zi/mcuboot.overlay`
@@ -132,7 +119,10 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   the same two residual limits (a version number, not a tamper-proof counter; a JTAG/SWD probe bypasses it);
   `qemu_cortex_m4` has no bootloader and stays CRC-only. The `nucleo_h743zi` build also gains the CMSIS include path
   its HAL needs, accepts Zephyr's `hal_stm32` layout, and its `Reset_Handler` now enables the FPU (CPACR) before C code
-  runs. **Built and verified in CI; not yet run on hardware** (README "Bench check").
+  runs. Verified in CI. On a NUCLEO-H753ZI, 2026-12-04, images loaded by a debug probe: a newer signed image swapped in,
+  confirmed itself and stayed after a reset; an unsigned one was refused; an older one was erased from slot1
+  (downgrade prevention). **The UDS download path (0x34, 0x36, 0x37) was not run on hardware**, nor was a
+  NUCLEO-H743ZI2.
 
 - **safeboot\_ecu: SecurityAccess keys from the application or from OTP, and a per-board entropy line** (#56, #670).
   `CONFIG_EDS_KEYS_PLACEHOLDER` (default, today's behaviour and warning), `CONFIG_EDS_KEYS_APP` (your
@@ -158,8 +148,9 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   file reads the STM32 UID, in the same byte order as Zephyr's. A short buffer is an error, never a truncated UID.
   The UID identifies the silicon and is not a secret. No DID returns it yet. Verified on the host with a mocked
   `hwinfo` (`tests/unit_runnable/test_device_uid.c`) and by CI builds of `basic_ecu` for frdm\_mcxn947 and
-  nucleo\_h743zi with the option on, checking the driver and both symbols are linked. Not yet compared against a
-  debug probe on a board. With the option on, `basic_ecu` logs the UID at boot for that comparison.
+  nucleo\_h743zi with the option on, checking the driver and both symbols are linked. Compared with a debug probe's
+  read on a FRDM-MCXN947 and a NUCLEO-H753ZI on 2026-12-04, one run each: the same words (in reverse order on the
+  NUCLEO). With the option on, `basic_ecu` logs the UID at boot for that comparison.
 
 - **SID 0x29 crypto provider** (#52, A1; no 0x29 service yet). `core/eds_auth_crypto.c` dispatches ECDSA-P256
   verification, SHA-256 (EDS's own by default) and challenge randomness (the 0x27 RNG callback by default) to a
@@ -228,7 +219,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - **FRDM-MCXN947: the base board overlay builds on Zephyr 4.4 and later again** (EDS#697). The device-UID node added
   for v3.7 (EDS#57) carried the label `uuid`, which 4.4 and 4.5 already define, so devicetree stopped on a duplicate
   label. The node has no label now; same address and size. Checked: `basic_ecu` with `CONFIG_EDS_HW_DEVICE_UID=y`
-  builds on v3.7.0 and v4.5.0 with `eds_platform_get_device_uid()` linked. Not read on a board here.
+  builds on v3.7.0 and v4.5.0 with `eds_platform_get_device_uid()` linked.
 
 - **Editing the key array is no longer offered as a way to supply production keys** (EDS#687). The notices in
   `core/uds_security_algo.c` (and `SECURITY.md`) suggested replacing `s_level_keys[]` in a controlled build; a
@@ -257,6 +248,55 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   The lock that follows a refused key (#56) is now `uds_security_algo_lock()` and does not count as a callback, so
   that start-up still refuses too; it replaces the unreleased `eds_keys_deny_all_derive()`. Host tests, build-gate
   probes and a run of the generated init in both cases (`tests/probe_step71_hsm.c`). Not run with a real HSM.
+
+- **Table-of-contents and cross-document links** (EDS#702). `docs/INTEGRATION_GUIDE.md` used `{#id}` heading
+  anchors, which GitHub prints as text and does not turn into link targets. Links now use GitHub's own heading
+  slugs ("Response pending" became a heading so it has one); two other broken anchors, in `README.md` and
+  `docs/Safety_Model.md`, are fixed too. Bookmarks to the old ids did not work on GitHub. CI now checks every
+  heading link between the repository's Markdown files (`scripts/verify_doc_anchors.py`).
+
+- **`SECURITY.md` supported versions** (EDS#701). The table listed 1.11.x as supported for critical fixes and
+  everything below 1.31 as unsupported. The policy is now stated once: only the current minor release receives
+  security fixes; for anything older, upgrade.
+
+- **MCUboot builds for `safeboot_ecu` on `nucleo_h743zi`** (EDS#690). Its overlay had no `boot_partition`, so README
+  step 1 failed (`undefined node label 'boot_partition'`) and the application linked at 0x0, where MCUboot belongs.
+  It now has the `nucleo_h753zi` table: MCUboot 256 KB, two 768 KB slots (512 KB largest install), NVM 256 KB. An
+  application previously flashed at 0x0 on that board has to be reflashed with MCUboot and a signed image. CI now
+  builds MCUboot with both board overlays. Built only; not run on a NUCLEO-H743ZI2.
+
+- **safeboot READMEs and first-start notes** (EDS#710, EDS#709). A refused older image logs
+  `Image 0 in slot 1 erased due to downgrade prevention`, not `insufficient version`, and MCUboot refuses a lower
+  version (an equal one is not refused). `safeboot_freertos_ecu`'s README records the 2026-12-04 bench run on a
+  NUCLEO-H753ZI (MCUboot steps 0 to 4) and what it did not cover (the UDS download path, a NUCLEO-H743ZI2). Three
+  READMEs say that the first start after a full erase on the NUCLEO-H753ZI can take about 14 s. Documentation only.
+
+- **Two status codes had the value 0x69** (EDS#711). `UDS_STATUS_ERR_AUTH_PROVIDER_ABSENT` is now 0x73;
+  `UDS_STATUS_ERR_NOT_SUPPORTED` keeps 0x69. Neither was in a release. `tests/unit_runnable/test_status_codes.c` makes
+  the compiler check that every `uds_status_t` value is distinct and that every enumerator is checked; it does not
+  compile on the header as it was.
+
+### EDS-toolchain (Developer and Professional ZIPs)
+
+- **`authentication:` configures SID 0x29 in the generated code** (EDS#52). The templates carry the root key, role OID
+  and role-to-level table into `uds_init.c`; without the block the output does not change. The MCP server explains
+  0x34 and the 0x29 NRCs, and the VS Code extension (1.6.3) has schema and hover text for the block.
+- **A development build without an RNG callback says so at boot** (EDS#674): the generated `uds_init.c` logs one
+  `LFSR seed fallback active` warning on Zephyr.
+- Step 7.1's generated comments name HSM offload (EDS#686). CI runs the whole test directory, and a skipped test
+  fails it unless it is listed with a reason.
+
+### Known
+
+- **FRDM-MCXN947, Zephyr v3.7: net TX buffers leak under DoIP load** (#678, EDS#703), with CAN traffic or without it;
+  that the DoIP-only loss has the same cause is likely and not verified. `basic_ecu_doip` and `dual_transport_ecu` set `CONFIG_NET_TC_TX_COUNT=1`; an application of your own
+  that uses DoIP on this board should set it too.
+- **SID 0x29 needs a hardware RNG.** On the FRDM-MCXN947 with Zephyr v3.7 every challenge is refused with NRC 0x59
+  (#670). Certificate validity dates are parsed but not checked.
+- **NUCLEO-H753ZI: the first start after a full erase takes about 14 s** (#709).
+- **DoIP: a second tester using the connected tester's source address is refused with 0x01**; 0x03 may be the right
+  code (#694, to be confirmed against ISO 13400-2).
+- Not covered: ReadDTCInformation 0x42 and 0x56 (#145), and per-DTC functional groups.
 
 ## [1.32.0] — 2026-11-29
 
