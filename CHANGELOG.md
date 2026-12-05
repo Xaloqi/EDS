@@ -12,6 +12,9 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- **A secure-boot build that lists EDS sources by hand needs one more file: `platform/uds_mcuboot_image_policy.c`**
+  (#319). The image policy moved there from `platform/zephyr/zephyr_mcuboot_image_policy.c`; without it the link fails
+  with `undefined reference to uds_mcuboot_image_policy_init`.
 - **`safeboot_freertos_ecu` now needs a signed MCUboot image** (#319). A header-less, unsigned image, which the
   previous release accepted, is refused with NRC 0x72, and RequestDownload accepts at most 640 KB. See the entry
   under Added.
