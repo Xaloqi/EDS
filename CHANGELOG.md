@@ -8,6 +8,17 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ---
 ## [Unreleased]
 
+### Changed
+
+- **Commercial licence §7: Developer-tier support is GitHub Issues and best-effort email**, still with no response
+  time guarantee, as the pricing page says. `INSTALL.md` and `docs/COMMERCIAL_ONBOARDING.md` say the same.
+
+### Fixed
+
+- `docs/COMMERCIAL_ONBOARDING.md` said the grace period after expiry is 30 days; the tools enforce 14. Its tier table
+  and ZIP contents also put the GUI and VS Code extension in the Professional tier only (both ship from Developer, as
+  licence §3 and the pricing page say) and listed `testgen.py` as free in the community repo (it needs a licence).
+
 ### Fixed
 
 - **The append NVM store wiped a blank partition twice on its first mount** (#709). `nvm_store_init()` now erases each

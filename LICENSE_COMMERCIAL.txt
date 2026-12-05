@@ -175,8 +175,8 @@ renewal obligation.
 
 7. SUPPORT
 
-Developer tier: community support via GitHub Issues only. No response
-time guarantee.
+Developer tier: support via GitHub Issues and best-effort email at
+contact@xaloqi.com. No response time guarantee.
 
 Professional tier: email support at contact@xaloqi.com. Initial
 response within 5 business days for issues affecting production use.
