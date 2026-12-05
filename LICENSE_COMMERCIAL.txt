@@ -1,6 +1,6 @@
 XALOQI EDS COMMERCIAL LICENSE
 Xaloqi Embedded Diagnostic Suite
-Version 1.0 — March 2026
+Version 1.1 — December 2026
 
 Copyright (c) 2026 Xaloqi
 © 2026 Xaloqi · c/o flexdienst – #20703 · Kurt-Schumacher-Straße 76 · 67663 Kaiserslautern · Germany
@@ -271,4 +271,4 @@ Website:               https://xaloqi.com
 
 END OF LICENSE
 
-Xaloqi EDS Commercial License v1.0 — March 2026
+Xaloqi EDS Commercial License v1.1 — December 2026

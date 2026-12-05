@@ -10,7 +10,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
-- **Commercial licence §7: Developer-tier support is GitHub Issues and best-effort email**, still with no response
+- **Commercial licence 1.1 (December 2026), §7: Developer-tier support is GitHub Issues and best-effort email**, still with no response
   time guarantee, as the pricing page says. `INSTALL.md` and `docs/COMMERCIAL_ONBOARDING.md` say the same.
 
 ### Fixed
