@@ -390,6 +390,18 @@ void nvm_mock_corrupt_byte(uint32_t byte_offset);
  * @param[in] write_block  Write block in bytes; set before nvm_store_init().
  */
 void nvm_mock_set_write_block(size_t write_block);
+
+/**
+ * @brief Number of bank erases the append backend's mock flash has performed.
+ *
+ * FOR HOST/TEST USE ONLY (NVM_STORE_HOST_MOCK builds). nvm_mock_reset()
+ * clears it. Only the append backend implements it (EDS#709).
+ * [MISRA 8.7] Prototype provided here so all callers have a visible
+ * declaration; guarded so the symbol is unreachable in production.
+ *
+ * @return Erase count since the last nvm_mock_reset().
+ */
+uint32_t nvm_mock_erase_count(void);
 #endif /* NVM_STORE_HOST_MOCK */
 
 #ifdef __cplusplus

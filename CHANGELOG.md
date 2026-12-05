@@ -8,6 +8,12 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ---
 ## [Unreleased]
 
+### Fixed
+
+- **The append NVM store wiped a blank partition twice on its first mount** (#709). `nvm_store_init()` now erases each
+  bank once. On one NUCLEO-H753ZI a local build of the same change mounted in 6.4 s after a full erase, against
+  13.0–13.5 s for v1.33.0.
+
 ## [1.33.0] — 2026-12-05
 
 ### Changed

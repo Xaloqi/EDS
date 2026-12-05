@@ -90,6 +90,7 @@ static uint8_t s_mock_flash[NVM_APPEND_MOCK_FLASH_SIZE];
  *  nvm_mock_set_write_block() (EDS#640: 128, the MCX N947's). */
 #define NVM_APPEND_WRITE_BLOCK      (8U)
 static size_t s_mock_write_block = NVM_APPEND_WRITE_BLOCK;
+static uint32_t s_mock_erase_count;
 
 #else /* real Zephyr target */
 
@@ -285,6 +286,7 @@ static int raw_erase(uint32_t rel_offset, size_t len)
         return -1;
     }
     (void)memset(&s_mock_flash[rel_offset], 0xFF, len);
+    s_mock_erase_count++;
     return 0;
 #else
     int rc;
@@ -750,10 +752,9 @@ uds_status_t nvm_store_init(const nvm_store_cfg_t *cfg)
     bank1_valid = read_bank_header(1U, &gen1);
 
     if (!bank0_valid && !bank1_valid) {
-        rc = full_wipe();
-        if (rc != UDS_STATUS_OK) {
-            return rc;
-        }
+        /* [EDS#709] Nothing to scan. The schema check below finds no record
+         * and does the one wipe; wiping here as well erased both banks twice. */
+        index_clear();
     } else {
         s_active_bank = (bank0_valid && (!bank1_valid || gen0 > gen1)) ? 0U : 1U;
         s_generation  = (s_active_bank == 0U) ? gen0 : gen1;
@@ -964,6 +965,7 @@ void nvm_mock_reset(void)
 {
     (void)memset(s_mock_flash, 0xFF, sizeof(s_mock_flash));
     s_mock_write_block = NVM_APPEND_WRITE_BLOCK;
+    s_mock_erase_count = 0U;
     index_clear();
     s_initialized  = false;
     s_active_bank  = 0U;
@@ -979,6 +981,11 @@ void nvm_mock_deinit(void)
 void nvm_mock_set_write_block(size_t write_block)
 {
     s_mock_write_block = write_block;
+}
+
+uint32_t nvm_mock_erase_count(void)
+{
+    return s_mock_erase_count;
 }
 
 void nvm_mock_corrupt_byte(uint32_t byte_offset)

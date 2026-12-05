@@ -42,6 +42,7 @@
  *   TC-009  [EDS#640] 128-byte write block (MCX N947): round trip and re-init
  *   TC-010  [EDS#640] 128-byte write block: largest record through compaction
  *   TC-011  [EDS#640] a write block above the supported maximum is refused
+ *   TC-012  [EDS#709] first init of a blank partition erases each bank once
  *
  * REGRESSION PROOF: TC-005 is written specifically to catch the real bug
  * found on hardware during this issue's own hardware-verification pass —
@@ -320,6 +321,20 @@ ZTEST(nvm_store_append, test_write_block_too_large_rejected)
     zassert_false(nvm_store_is_ready(), "");
 }
 
+/* TC-012 [EDS#709]: a blank partition needs one wipe, so one erase per bank.
+ * On the NUCLEO-H753ZI each extra erase is seconds of start-up. */
+ZTEST(nvm_store_append, test_blank_partition_erased_once)
+{
+    zassert_equal(UDS_STATUS_OK, nvm_store_init(&s_cfg), "");
+    zassert_equal(2U, nvm_mock_erase_count(),
+                  "first init of a blank partition must erase each bank once");
+
+    /* The next boot finds the schema record and erases nothing. */
+    nvm_mock_deinit();
+    zassert_equal(UDS_STATUS_OK, nvm_store_init(&s_cfg), "");
+    zassert_equal(2U, nvm_mock_erase_count(), "a mounted store must not be erased");
+}
+
 /* ==========================================================================
  * run_all_tests
  * ========================================================================== */
@@ -337,4 +352,5 @@ void run_all_tests(void)
     RUN_TEST(nvm_store_append__test_write_block_128_roundtrip_and_reinit);
     RUN_TEST(nvm_store_append__test_write_block_128_max_record_compaction);
     RUN_TEST(nvm_store_append__test_write_block_too_large_rejected);
+    RUN_TEST(nvm_store_append__test_blank_partition_erased_once);
 }
