@@ -402,6 +402,27 @@ void nvm_mock_set_write_block(size_t write_block);
  * @return Erase count since the last nvm_mock_reset().
  */
 uint32_t nvm_mock_erase_count(void);
+
+/**
+ * @brief Cut the append backend's mock power after a number of flash operations.
+ *
+ * FOR HOST/TEST USE ONLY (NVM_STORE_HOST_MOCK builds). The next @p operations
+ * erases and writes succeed; every one after them fails and leaves the mock
+ * flash unchanged, until nvm_mock_restore_power() or nvm_mock_reset().
+ * Reads are unaffected. Only the append backend implements it (EDS#709).
+ * [MISRA 8.7] Prototype provided here so all callers have a visible
+ * declaration; guarded so the symbol is unreachable in production.
+ *
+ * @param[in] operations  Erases plus writes still allowed.
+ */
+void nvm_mock_cut_power_after(uint32_t operations);
+
+/**
+ * @brief Undo nvm_mock_cut_power_after(). Same restrictions.
+ * [MISRA 8.7] Prototype provided here so all callers have a visible
+ * declaration; guarded so the symbol is unreachable in production.
+ */
+void nvm_mock_restore_power(void);
 #endif /* NVM_STORE_HOST_MOCK */
 
 #ifdef __cplusplus

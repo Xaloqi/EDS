@@ -43,6 +43,10 @@
  *   TC-010  [EDS#640] 128-byte write block: largest record through compaction
  *   TC-011  [EDS#640] a write block above the supported maximum is refused
  *   TC-012  [EDS#709] first init of a blank partition erases each bank once
+ *   TC-013  [EDS#709] power lost after the first wipe, before the schema
+ *           record: the next init wipes once, mounts, and the store works
+ *   TC-014  [EDS#709] power lost after the schema record, before the first
+ *           data record: the next init mounts without erasing
  *
  * REGRESSION PROOF: TC-005 is written specifically to catch the real bug
  * found on hardware during this issue's own hardware-verification pass —
@@ -335,6 +339,72 @@ ZTEST(nvm_store_append, test_blank_partition_erased_once)
     zassert_equal(2U, nvm_mock_erase_count(), "a mounted store must not be erased");
 }
 
+/* A first init is, in order: erase bank 1, its header, erase bank 0, its
+ * header, then the schema record. */
+#define OPS_FIRST_WIPE     (4U)
+#define OPS_SCHEMA_RECORD  (1U)
+
+/* Boot after a power cut: RAM state gone, flash as it was left. */
+static void reboot_with_power(void)
+{
+    nvm_mock_deinit();
+    nvm_mock_restore_power();
+}
+
+static void assert_store_usable_across_reboot(void)
+{
+    uint8_t  written = 0x5AU;
+    uint8_t  readback = 0U;
+    uint32_t erases = nvm_mock_erase_count();
+
+    zassert_equal(UDS_STATUS_OK,
+                  nvm_store_write(NVM_KEY_LIFECYCLE_CNT, &written, sizeof(written)), "");
+    nvm_mock_deinit();
+    zassert_equal(UDS_STATUS_OK, nvm_store_init(&s_cfg), "");
+    zassert_equal(UDS_STATUS_OK,
+                  nvm_store_read(NVM_KEY_LIFECYCLE_CNT, &readback, sizeof(readback), NULL), "");
+    zassert_equal(written, readback, "");
+    zassert_equal(erases, nvm_mock_erase_count(), "a mounted store must not be erased");
+}
+
+/* TC-013 [EDS#709] */
+ZTEST(nvm_store_append, test_power_lost_before_schema_record)
+{
+    uint32_t erases;
+
+    nvm_mock_cut_power_after(OPS_FIRST_WIPE);
+    zassert_equal(UDS_STATUS_ERR_PLATFORM, nvm_store_init(&s_cfg), "");
+    zassert_false(nvm_store_is_ready(), "");
+    zassert_equal(2U, nvm_mock_erase_count(), "both banks were wiped before the cut");
+
+    reboot_with_power();
+    erases = nvm_mock_erase_count();
+    zassert_equal(UDS_STATUS_OK, nvm_store_init(&s_cfg), "");
+    zassert_equal(erases + 2U, nvm_mock_erase_count(), "recovery is one wipe");
+    assert_store_usable_across_reboot();
+}
+
+/* TC-014 [EDS#709] */
+ZTEST(nvm_store_append, test_power_lost_before_first_data_record)
+{
+    uint8_t  value = 0x11U;
+    uint8_t  readback;
+    uint32_t erases;
+
+    nvm_mock_cut_power_after(OPS_FIRST_WIPE + OPS_SCHEMA_RECORD);
+    zassert_equal(UDS_STATUS_OK, nvm_store_init(&s_cfg), "");
+    zassert_equal(UDS_STATUS_ERR_PLATFORM,
+                  nvm_store_write(NVM_KEY_LIFECYCLE_CNT, &value, sizeof(value)), "");
+
+    reboot_with_power();
+    erases = nvm_mock_erase_count();
+    zassert_equal(UDS_STATUS_OK, nvm_store_init(&s_cfg), "");
+    zassert_equal(erases, nvm_mock_erase_count(), "the schema record is there: no wipe");
+    zassert_equal(UDS_STATUS_ERR_DID_NOT_FOUND,
+                  nvm_store_read(NVM_KEY_LIFECYCLE_CNT, &readback, sizeof(readback), NULL), "");
+    assert_store_usable_across_reboot();
+}
+
 /* ==========================================================================
  * run_all_tests
  * ========================================================================== */
@@ -353,4 +423,6 @@ void run_all_tests(void)
     RUN_TEST(nvm_store_append__test_write_block_128_max_record_compaction);
     RUN_TEST(nvm_store_append__test_write_block_too_large_rejected);
     RUN_TEST(nvm_store_append__test_blank_partition_erased_once);
+    RUN_TEST(nvm_store_append__test_power_lost_before_schema_record);
+    RUN_TEST(nvm_store_append__test_power_lost_before_first_data_record);
 }

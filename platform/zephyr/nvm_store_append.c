@@ -91,6 +91,19 @@ static uint8_t s_mock_flash[NVM_APPEND_MOCK_FLASH_SIZE];
 #define NVM_APPEND_WRITE_BLOCK      (8U)
 static size_t s_mock_write_block = NVM_APPEND_WRITE_BLOCK;
 static uint32_t s_mock_erase_count;
+/** Erases and writes left before the mock "loses power" and refuses both. */
+static uint32_t s_mock_ops_left = UINT32_MAX;
+
+static bool mock_has_power(void)
+{
+    if (s_mock_ops_left == 0U) {
+        return false;
+    }
+    if (s_mock_ops_left != UINT32_MAX) {
+        s_mock_ops_left--;
+    }
+    return true;
+}
 
 #else /* real Zephyr target */
 
@@ -268,6 +281,9 @@ static int raw_write(uint32_t rel_offset, const void *data, size_t len)
         ((len % s_mock_write_block) != 0U)) {
         return -1;
     }
+    if (!mock_has_power()) {
+        return -1;
+    }
     (void)memcpy(&s_mock_flash[rel_offset], data, len);
     return 0;
 #else
@@ -283,6 +299,9 @@ static int raw_erase(uint32_t rel_offset, size_t len)
 {
 #if defined(NVM_STORE_HOST_MOCK)
     if ((rel_offset + len) > (uint32_t)sizeof(s_mock_flash)) {
+        return -1;
+    }
+    if (!mock_has_power()) {
         return -1;
     }
     (void)memset(&s_mock_flash[rel_offset], 0xFF, len);
@@ -966,6 +985,7 @@ void nvm_mock_reset(void)
     (void)memset(s_mock_flash, 0xFF, sizeof(s_mock_flash));
     s_mock_write_block = NVM_APPEND_WRITE_BLOCK;
     s_mock_erase_count = 0U;
+    s_mock_ops_left = UINT32_MAX;
     index_clear();
     s_initialized  = false;
     s_active_bank  = 0U;
@@ -986,6 +1006,16 @@ void nvm_mock_set_write_block(size_t write_block)
 uint32_t nvm_mock_erase_count(void)
 {
     return s_mock_erase_count;
+}
+
+void nvm_mock_cut_power_after(uint32_t operations)
+{
+    s_mock_ops_left = operations;
+}
+
+void nvm_mock_restore_power(void)
+{
+    s_mock_ops_left = UINT32_MAX;
 }
 
 void nvm_mock_corrupt_byte(uint32_t byte_offset)
