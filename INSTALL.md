@@ -624,7 +624,7 @@ A 14-day grace period applies after expiry before codegen stops working.
 ## Support
 
 **Email:** contact@xaloqi.com  
-**Response time:** Developer — community support via GitHub Issues, no
+**Response time:** Developer — GitHub Issues and best-effort email, no
 response-time guarantee. Professional — initial response within 5 business
 days for issues affecting production use.  
 These are the terms in `LICENSE_COMMERCIAL.txt` §Support, which governs.  

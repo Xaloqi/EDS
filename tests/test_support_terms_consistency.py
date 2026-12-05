@@ -116,3 +116,18 @@ def test_support_mailbox_is_consistent() -> None:
         "these files route customers to support@xaloqi.com; every other "
         f"document and the website use contact@xaloqi.com: {offenders}"
     )
+
+
+#: Enforced by the commercial licence check (GRACE_PERIOD_DAYS), which is not
+#: in this repository, so the number is pinned here.
+_GRACE_DAYS = "14"
+_GRACE = re.compile(r"(\d+)[- ]day\s+grace", re.IGNORECASE)
+
+
+@pytest.mark.parametrize("rel", _CUSTOMER_DOCS)
+def test_grace_period_matches_the_enforced_one(rel: str) -> None:
+    path = _REPO_ROOT / rel
+    if not path.is_file():
+        pytest.skip(f"{rel} not present in this checkout")
+    bad = set(_GRACE.findall(path.read_text(encoding="utf-8"))) - {_GRACE_DAYS}
+    assert not bad, f"{rel} states a grace period of {sorted(bad)} days, not {_GRACE_DAYS}"

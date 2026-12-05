@@ -15,20 +15,16 @@ After purchase you will have received a download link containing a ZIP file.
 ### Developer license ZIP contents
 
 ```
-xaloqi-eds-developer-v1.13.0.zip
+xaloqi-eds-developer-vX.Y.Z.zip
 ├── tools/
 │   ├── _license.py          ← License validation module (required for codegen)
-│   └── templates/           ← Jinja2 templates for all generated C/H files
-│       ├── did_handlers.c.j2
-│       ├── did_handlers.h.j2
-│       ├── did_safety_wrappers.c.j2
-│       ├── did_safety_wrappers.h.j2
-│       ├── generated_config.h.j2
-│       ├── safety_config.h.j2
-│       ├── routine_handlers.c.j2
-│       ├── routine_handlers.h.j2
-│       ├── uds_init.c.j2
-│       └── uds_init.h.j2
+│   ├── templates/           ← Jinja2 templates for all generated C/H files
+│   └── ...                  ← testgen, ARXML importer, MCP server, AI CLI
+├── gui/                     ← React/TypeScript live ECU dashboard + YAML configurator
+├── ide/
+│   └── vscode-extension/    ← VS Code extension (YAML validation, hover docs, Run Codegen)
+├── examples/                ← Example ECUs
+├── INSTALL.md               ← Installation steps and the full file list
 └── YOUR_LICENSE_KEY.txt     ← Your personal JWT license key
 ```
 
@@ -37,14 +33,9 @@ xaloqi-eds-developer-v1.13.0.zip
 Everything in Developer, plus:
 
 ```
-xaloqi-eds-professional-v1.13.0.zip
-├── tools/
-│   ├── _license.py
-│   └── templates/           ← Same Jinja2 templates
-├── gui/                     ← React/TypeScript live ECU dashboard + YAML configurator
-├── ide/
-│   └── vscode-extension/    ← VS Code extension (YAML validation, hover docs, Run Codegen)
-└── YOUR_LICENSE_KEY.txt
+xaloqi-eds-professional-vX.Y.Z.zip
+├── harness/                 ← Integration test harness
+└── safety_docs/             ← Safety documentation package
 ```
 
 ### TestLab (xaloqi-tester)
@@ -214,12 +205,12 @@ name: `XALOQI_LICENSE_KEY`, value: the full JWT string).
 |---|:---:|:---:|:---:|
 | UDS/ISO-TP C runtime stack | ✓ | ✓ | ✓ |
 | `codegen.py` (community mode — no templates) | ✓ | ✓ | ✓ |
-| `testgen.py` (pytest + CANoe CAPL generation) | ✓ | ✓ | ✓ |
+| `testgen.py` (pytest + CANoe CAPL generation) | — | ✓ | ✓ |
 | Jinja2 templates (`--safety-wrappers`, ASIL-B-oriented output) | — | ✓ | ✓ |
 | License key + offline activation | — | ✓ | ✓ |
 | All 12 ECU examples with pre-committed generated output | ✓ | ✓ | ✓ |
-| GUI YAML configurator + live ECU dashboard | — | — | ✓ |
-| VS Code extension (inline validation, Run Codegen) | — | — | ✓ |
+| GUI YAML configurator + live ECU dashboard | — | ✓ | ✓ |
+| VS Code extension (inline validation, Run Codegen) | — | ✓ | ✓ |
 | Priority email support | — | — | ✓ |
 | xaloqi-tester (TestLab, real hardware testing) | — | add-on | add-on |
 
@@ -250,7 +241,7 @@ with no diagnostic-layer protection.
 
 ---
 
-## Professional Tier — GUI Setup
+## GUI Setup (Developer and Professional)
 
 ```bash
 cd gui
@@ -269,7 +260,7 @@ For connecting to a real ECU binary, see the bridge `--help` output.
 
 ---
 
-## Professional Tier — VS Code Extension
+## VS Code Extension (Developer and Professional)
 
 ```bash
 cd ide/vscode-extension
@@ -341,7 +332,7 @@ folder to `tools/`.
   templates, or the GUI/VS Code extension source to third parties.
 - **Generated output:** C files produced by codegen (everything in `generated/`) are
   yours — no restrictions on use, redistribution, or embedding in commercial firmware.
-- **Annual renewal:** keys expire after 12 months. A 30-day grace period allows
+- **Annual renewal:** keys expire after 12 months. A 14-day grace period allows
   continued use while you renew.
 
 For the full license text, see the `LICENSE_COMMERCIAL.txt` file included in your ZIP.
@@ -351,6 +342,8 @@ For the full license text, see the `LICENSE_COMMERCIAL.txt` file included in you
 ## Support
 
 - **Email:** contact@xaloqi.com
+- **Developer tier:** GitHub Issues and best-effort email, no response-time
+  guarantee (`LICENSE_COMMERCIAL.txt` §Support)
 - **GitHub Issues (community/bugs):** [github.com/Xaloqi/EDS/issues](https://github.com/Xaloqi/EDS/issues)
 - **Professional tier:** priority email support — initial response within 5
   business days for issues affecting production use
