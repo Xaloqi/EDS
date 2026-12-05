@@ -12,7 +12,8 @@
  *   platform/zephyr/nvm_store.c hardwires Zephyr's NVS filesystem, which is
  *   architecturally unsound on STM32H7: `max-erase-time = 4000` (ms) per
  *   128 KB sector (this SoC's own devicetree binding) means a single
- *   reclamation-triggered erase can legitimately block for up to 4 seconds —
+ *   reclamation-triggered erase can legitimately block for seconds (see ERASE
+ *   TIME below) —
  *   40x this project's 100 ms ASIL-B watchdog window — and worse, on
  *   EVERY failed SecurityAccess attempt (core/uds_security.c writes
  *   NVM_KEY_SEC_STATE on every failure, by design, per EDS#211's
@@ -20,6 +21,13 @@
  *   attacker-controllable: enough bad keys eventually force a reclamation
  *   cycle. See #304's full analysis for the complete reasoning; this file
  *   is Stage 2 of the resolution path posted there.
+ *
+ * ERASE TIME (EDS#709): do not take the binding's 4000 ms as a bound. On one
+ *   NUCLEO-H753ZI (2026-12-05) the sector under bank 1, 0x081E0000, took
+ *   5.3 to 6.6 s to erase, also when blank; the one under bank 0 about 0.8 s.
+ *   Zephyr v3.7.0's STM32H7 flash driver gives up at twice max-erase-time,
+ *   8 s. Compaction into that bank, a first mount and nvm_store_erase_all()
+ *   block for as long as their erases take.
  *
  * DESIGN — two 128 KB banks, log-structured, erase decoupled from write:
  *   - Every write APPENDS a record (never an in-place update) to the

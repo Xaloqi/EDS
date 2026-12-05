@@ -40,7 +40,7 @@ extern "C" {
  * Call after diag_wdt_init() and before uds_generated_init().
  *
  * @param[in] wdt  Watchdog to feed across the append backend's bank erase
- *                 (up to 4 s on STM32H7), or NULL if the example arms none.
+ *                 (seconds on STM32H7, EDS#709), or NULL if the example arms none.
  *                 Ignored by the other backends.
  * @return UDS_STATUS_OK, or the status nvm_store_init() or the flash page
  *         lookup returned.
