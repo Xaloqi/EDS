@@ -8,6 +8,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ---
 ## [Unreleased]
 
+## [1.33.1] — 2026-12-06
+
 ### Security
 
 - **The SecurityAccess attempt-counter and lockout record could be lost or rolled back** (GHSA-2hrj-mpvq-96pc),
