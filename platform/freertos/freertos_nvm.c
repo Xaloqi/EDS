@@ -332,15 +332,15 @@ uds_status_t nvm_store_erase_all(void)
      * lockout record as an unreviewed side effect of a diagnostics-related
      * reset. Formerly included [EDS#211]; removed here, not renamed.
      *
-     * MAINTENANCE: unlike the Zephyr/mock backends (which wipe everything
-     * and restore NVM_KEY_SEC_STATE by exception), this backend wipes by
-     * explicit allowlist. A new NVM_KEY_* added to nvm_store.h that should
+     * MAINTENANCE: like the Zephyr NVS and customer-ops paths, this backend
+     * wipes by explicit allowlist. A new NVM_KEY_* added to nvm_store.h that should
      * be diagnostics-resettable must be added here too, or it silently
      * survives every FreeRTOS erase_all() call. */
     uint16_t     keys[] = {
         (uint16_t)NVM_KEY_DTC_MIRROR,
         (uint16_t)NVM_KEY_SESSION_STATS,
         (uint16_t)NVM_KEY_LIFECYCLE_CNT,
+        (uint16_t)NVM_KEY_DTC_RECORDS,
         (uint16_t)NVM_KEY_SCHEMA_VERSION,
     };
     uint8_t      i;

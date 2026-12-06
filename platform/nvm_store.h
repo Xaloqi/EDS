@@ -306,6 +306,26 @@ uds_status_t nvm_store_delete(uint16_t key);
  * Factory-reset the NVM partition — clears all diagnostics-related
  * persistent data. Must not be called during normal operation.
  *
+ * What is cleared depends on the backend. The append backend
+ * (platform/zephyr/nvm_store_append.c) drops every record but
+ * NVM_KEY_SEC_STATE and the schema version; the dropped bytes stay in flash,
+ * unreachable, until its next rewrite erases that bank. The built-in Zephyr
+ * NVS backend deletes the EDS keys NVM_KEY_DTC_MIRROR,
+ * NVM_KEY_SESSION_STATS, NVM_KEY_LIFECYCLE_CNT and NVM_KEY_DTC_RECORDS, not
+ * keys an application adds. The customer-ops paths (Zephyr and FreeRTOS)
+ * overwrite NVM_KEY_DTC_MIRROR, NVM_KEY_SESSION_STATS,
+ * NVM_KEY_LIFECYCLE_CNT and NVM_KEY_DTC_RECORDS, rewrite the schema version,
+ * and likewise leave an application's own keys.
+ *
+ * An integrator who keeps keys of their own in the built-in NVS or a
+ * customer-ops backend deletes them with nvm_store_delete(). On the append
+ * backend erased records remain physically in flash until a later rewrite
+ * erases that bank: erase_all() is not a secure erase.
+ *
+ * Power loss during the call: the append and NVS backends leave
+ * NVM_KEY_SEC_STATE as it was; the other records may be partly cleared on
+ * NVS. On the customer-ops paths that depends on the customer's driver.
+ *
  * [#280] NVM_KEY_SEC_STATE (the SecurityAccess attempt-counter/lockout
  * record, EDS#211) is deliberately EXCLUDED and survives this call. This
  * primitive has no authorization concept of its own — it is a plain C
@@ -423,7 +443,30 @@ void nvm_mock_cut_power_after(uint32_t operations);
  * declaration; guarded so the symbol is unreachable in production.
  */
 void nvm_mock_restore_power(void);
+
+/**
+ * @brief Lose power in the middle of the append backend mock's next write.
+ *
+ * FOR HOST/TEST USE ONLY (NVM_STORE_HOST_MOCK builds). Only the first
+ * @p bytes of that write reach the mock flash, it fails, and every later
+ * erase and write fails until nvm_mock_restore_power() or nvm_mock_reset().
+ * [MISRA 8.7] Prototype provided here so all callers have a visible
+ * declaration; guarded so the symbol is unreachable in production.
+ *
+ * @param[in] bytes  Bytes that reach flash; use whole write blocks.
+ */
+void nvm_mock_tear_next_write(size_t bytes);
 #endif /* NVM_STORE_HOST_MOCK */
+
+#if defined(EDS_TEST_HOOKS) && !defined(NVM_STORE_HOST_MOCK)
+/**
+ * @brief Drop the built-in NVS backend's RAM state, as a reboot does.
+ *
+ * FOR HOST/TEST USE ONLY (EDS_TEST_HOOKS builds of platform/zephyr/nvm_store.c
+ * against tests/fakes/nvs/). Not defined in a production build.
+ */
+void nvm_store_test_reboot(void);
+#endif
 
 #ifdef __cplusplus
 }

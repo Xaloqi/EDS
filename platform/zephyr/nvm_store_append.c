@@ -35,8 +35,11 @@
  *     flash write-block size.
  *   - When the active bank fills, COMPACTION copies the current live set
  *     (a handful of keys, comfortably under 1 KB total — see nvm_store.h's
- *     key list) forward into the other bank, which is erased first. That
- *     erase is the only one this file ever performs, is exactly ONE
+ *     key list) forward into the other bank, which is erased first, and
+ *     writes that bank's header last, so the old bank stays active until the
+ *     copy is complete. nvm_store_erase_all() works the same way, carrying
+ *     over only the schema record and NVM_KEY_SEC_STATE. That erase is
+ *     exactly ONE
  *     bounded physical-sector erase (this hardware's own erase-block-size
  *     equals one whole bank), and is bridged across the watchdog with the
  *     same k_timer technique platform/zephyr/zephyr_flash_ops.c uses for
@@ -101,6 +104,9 @@ static size_t s_mock_write_block = NVM_APPEND_WRITE_BLOCK;
 static uint32_t s_mock_erase_count;
 /** Erases and writes left before the mock "loses power" and refuses both. */
 static uint32_t s_mock_ops_left = UINT32_MAX;
+/** Bytes of the next write that reach flash before power is lost; SIZE_MAX:
+ *  the next write is not torn. */
+static size_t s_mock_tear_bytes = SIZE_MAX;
 
 static bool mock_has_power(void)
 {
@@ -255,7 +261,8 @@ static uint8_t s_scratch_append_record[NVM_APPEND_MAX_PADDED_RECORD];
 static uint8_t s_scratch_compact_record[NVM_APPEND_MAX_PADDED_RECORD];
 static uint8_t s_scratch_write_compare[NVM_MAX_RECORD_BYTES];
 static uint8_t s_scratch_read_payload[NVM_MAX_RECORD_BYTES];
-static uint8_t s_scratch_erase_all_sec_state[NVM_MAX_RECORD_BYTES];
+/** Record offsets in the bank being built, applied to s_index on commit. */
+static uint32_t s_new_offsets[NVM_APPEND_MAX_KEYS];
 
 /* --------------------------------------------------------------------------
  * Raw flash I/O — the only host/target split in this file.
@@ -290,6 +297,21 @@ static int raw_write(uint32_t rel_offset, const void *data, size_t len)
         return -1;
     }
     if (!mock_has_power()) {
+        return -1;
+    }
+    /* Real flash refuses to program bytes that are not erased (the STM32H7
+     * driver returns -EIO). */
+    for (size_t i = 0U; i < len; i++) {
+        if (s_mock_flash[rel_offset + i] != 0xFFU) {
+            return -1;
+        }
+    }
+    if (s_mock_tear_bytes != SIZE_MAX) {
+        size_t part = (s_mock_tear_bytes < len) ? s_mock_tear_bytes : len;
+
+        (void)memcpy(&s_mock_flash[rel_offset], data, part);
+        s_mock_tear_bytes = SIZE_MAX;
+        s_mock_ops_left = 0U;
         return -1;
     }
     (void)memcpy(&s_mock_flash[rel_offset], data, len);
@@ -527,6 +549,33 @@ static uint32_t scan_bank(uint8_t bank)
     return offset;
 }
 
+/** True if the flash a next record would go to, up to one largest record
+ *  from `offset`, reads as erased. A read error (a half-programmed flash word
+ *  on the STM32H7) counts as not erased. */
+static bool tail_is_erased(uint8_t bank, uint32_t offset)
+{
+    uint8_t *buf = s_scratch_compact_record;
+    uint32_t len;
+    uint32_t i;
+
+    if (offset >= s_cfg.sector_size) {
+        return true;
+    }
+    len = s_cfg.sector_size - offset;
+    if (len > (uint32_t)NVM_APPEND_MAX_PADDED_RECORD) {
+        len = (uint32_t)NVM_APPEND_MAX_PADDED_RECORD;
+    }
+    if (raw_read(bank_base(bank) + offset, buf, len) != 0) {
+        return false;
+    }
+    for (i = 0U; i < len; i++) {
+        if (buf[i] != 0xFFU) {
+            return false;
+        }
+    }
+    return true;
+}
+
 static bool read_bank_header(uint8_t bank, uint32_t *out_generation)
 {
     uint8_t hdr[NVM_APPEND_HEADER_SLOT];
@@ -564,9 +613,9 @@ static int write_bank_header(uint8_t bank, uint32_t generation)
     return raw_write(bank_base(bank), hdr, (size_t)header_slot());
 }
 
-/** Formats `bank` as a fresh, empty, active bank at `generation`: erase,
- *  then write its header. The one erase call this backend ever makes
- *  outside of compact_if_needed(). */
+/** Formats `bank` as a fresh, empty bank at `generation`: erase, then write
+ *  its header. For full_wipe() only: a bank that must carry records over is
+ *  built by rewrite_into_other_bank(), which writes the header last. */
 static uds_status_t format_bank(uint8_t bank, uint32_t generation)
 {
     if (raw_erase(bank_base(bank), (size_t)s_cfg.sector_size) != 0) {
@@ -578,10 +627,16 @@ static uds_status_t format_bank(uint8_t bank, uint32_t generation)
     return UDS_STATUS_OK;
 }
 
+/** Which live records rewrite_into_other_bank() carries over. */
+typedef enum {
+    NVM_APPEND_KEEP_ALL,        /**< Compaction. */
+    NVM_APPEND_KEEP_PROTECTED   /**< erase_all(): schema and NVM_KEY_SEC_STATE. */
+} nvm_append_keep_t;
+
 /** Forward declaration — defined below append_record(), which must call it
  *  when the active bank is full. See that function's own doc comment for
  *  why it is not defined earlier instead. */
-static uds_status_t nvm_store_append_compact_internal(void);
+static uds_status_t rewrite_into_other_bank(nvm_append_keep_t keep);
 
 /** Appends one record (data/tombstone) to the active bank, compacting
  *  first if it would not otherwise fit. On return the record has been
@@ -598,7 +653,7 @@ static uds_status_t append_record(uint16_t key, const void *data, uint16_t len,
     nvm_index_entry_t *e;
 
     if ((s_write_cursor + needed) > s_cfg.sector_size) {
-        uds_status_t rc = nvm_store_append_compact_internal();
+        uds_status_t rc = rewrite_into_other_bank(NVM_APPEND_KEEP_ALL);
         if (rc != UDS_STATUS_OK) {
             return rc;
         }
@@ -634,6 +689,9 @@ static uds_status_t append_record(uint16_t key, const void *data, uint16_t len,
     }
 
     if (raw_write(bank_base(s_active_bank) + s_write_cursor, buf, needed) != 0) {
+        /* Part of the record may have reached flash, which cannot be
+         * programmed again: the next write rewrites into the other bank. */
+        s_write_cursor = s_cfg.sector_size;
         return UDS_STATUS_ERR_PLATFORM;
     }
 
@@ -652,29 +710,37 @@ static uds_status_t append_record(uint16_t key, const void *data, uint16_t len,
     return UDS_STATUS_OK;
 }
 
-/** Copies the current live set into the other bank (freshly erased), then
- *  makes it active. Declared here, defined below append_record() since it
- *  calls raw_read/raw_write directly rather than through append_record()
- *  (it must preserve each record's ORIGINAL bytes/CRC verbatim, not
- *  re-derive them — copying, not re-writing). */
-static uds_status_t nvm_store_append_compact_internal(void)
+static bool record_is_kept(uint16_t key, nvm_append_keep_t keep)
+{
+    return (keep == NVM_APPEND_KEEP_ALL) ||
+           (key == (uint16_t)NVM_KEY_SCHEMA_VERSION) ||
+           (key == (uint16_t)NVM_KEY_SEC_STATE);
+}
+
+/** Copies the kept live records into the other bank (freshly erased), then
+ *  makes it active. The new bank's header, which is what makes it the active
+ *  one at the next boot, is written LAST: a power loss or a failure at any
+ *  earlier point leaves the old bank, and the in-RAM index, as they were.
+ *  Declared here, defined below append_record() since it calls
+ *  raw_read/raw_write directly rather than through append_record() (it must
+ *  preserve each record's ORIGINAL bytes/CRC verbatim, not re-derive them —
+ *  copying, not re-writing). */
+static uds_status_t rewrite_into_other_bank(nvm_append_keep_t keep)
 {
     uint8_t  other_bank = (uint8_t)(1U - s_active_bank);
     uint32_t new_generation = s_generation + 1U;
     uint32_t new_cursor = header_slot();
     uint32_t i;
-    uds_status_t rc;
 
-    rc = format_bank(other_bank, new_generation);
-    if (rc != UDS_STATUS_OK) {
-        return rc;
+    if (raw_erase(bank_base(other_bank), (size_t)s_cfg.sector_size) != 0) {
+        return UDS_STATUS_ERR_PLATFORM;
     }
 
     for (i = 0U; i < (uint32_t)NVM_APPEND_MAX_KEYS; i++) {
         uint8_t *rec_buf = s_scratch_compact_record;
         uint32_t rec_size;
 
-        if (!s_index[i].in_use) {
+        if (!s_index[i].in_use || !record_is_kept(s_index[i].key, keep)) {
             continue;
         }
 
@@ -687,8 +753,24 @@ static uds_status_t nvm_store_append_compact_internal(void)
             return UDS_STATUS_ERR_PLATFORM;
         }
 
-        s_index[i].offset = new_cursor;
+        s_new_offsets[i] = new_cursor;
         new_cursor += rec_size;
+    }
+
+    if (write_bank_header(other_bank, new_generation) != 0) {
+        return UDS_STATUS_ERR_PLATFORM;
+    }
+
+    /* Committed: only now does the index move to the new bank. */
+    for (i = 0U; i < (uint32_t)NVM_APPEND_MAX_KEYS; i++) {
+        if (!s_index[i].in_use) {
+            continue;
+        }
+        if (record_is_kept(s_index[i].key, keep)) {
+            s_index[i].offset = s_new_offsets[i];
+        } else {
+            s_index[i].in_use = false;
+        }
     }
 
     s_active_bank  = other_bank;
@@ -702,8 +784,8 @@ static uds_status_t nvm_store_append_compact_internal(void)
  *  valid header) and for schema migration (mirrors
  *  platform/zephyr/nvm_store.c's nvm_migrate_schema(), which also wipes
  *  everything including NVM_KEY_SEC_STATE on a version mismatch — a rare,
- *  deliberate firmware-upgrade event, not the routine factory-reset path
- *  nvm_store_erase_all() covers, which does preserve it). */
+ *  deliberate firmware-upgrade event). nvm_store_erase_all(), which must
+ *  keep NVM_KEY_SEC_STATE, does not use it. */
 static uds_status_t full_wipe(void)
 {
     uds_status_t rc;
@@ -813,6 +895,18 @@ uds_status_t nvm_store_init(const nvm_store_cfg_t *cfg)
         if (rc != UDS_STATUS_OK) {
             return rc;
         }
+    }
+
+    /* A power loss in the middle of a record leaves programmed bytes where
+     * the next one would go, and flash cannot program them again: treat the
+     * bank as full, so the next write rewrites into the other bank. Nothing
+     * is erased here. */
+    if (!tail_is_erased(s_active_bank, s_write_cursor)) {
+#if !defined(NVM_STORE_HOST_MOCK)
+        LOG_WRN("NVM store (append): incomplete record at the end of bank %u; "
+                "the next write compacts", (unsigned)s_active_bank);
+#endif
+        s_write_cursor = s_cfg.sector_size;
     }
 
     s_initialized = true;
@@ -931,48 +1025,20 @@ uds_status_t nvm_store_delete(uint16_t key)
 
 uds_status_t nvm_store_erase_all(void)
 {
-    uint8_t     *sec_state_buf = s_scratch_erase_all_sec_state;
-    size_t       sec_state_len = (size_t)0U;
-    bool         sec_state_present;
-    uds_status_t read_rc;
     uds_status_t rc;
 
     if (!s_initialized) {
         return UDS_STATUS_ERR_NOT_INITIALIZED;
     }
 
-    /* [#280] Same fail-closed contract as platform/zephyr/nvm_store.c: only
-     * a CONFIRMED absence is safe to proceed on. */
-    read_rc = nvm_store_read((uint16_t)NVM_KEY_SEC_STATE, sec_state_buf,
-                             sizeof(s_scratch_erase_all_sec_state), &sec_state_len);
-    if (read_rc == UDS_STATUS_OK) {
-        sec_state_present = true;
-    } else if (read_rc == UDS_STATUS_ERR_DID_NOT_FOUND) {
-        sec_state_present = false;
-    } else {
-        return UDS_STATUS_ERR_PLATFORM;
-    }
-
-    rc = full_wipe();
+    /* [#280] NVM_KEY_SEC_STATE survives: it is copied, with the schema
+     * record, into the other bank before that bank becomes active, so it is
+     * readable whenever power is lost. A failure to read or write it leaves
+     * the old bank active and nothing erased. The old bank's other records
+     * stay in flash, unreachable, until the next rewrite erases it. */
+    rc = rewrite_into_other_bank(NVM_APPEND_KEEP_PROTECTED);
     if (rc != UDS_STATUS_OK) {
         return rc;
-    }
-
-    {
-        uint16_t current = (uint16_t)NVM_SCHEMA_VERSION_CURRENT;
-        rc = append_record((uint16_t)NVM_KEY_SCHEMA_VERSION, &current,
-                           (uint16_t)sizeof(current), false);
-        if (rc != UDS_STATUS_OK) {
-            return rc;
-        }
-    }
-
-    if (sec_state_present) {
-        rc = append_record((uint16_t)NVM_KEY_SEC_STATE, sec_state_buf,
-                           (uint16_t)sec_state_len, false);
-        if (rc != UDS_STATUS_OK) {
-            return rc;
-        }
     }
 
 #if !defined(NVM_STORE_HOST_MOCK)
@@ -994,6 +1060,7 @@ void nvm_mock_reset(void)
     s_mock_write_block = NVM_APPEND_WRITE_BLOCK;
     s_mock_erase_count = 0U;
     s_mock_ops_left = UINT32_MAX;
+    s_mock_tear_bytes = SIZE_MAX;
     index_clear();
     s_initialized  = false;
     s_active_bank  = 0U;
@@ -1024,6 +1091,11 @@ void nvm_mock_cut_power_after(uint32_t operations)
 void nvm_mock_restore_power(void)
 {
     s_mock_ops_left = UINT32_MAX;
+}
+
+void nvm_mock_tear_next_write(size_t bytes)
+{
+    s_mock_tear_bytes = bytes;
 }
 
 void nvm_mock_corrupt_byte(uint32_t byte_offset)

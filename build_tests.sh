@@ -214,6 +214,10 @@ SHIM_INCLUDE="-include ${ROOT}/tests/runner/ztest_shim.h"
 # ---------------------------------------------------------------------------
 extra_flags_for_test() {
     case "$1" in
+        test_nvm_store_nvs)
+            # The built-in NVS path is compiled only without the host mock.
+            echo "-UNVM_STORE_HOST_MOCK -I${ROOT}/tests/fakes/nvs"
+            ;;
         test_trng_fail_closed)
             # Forces ALGO_ENTROPY_FAIL_CLOSED=1 in this TU so the production
             # fail-closed path is exercised on a host build.
@@ -507,6 +511,8 @@ TESTS=(
     # duplicate-symbol reasoning as test_nvm_store_append above — bypasses
     # the shared stack archive entirely.
     test_nvm_store_zephyr_ops
+    # The built-in NVS path of the same file, against tests/fakes/nvs/.
+    test_nvm_store_nvs
 )
 
 # ---------------------------------------------------------------------------
@@ -542,6 +548,11 @@ direct_link_srcs_for_test() {
             # platform/zephyr/nvm_store.c defines the exact same public
             # nvm_store_* symbols STACK_SRCS's nvm_store_mock.c already
             # provides — linking both is a duplicate-symbol error.
+            echo "${ROOT}/tests/runner/test_main.c"
+            echo "${ROOT}/project/unity/unity.c"
+            echo "${ROOT}/platform/zephyr/nvm_store.c"
+            ;;
+        test_nvm_store_nvs)
             echo "${ROOT}/tests/runner/test_main.c"
             echo "${ROOT}/project/unity/unity.c"
             echo "${ROOT}/platform/zephyr/nvm_store.c"

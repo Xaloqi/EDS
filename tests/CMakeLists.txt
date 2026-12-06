@@ -995,6 +995,42 @@ set_tests_properties(test_nvm_store_zephyr_ops PROPERTIES
     TIMEOUT 30
 )
 
+# ---------------------------------------------------------------------------
+# test_nvm_store_nvs: the built-in NVS path of platform/zephyr/nvm_store.c,
+# compiled without NVM_STORE_HOST_MOCK against the fake headers in fakes/nvs.
+# ---------------------------------------------------------------------------
+add_executable(test_nvm_store_nvs
+    "${TEST_RUNNER_DIR}/test_main.c"
+    "${TEST_UNIT_DIR}/test_nvm_store_nvs.c"
+    "${DIAG_PLATFORM_ZEPHYR}/nvm_store.c"
+)
+
+target_include_directories(test_nvm_store_nvs PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/fakes/nvs"
+    ${DIAG_INCLUDE_DIRS}
+)
+
+target_compile_options(test_nvm_store_nvs PRIVATE
+    ${DIAG_TEST_COMPILE_OPTIONS}
+    -UNVM_STORE_HOST_MOCK
+)
+
+target_compile_definitions(test_nvm_store_nvs PRIVATE
+    UNIT_TEST=1
+    EDS_TEST_HOOKS=1
+    EDS_MSG_BUF_MAX_STACK_BYTES=8192
+)
+
+target_link_libraries(test_nvm_store_nvs PRIVATE unity)
+
+add_test(NAME test_nvm_store_nvs COMMAND test_nvm_store_nvs)
+
+set_tests_properties(test_nvm_store_nvs PROPERTIES
+    PASS_REGULAR_EXPRESSION "PASS"
+    FAIL_REGULAR_EXPRESSION "FAIL;ERROR;Segmentation fault"
+    TIMEOUT 30
+)
+
 # ===========================================================================
 # Summary target: print all registered tests
 # ===========================================================================

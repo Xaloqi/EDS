@@ -284,6 +284,23 @@ int main(void)
         return 1;
     }
 
+    /* erase_all() clears the first/most recent DTC records too. */
+    {
+        uint8_t records[4] = { 1U, 2U, 3U, 4U };
+
+        rc = nvm_store_write(NVM_KEY_DTC_RECORDS, records, sizeof(records));
+        assert(rc == UDS_STATUS_OK);
+        rc = nvm_store_erase_all();
+        assert(rc == UDS_STATUS_OK);
+        rc = nvm_store_read(NVM_KEY_DTC_RECORDS, records, sizeof(records), &out_len);
+        if ((rc == UDS_STATUS_OK) && (out_len == sizeof(records))) {
+            (void)fprintf(stderr,
+                "[PROBE FAIL] NVM_KEY_DTC_RECORDS survived "
+                "nvm_store_erase_all() on the FreeRTOS backend\n");
+            return 1;
+        }
+    }
+
 #ifdef PROBE_TEST_NATIVE_REMOVE
     (void)printf("freertos_nvm probe (native remove): all checks passed "
                  "(#280 erase_all exclusion, #287 native-delete dispatch)\n");

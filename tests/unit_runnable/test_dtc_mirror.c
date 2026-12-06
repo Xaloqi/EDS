@@ -935,6 +935,26 @@ ZTEST(dtc_mirror, test_records_corrupt_reported)
     zassert_equal(0U, record_of(DTC_RECORD_MOST_RECENT_CONFIRMED), "no record applied");
 }
 
+/* The records as erase_all() leaves them on a backend without a native
+ * delete: the delete sentinel. That is "none", not corrupt. */
+ZTEST(dtc_mirror, test_records_delete_sentinel_is_ok)
+{
+    uint8_t sentinel = NVM_STORE_DELETE_SENTINEL_BYTE;
+
+    (void)dtc_mirror_init();
+    register_three();
+    (void)dtc_database_set_status(DTC_1, 0x09U);
+    (void)dtc_mirror_flush_all();
+    zassert_equal(UDS_STATUS_OK,
+                  nvm_store_write(NVM_KEY_DTC_RECORDS, &sentinel, sizeof(sentinel)), "");
+
+    simulate_power_cycle();
+    register_three();
+    zassert_equal(UDS_STATUS_OK, dtc_mirror_load(),
+                  "cleared records must not read as corrupt");
+    zassert_equal(0U, record_of(DTC_RECORD_FIRST_TEST_FAILED), "records empty");
+}
+
 /* TC-MIRROR-033  clear_all persists the emptied records */
 ZTEST(dtc_mirror, test_records_cleared_persist)
 {
@@ -1153,6 +1173,7 @@ void run_all_tests(void)
     RUN_TEST(dtc_mirror__test_records_absent_is_ok);
     RUN_TEST(dtc_mirror__test_records_corrupt_reported);
     RUN_TEST(dtc_mirror__test_records_cleared_persist);
+    RUN_TEST(dtc_mirror__test_records_delete_sentinel_is_ok);
     RUN_TEST(dtc_mirror__test_records_unregistered_dtc_dropped);
 
     /* Bounded-delay write of monitor-path changes (EDS#632) */

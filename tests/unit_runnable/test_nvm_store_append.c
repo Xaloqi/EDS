@@ -39,6 +39,17 @@
  *           trusted — read falls through to DID_NOT_FOUND rather than
  *           returning corrupt data
  *   TC-008  erase_all() preserves NVM_KEY_SEC_STATE (the #280 contract)
+ *   TC-015  power lost at every flash operation of erase_all(): the security
+ *           record reads back unchanged, from either active bank
+ *   TC-016  power lost at every flash operation of a compaction: the security
+ *           record and the other records survive, nothing is wiped
+ *   TC-017  a compaction that fails leaves the running store readable
+ *   TC-018  power lost in the middle of a record, at every write block: the
+ *           earlier records survive and later writes succeed and persist
+ *   TC-019  the same without a reboot: a write that failed half-way does not
+ *           block the next one
+ *   TC-020  after a torn record, power lost at every flash operation of the
+ *           recovering write: the earlier records survive
  *   TC-009  [EDS#640] 128-byte write block (MCX N947): round trip and re-init
  *   TC-010  [EDS#640] 128-byte write block: largest record through compaction
  *   TC-011  [EDS#640] a write block above the supported maximum is refused
@@ -351,6 +362,8 @@ static void reboot_with_power(void)
     nvm_mock_restore_power();
 }
 
+static void assert_store_usable_across_reboot_keeping_sec(void);
+
 static void assert_store_usable_across_reboot(void)
 {
     uint8_t  written = 0x5AU;
@@ -365,6 +378,21 @@ static void assert_store_usable_across_reboot(void)
                   nvm_store_read(NVM_KEY_LIFECYCLE_CNT, &readback, sizeof(readback), NULL), "");
     zassert_equal(written, readback, "");
     zassert_equal(erases, nvm_mock_erase_count(), "a mounted store must not be erased");
+}
+
+/* As above, for a store whose bank may need the next write to compact. */
+static void assert_store_usable_across_reboot_keeping_sec(void)
+{
+    uint8_t written = 0x5BU;
+    uint8_t readback = 0U;
+
+    zassert_equal(UDS_STATUS_OK,
+                  nvm_store_write(NVM_KEY_LIFECYCLE_CNT, &written, sizeof(written)), "");
+    nvm_mock_deinit();
+    zassert_equal(UDS_STATUS_OK, nvm_store_init(&s_cfg), "");
+    zassert_equal(UDS_STATUS_OK,
+                  nvm_store_read(NVM_KEY_LIFECYCLE_CNT, &readback, sizeof(readback), NULL), "");
+    zassert_equal(written, readback, "");
 }
 
 /* TC-013 [EDS#709] */
@@ -405,6 +433,258 @@ ZTEST(nvm_store_append, test_power_lost_before_first_data_record)
     assert_store_usable_across_reboot();
 }
 
+/* --------------------------------------------------------------------------
+ * TC-015..017: power loss while the store is rewritten
+ * -------------------------------------------------------------------------- */
+
+#define SEC_VALUE        ((uint8_t)3U)
+#define OLD_SEC_VALUE    ((uint8_t)1U)
+/* More than any rewrite of these tests needs. */
+#define MAX_CUT_POINTS   (12U)
+
+static uds_status_t write_u8(uint16_t key, uint8_t value)
+{
+    return nvm_store_write(key, &value, sizeof(value));
+}
+
+static void assert_u8(uint16_t key, uint8_t expected, const char *msg)
+{
+    uint8_t value = 0U;
+
+    zassert_equal(UDS_STATUS_OK, nvm_store_read(key, &value, sizeof(value), NULL), msg);
+    zassert_equal(expected, value, msg);
+}
+
+/* Fill the active bank until `spare` more one-byte records fit. With the
+ * 8-byte write block a record takes 16 bytes and the header 32. */
+static void fill_bank(uint32_t records_present, uint32_t spare, uint8_t *out_last)
+{
+    uint32_t capacity = (TEST_BANK_SIZE - 32U) / 16U;
+    uint32_t i;
+
+    for (i = records_present; i < (capacity - spare); i++) {
+        *out_last = (uint8_t)(100U + i);
+        zassert_equal(UDS_STATUS_OK, write_u8(NVM_KEY_LIFECYCLE_CNT, *out_last), "");
+    }
+}
+
+/* A store whose security record is SEC_VALUE, with an older value left in the
+ * other bank. active_bank 0: no rewrite yet; 1: after one compaction. */
+static void prepare_store(uint8_t active_bank)
+{
+    nvm_mock_reset();
+    zassert_equal(UDS_STATUS_OK, nvm_store_init(&s_cfg), "");
+    zassert_equal(UDS_STATUS_OK, write_u8(NVM_KEY_SEC_STATE, OLD_SEC_VALUE), "");
+    if (active_bank == 1U) {
+        uint8_t last = 0U;
+
+        fill_bank(2U, 0U, &last);
+        zassert_equal(UDS_STATUS_OK, write_u8(NVM_KEY_LIFECYCLE_CNT, 1U), "");
+        zassert_equal(3U, nvm_mock_erase_count(), "one compaction");
+    }
+    zassert_equal(UDS_STATUS_OK, write_u8(NVM_KEY_SEC_STATE, SEC_VALUE), "");
+    zassert_equal(UDS_STATUS_OK, write_u8(NVM_KEY_SESSION_STATS, 42U), "");
+}
+
+/* TC-015 */
+ZTEST(nvm_store_append, test_erase_all_power_loss_keeps_sec_state)
+{
+    uint8_t  bank;
+    uint32_t cut;
+
+    for (bank = 0U; bank < 2U; bank++) {
+        bool completed = false;
+
+        for (cut = 0U; (cut < MAX_CUT_POINTS) && !completed; cut++) {
+            uint8_t      value = 0U;
+            uint32_t     erases;
+            uds_status_t rc;
+
+            prepare_store(bank);
+            nvm_mock_cut_power_after(cut);
+            rc = nvm_store_erase_all();
+            completed = (rc == UDS_STATUS_OK);
+            erases = nvm_mock_erase_count();
+
+            reboot_with_power();
+            zassert_equal(UDS_STATUS_OK, nvm_store_init(&s_cfg), "");
+            assert_u8(NVM_KEY_SEC_STATE, SEC_VALUE,
+                      "NVM_KEY_SEC_STATE lost or rolled back by a power cut in erase_all");
+            zassert_equal(erases, nvm_mock_erase_count(), "the next boot must not wipe");
+            rc = nvm_store_read(NVM_KEY_SESSION_STATS, &value, sizeof(value), NULL);
+            if (completed) {
+                zassert_equal(UDS_STATUS_ERR_DID_NOT_FOUND, rc, "erased");
+            } else {
+                zassert_equal(UDS_STATUS_OK, rc, "an unfinished erase_all changes nothing");
+                zassert_equal(42U, value, "");
+            }
+            assert_store_usable_across_reboot();
+        }
+        zassert_true(completed, "every cut point was tried");
+    }
+}
+
+/* TC-016 */
+ZTEST(nvm_store_append, test_compaction_power_loss_keeps_records)
+{
+    uint8_t  bank;
+    uint32_t cut;
+
+    for (bank = 0U; bank < 2U; bank++) {
+        bool completed = false;
+
+        for (cut = 0U; (cut < MAX_CUT_POINTS) && !completed; cut++) {
+            uint8_t      last = 0U;
+            uint32_t     erases;
+            uds_status_t rc;
+
+            prepare_store(bank);
+            /* Bank 0 holds schema, two security writes, session stats; after
+             * the compaction bank 1 holds four records and the one written. */
+            fill_bank((bank == 0U) ? 4U : 5U, 0U, &last);
+
+            nvm_mock_cut_power_after(cut);
+            rc = write_u8(NVM_KEY_LIFECYCLE_CNT, 7U);
+            completed = (rc == UDS_STATUS_OK);
+            erases = nvm_mock_erase_count();
+
+            reboot_with_power();
+            zassert_equal(UDS_STATUS_OK, nvm_store_init(&s_cfg), "");
+            assert_u8(NVM_KEY_SEC_STATE, SEC_VALUE,
+                      "NVM_KEY_SEC_STATE lost or rolled back by a power cut in compaction");
+            zassert_equal(erases, nvm_mock_erase_count(), "the next boot must not wipe");
+            assert_u8(NVM_KEY_SESSION_STATS, 42U, "a record was lost in compaction");
+            assert_u8(NVM_KEY_LIFECYCLE_CNT, completed ? 7U : last, "old or new value");
+            assert_store_usable_across_reboot_keeping_sec();
+        }
+        zassert_true(completed, "every cut point was tried");
+    }
+}
+
+/* TC-017 */
+ZTEST(nvm_store_append, test_failed_compaction_leaves_store_readable)
+{
+    uint8_t last = 0U;
+
+    prepare_store(0U);
+    fill_bank(4U, 0U, &last);
+    nvm_mock_cut_power_after(4U); /* the failure comes after two or more copies */
+    zassert_equal(UDS_STATUS_ERR_PLATFORM, write_u8(NVM_KEY_LIFECYCLE_CNT, 7U), "");
+
+    /* No reboot: the same running store. */
+    assert_u8(NVM_KEY_SEC_STATE, SEC_VALUE,
+              "after a failed compaction the running store reads the wrong security record");
+    assert_u8(NVM_KEY_SESSION_STATS, 42U, "");
+    assert_u8(NVM_KEY_LIFECYCLE_CNT, last, "");
+    nvm_mock_restore_power();
+    zassert_equal(UDS_STATUS_OK, write_u8(NVM_KEY_LIFECYCLE_CNT, 7U), "");
+    assert_u8(NVM_KEY_SEC_STATE, SEC_VALUE, "");
+}
+
+/* --------------------------------------------------------------------------
+ * TC-018..020: power loss in the middle of a record
+ * -------------------------------------------------------------------------- */
+
+#define TORN_LEN         (200U)
+
+static nvm_store_cfg_t s_cfg_torn = {
+    .flash_dev    = (const void *)1,
+    .flash_offset = 0U,
+    .sector_size  = TEST_BANK_SIZE_WB128,
+    .sector_count = 2U,
+};
+
+static uint32_t padded(uint32_t block)
+{
+    return (((8U + TORN_LEN) + block - 1U) / block) * block;
+}
+
+/* A store with a security record and one other, then a record torn after
+ * `bytes` of it reached flash. */
+static void prepare_torn_record(size_t block, size_t bytes)
+{
+    uint8_t big[TORN_LEN];
+
+    (void)memset(big, 0x5A, sizeof(big));
+    nvm_mock_reset();
+    nvm_mock_set_write_block(block);
+    zassert_equal(UDS_STATUS_OK, nvm_store_init(&s_cfg_torn), "");
+    zassert_equal(UDS_STATUS_OK, write_u8(NVM_KEY_SEC_STATE, SEC_VALUE), "");
+    zassert_equal(UDS_STATUS_OK, write_u8(NVM_KEY_SESSION_STATS, 42U), "");
+    nvm_mock_tear_next_write(bytes);
+    zassert_equal(UDS_STATUS_ERR_PLATFORM,
+                  nvm_store_write(NVM_KEY_DTC_MIRROR, big, sizeof(big)), "");
+}
+
+static void assert_writes_persist(const char *msg)
+{
+    uint8_t big[TORN_LEN];
+    uint8_t readback[TORN_LEN];
+
+    (void)memset(big, 0xA5, sizeof(big));
+    zassert_equal(UDS_STATUS_OK, write_u8(NVM_KEY_SEC_STATE, 4U), msg);
+    zassert_equal(UDS_STATUS_OK, nvm_store_write(NVM_KEY_DTC_MIRROR, big, sizeof(big)), msg);
+    nvm_mock_deinit();
+    zassert_equal(UDS_STATUS_OK, nvm_store_init(&s_cfg_torn), msg);
+    assert_u8(NVM_KEY_SEC_STATE, 4U, msg);
+    assert_u8(NVM_KEY_SESSION_STATS, 42U, msg);
+    zassert_equal(UDS_STATUS_OK,
+                  nvm_store_read(NVM_KEY_DTC_MIRROR, readback, sizeof(readback), NULL), msg);
+    zassert_equal(0, memcmp(big, readback, sizeof(big)), msg);
+}
+
+/* TC-018 */
+ZTEST(nvm_store_append, test_torn_record_then_writes_succeed)
+{
+    static const size_t blocks[] = { 8U, 32U, 128U };
+    size_t b;
+    size_t bytes;
+
+    for (b = 0U; b < (sizeof(blocks) / sizeof(blocks[0])); b++) {
+        for (bytes = blocks[b]; bytes < padded((uint32_t)blocks[b]); bytes += blocks[b]) {
+            uint8_t big[TORN_LEN];
+
+            prepare_torn_record(blocks[b], bytes);
+            reboot_with_power();
+            zassert_equal(UDS_STATUS_OK, nvm_store_init(&s_cfg_torn), "");
+            assert_u8(NVM_KEY_SEC_STATE, SEC_VALUE, "");
+            assert_u8(NVM_KEY_SESSION_STATS, 42U, "");
+            zassert_equal(UDS_STATUS_ERR_DID_NOT_FOUND,
+                          nvm_store_read(NVM_KEY_DTC_MIRROR, big, sizeof(big), NULL),
+                          "a torn record must not be returned");
+            assert_writes_persist("writes after a torn record fail or are lost");
+        }
+    }
+}
+
+/* TC-019 */
+ZTEST(nvm_store_append, test_half_written_record_without_reboot)
+{
+    prepare_torn_record(32U, 64U);
+    nvm_mock_restore_power();
+    assert_writes_persist("a half-written record blocks the running store");
+}
+
+/* TC-020 */
+ZTEST(nvm_store_append, test_torn_record_recovery_power_loss)
+{
+    uint32_t cut;
+    bool     completed = false;
+
+    for (cut = 0U; (cut < MAX_CUT_POINTS) && !completed; cut++) {
+        prepare_torn_record(32U, 64U);
+        reboot_with_power();
+        zassert_equal(UDS_STATUS_OK, nvm_store_init(&s_cfg_torn), "");
+        nvm_mock_cut_power_after(cut);
+        completed = (write_u8(NVM_KEY_SEC_STATE, 4U) == UDS_STATUS_OK);
+        reboot_with_power();
+        zassert_equal(UDS_STATUS_OK, nvm_store_init(&s_cfg_torn), "");
+        assert_u8(NVM_KEY_SEC_STATE, completed ? 4U : SEC_VALUE, "old or new value");
+        assert_u8(NVM_KEY_SESSION_STATS, 42U, "");
+    }
+    zassert_true(completed, "a write after a torn record never succeeds");
+}
+
 /* ==========================================================================
  * run_all_tests
  * ========================================================================== */
@@ -425,4 +705,10 @@ void run_all_tests(void)
     RUN_TEST(nvm_store_append__test_blank_partition_erased_once);
     RUN_TEST(nvm_store_append__test_power_lost_before_schema_record);
     RUN_TEST(nvm_store_append__test_power_lost_before_first_data_record);
+    RUN_TEST(nvm_store_append__test_erase_all_power_loss_keeps_sec_state);
+    RUN_TEST(nvm_store_append__test_compaction_power_loss_keeps_records);
+    RUN_TEST(nvm_store_append__test_failed_compaction_leaves_store_readable);
+    RUN_TEST(nvm_store_append__test_torn_record_then_writes_succeed);
+    RUN_TEST(nvm_store_append__test_half_written_record_without_reboot);
+    RUN_TEST(nvm_store_append__test_torn_record_recovery_power_loss);
 }

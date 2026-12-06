@@ -232,6 +232,10 @@ static uds_status_t records_load(void)
     if (rc != UDS_STATUS_OK) {
         return UDS_STATUS_ERR_PLATFORM;
     }
+    if ((bytes_read == (size_t)NVM_STORE_DELETE_SENTINEL_LEN)
+            && (buf[0] == (uint8_t)NVM_STORE_DELETE_SENTINEL_BYTE)) {
+        return UDS_STATUS_OK;   /* Cleared by erase_all() on this backend. */
+    }
     if ((bytes_read != (size_t)DTC_RECORDS_BYTES)
             || (buf[0] != DTC_RECORDS_MAGIC_0) || (buf[1] != DTC_RECORDS_MAGIC_1)
             || (buf[2] != DTC_RECORDS_FORMAT_VERSION)) {

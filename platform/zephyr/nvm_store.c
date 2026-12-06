@@ -164,8 +164,10 @@ static struct nvs_fs s_nvs_fs;
  * version is found, clears all records to force clean-slate initialization
  * (conservative migration strategy — counters reset to zero rather than
  * risk reading misaligned data).
+ *
+ * @return 0, or the negative errno of a failed clear or remount.
  */
-static void nvm_migrate_schema(void)
+static int nvm_migrate_schema(void)
 {
     uint16_t stored_version = (uint16_t)0U;
     ssize_t  rc;
@@ -175,20 +177,35 @@ static void nvm_migrate_schema(void)
 
     if (rc == (ssize_t)sizeof(stored_version)) {
         if (stored_version == (uint16_t)NVM_SCHEMA_VERSION_CURRENT) {
-            return; /* Schema matches — no migration needed. */
+            return 0; /* Schema matches — no migration needed. */
         }
         /* Older schema: erase all records. Counters will start from zero. */
         LOG_WRN("NVM schema migration: %u → %u (clearing store)",
                 (unsigned)stored_version,
                 (unsigned)NVM_SCHEMA_VERSION_CURRENT);
-        (void)nvs_clear(&s_nvs_fs);
+        rc = (ssize_t)nvs_clear(&s_nvs_fs);
+        if (rc == (ssize_t)0) {
+            /* nvs_clear() leaves the file system unmounted. */
+            rc = (ssize_t)nvs_mount(&s_nvs_fs);
+        }
+        if (rc < (ssize_t)0) {
+            return (int)rc;
+        }
     }
 
     /* Write current schema version (first boot or after migration). */
     uint16_t current = (uint16_t)NVM_SCHEMA_VERSION_CURRENT;
     (void)nvs_write(&s_nvs_fs, (uint16_t)NVM_KEY_SCHEMA_VERSION,
                     &current, sizeof(current));
+    return 0;
 }
+
+#if defined(EDS_TEST_HOOKS)
+void nvm_store_test_reboot(void)
+{
+    s_initialized = false;
+}
+#endif /* EDS_TEST_HOOKS */
 
 #endif /* !NVM_STORE_HOST_MOCK */
 
@@ -276,7 +293,11 @@ uds_status_t nvm_store_init(const nvm_store_cfg_t *cfg)
             return UDS_STATUS_ERR_PLATFORM;
         }
 
-        nvm_migrate_schema();
+        rc = nvm_migrate_schema();
+        if (rc < 0) {
+            LOG_ERR("NVM store: schema migration failed (rc=%d)", rc);
+            return UDS_STATUS_ERR_PLATFORM;
+        }
 
         s_initialized = true;
 
@@ -440,9 +461,8 @@ uds_status_t nvm_store_erase_all(void)
     if (ops_registered()) {
         /* [#280] Explicit allowlist — mirrors
          * platform/freertos/freertos_nvm.c's erase_all() exactly (an
-         * arbitrary customer ops table has no nvs_clear()-equivalent
-         * primitive to wipe-and-restore around, unlike the NVS path
-         * below). NVM_KEY_SEC_STATE is deliberately NOT in this list — see
+         * arbitrary customer ops table has no wipe-all primitive).
+         * NVM_KEY_SEC_STATE is deliberately NOT in this list — see
          * the contract in nvm_store.h.
          *
          * MAINTENANCE: a new NVM_KEY_* added to nvm_store.h that should be
@@ -453,6 +473,7 @@ uds_status_t nvm_store_erase_all(void)
             (uint16_t)NVM_KEY_DTC_MIRROR,
             (uint16_t)NVM_KEY_SESSION_STATS,
             (uint16_t)NVM_KEY_LIFECYCLE_CNT,
+            (uint16_t)NVM_KEY_DTC_RECORDS,
             (uint16_t)NVM_KEY_SCHEMA_VERSION,
         };
         uint8_t  i;
@@ -472,62 +493,38 @@ uds_status_t nvm_store_erase_all(void)
     return UDS_STATUS_ERR_NOT_INITIALIZED;
 #else
     {
-        int          rc;
-        uint8_t      sec_state_buf[NVM_MAX_RECORD_BYTES];
-        size_t       sec_state_len = (size_t)0U;
-        bool         sec_state_present;
-        uds_status_t read_rc;
-
-        /* [#280] NVM_KEY_SEC_STATE must survive this call — see the
-         * contract in nvm_store.h. nvs_clear() has no per-key selectivity,
-         * so preserve the record's raw bytes across the clear and restore
-         * them after.
+        /* [#280] NVM_KEY_SEC_STATE must survive this call, also when power
+         * is lost during it. nvs_clear() cannot do that (it erases every
+         * sector, the record's included), so each EDS key is deleted on its
+         * own and the security and schema records are never touched. Keys an
+         * application adds are not cleared.
          *
-         * Only a CONFIRMED absence (DID_NOT_FOUND) is safe to proceed on.
-         * Any other read outcome (a flash/ECC read error on an otherwise-
-         * valid record, say) is ambiguous — we cannot tell "never written"
-         * from "written, but unreadable right now" — and proceeding could
-         * silently destroy a real lockout record. Fail closed: refuse the
-         * whole erase rather than risk that, exactly the class of trap
-         * #280 exists to remove. */
-        read_rc = nvm_store_read((uint16_t)NVM_KEY_SEC_STATE, sec_state_buf,
-                                 sizeof(sec_state_buf), &sec_state_len);
-        if (read_rc == UDS_STATUS_OK) {
-            sec_state_present = true;
-        } else if (read_rc == UDS_STATUS_ERR_DID_NOT_FOUND) {
-            sec_state_present = false;
-        } else {
-            LOG_ERR("NVM store: erase_all aborted — could not confirm "
-                    "NVM_KEY_SEC_STATE absence (rc=%d)", (int)read_rc);
-            return UDS_STATUS_ERR_PLATFORM;
-        }
+         * MAINTENANCE: a new NVM_KEY_* in nvm_store.h that should be
+         * diagnostics-resettable must be added here. */
+        static const uint16_t keys[] = {
+            (uint16_t)NVM_KEY_DTC_MIRROR,
+            (uint16_t)NVM_KEY_SESSION_STATS,
+            (uint16_t)NVM_KEY_LIFECYCLE_CNT,
+            (uint16_t)NVM_KEY_DTC_RECORDS,
+        };
+        uds_status_t result = UDS_STATUS_OK;
+        uint8_t      i;
 
-        rc = nvs_clear(&s_nvs_fs);
-        if (rc < 0) {
-            LOG_ERR("NVM store: erase_all failed (rc=%d)", rc);
-            return UDS_STATUS_ERR_PLATFORM;
-        }
+        for (i = 0U; i < (uint8_t)(sizeof(keys) / sizeof(keys[0])); i++) {
+            int rc = nvs_delete(&s_nvs_fs, keys[i]);
 
-        /* Re-write schema version after full erase. */
-        uint16_t current = (uint16_t)NVM_SCHEMA_VERSION_CURRENT;
-        (void)nvs_write(&s_nvs_fs, (uint16_t)NVM_KEY_SCHEMA_VERSION,
-                        &current, sizeof(current));
-
-        if (sec_state_present) {
-            rc = nvs_write(&s_nvs_fs, (uint16_t)NVM_KEY_SEC_STATE,
-                           sec_state_buf, sec_state_len);
-            if (rc < 0) {
-                /* The clear already happened and cannot be undone; report
-                 * the failure honestly rather than claim OK while the #280
-                 * invariant silently did not hold. */
-                LOG_ERR("NVM store: erase_all cleared but NVM_KEY_SEC_STATE "
-                        "restore failed (rc=%d)", rc);
-                return UDS_STATUS_ERR_PLATFORM;
+            if ((rc < 0) && (rc != -ENOENT)) {
+                LOG_ERR("NVM store: erase_all: delete key=0x%04X failed (rc=%d)",
+                        keys[i], rc);
+                result = UDS_STATUS_ERR_PLATFORM;
             }
         }
 
-        LOG_WRN("NVM store: all records erased except NVM_KEY_SEC_STATE (factory reset)");
-        return UDS_STATUS_OK;
+        if (result == UDS_STATUS_OK) {
+            LOG_WRN("NVM store: diagnostic records erased, NVM_KEY_SEC_STATE kept "
+                    "(factory reset)");
+        }
+        return result;
     }
 #endif
 }

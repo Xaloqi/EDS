@@ -399,6 +399,24 @@ ZTEST(nvm_store_zephyr_ops, test_erase_all_preserves_sec_state_only)
     zassert_equal(NVM_STORE_DELETE_SENTINEL_BYTE, readback, "");
 }
 
+/* TC-010: the first/most recent DTC records are diagnostic data too. */
+ZTEST(nvm_store_zephyr_ops, test_erase_all_clears_dtc_records)
+{
+    uint8_t records[4] = { 1U, 2U, 3U, 4U };
+    uint8_t readback[4] = { 0U };
+    size_t  read_len = 0U;
+
+    fake_ops_register(true);
+    zassert_equal(UDS_STATUS_OK, nvm_store_init(NULL), "");
+    zassert_equal(UDS_STATUS_OK,
+                  nvm_store_write(NVM_KEY_DTC_RECORDS, records, sizeof(records)), "");
+    zassert_equal(UDS_STATUS_OK, nvm_store_erase_all(), "");
+    zassert_equal(UDS_STATUS_OK,
+                  nvm_store_read(NVM_KEY_DTC_RECORDS, readback, sizeof(readback), &read_len), "");
+    zassert_equal(NVM_STORE_DELETE_SENTINEL_LEN, read_len,
+                  "erase_all left NVM_KEY_DTC_RECORDS readable");
+}
+
 /* TC-009 — registering NULL after ops were set, but BEFORE init (which is
  * one-shot: a second nvm_store_init() call would just return
  * UDS_STATUS_ERR_ALREADY_INITIALIZED without re-examining the ops table,
@@ -430,4 +448,5 @@ void run_all_tests(void)
     RUN_TEST(nvm_store_zephyr_ops__test_is_ready_dispatches_to_registered_ops);
     RUN_TEST(nvm_store_zephyr_ops__test_erase_all_preserves_sec_state_only);
     RUN_TEST(nvm_store_zephyr_ops__test_register_null_clears_ops);
+    RUN_TEST(nvm_store_zephyr_ops__test_erase_all_clears_dtc_records);
 }

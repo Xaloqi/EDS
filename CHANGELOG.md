@@ -8,23 +8,39 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ---
 ## [Unreleased]
 
+### Security
+
+- **The SecurityAccess attempt-counter and lockout record could be lost or rolled back** (GHSA-2hrj-mpvq-96pc),
+  in 1.16.0 to 1.33.0:
+  - Zephyr NVS backend: every `nvm_store_erase_all()` lost it and left the store unusable until reboot. A schema
+    migration left the store unusable for that boot.
+  - Append backend (NUCLEO-H743ZI/H753ZI, FRDM-MCXN947): a power loss during `nvm_store_erase_all()` or during a
+    compaction lost it, a compaction cut also wiping the DTC data. After a power loss in the middle of a record,
+    later writes failed and the stored record stayed old.
+
 ### Changed
 
 - **Commercial licence 1.1 (December 2026), §7: Developer-tier support is GitHub Issues and best-effort email**, still with no response
   time guarantee, as the pricing page says. `INSTALL.md` and `docs/COMMERCIAL_ONBOARDING.md` say the same.
 
+### Behaviour changes
+
+- **Zephyr NVS backend: `nvm_store_erase_all()` no longer clears keys your application added.** It deletes the EDS
+  diagnostic keys only. Delete your own keys with `nvm_store_delete()`.
+- **Append backend: records dropped by `nvm_store_erase_all()` stay physically in flash**, unreachable, until a later
+  rewrite erases that bank. It is not a secure erase.
+
 ### Fixed
 
-- `docs/COMMERCIAL_ONBOARDING.md` said the grace period after expiry is 30 days; the tools enforce 14. Its tier table
-  and ZIP contents also put the GUI and VS Code extension in the Professional tier only (both ship from Developer, as
-  licence §3 and the pricing page say) and listed `testgen.py` as free in the community repo (it needs a licence).
-
-### Fixed
-
+- `nvm_store_erase_all()` on the customer-ops and FreeRTOS backends now clears the first/most recent DTC records
+  (`NVM_KEY_DTC_RECORDS`) too.
 - **The append NVM store wiped a blank partition twice on its first mount** (#709). `nvm_store_init()` now erases each
   bank once. On one NUCLEO-H753ZI `dual_transport_ecu` mounted in 6.8 and 7.1 s after a full erase, against
   13.0–13.5 s for v1.33.0. The three example READMEs now say that requests sent during the first mount are answered
   late, not dropped.
+- `docs/COMMERCIAL_ONBOARDING.md` said the grace period after expiry is 30 days; the tools enforce 14. Its tier table
+  and ZIP contents also put the GUI and VS Code extension in the Professional tier only (both ship from Developer, as
+  licence §3 and the pricing page say) and listed `testgen.py` as free in the community repo (it needs a licence).
 
 ## [1.33.0] — 2026-12-05
 
