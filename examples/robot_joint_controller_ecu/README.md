@@ -1,6 +1,6 @@
 # Robot Joint Controller Example — Xaloqi EDS
 
-**UDS diagnostics for a robot joint — 11 DIDs · 5 DTCs · 3 routines · Zephyr, `native_sim`**
+**UDS diagnostics for a robot joint — 12 DIDs · 5 DTCs · 3 routines · Zephyr, `native_sim`**
 
 This example is a **robot joint controller ECU**: one servo axis exposing position,
 velocity, torque, motor temperature and a status bitmask over ISO 14229 UDS on CAN, with
@@ -22,7 +22,7 @@ joint, motor or encoder has been validated.
 
 ```
 robot_joint_controller_ecu/
-├── diagnostics_config.yaml      11 DIDs, 5 DTCs, 3 routines
+├── diagnostics_config.yaml      12 DIDs, 5 DTCs, 3 routines
 ├── src/main.c                   application entry point
 ├── src/joint_sim.c              simulated joint behind DIDs 0xA000-0xA004 and 0xF200
 ├── boards/native_sim/           loopback and host-reachable (SocketCAN) variants
@@ -42,6 +42,7 @@ robot_joint_controller_ecu/
 | 0xA003 | Axis0MotorTemperature | uint8, raw = °C + 40 | **live**, `joint_sim.c` |
 | 0xA004 | Axis0StatusBitmask | uint8 bitmask | **live**, `joint_sim.c` |
 | 0xF200 | Axis0PeriodicPosition | int32 BE, 0.001 °, same value as 0xA000 | **live**, `joint_sim.c`; the periodic DID (`2A <mode> 00`, extended session) |
+| 0xA020 | Axis0BrakeOutput | uint8, 0 engaged / 1 released | **I/O-controllable** (`io_control: true`), `joint_sim.c`; SID 0x2F in the extended session at security level 1; see below |
 | 0xA010 | Axis0PositionOffset | int32 BE, mdeg, read/write | generated store, extended session + security level 1 to write |
 | 0xA011 | Axis0SoftLimitPositive | int32 BE, mdeg, read/write | generated store, +170 000 mdeg at boot |
 | 0xA012 | Axis0SoftLimitNegative | int32 BE, mdeg, read/write | generated store, −170 000 mdeg at boot |
@@ -53,6 +54,23 @@ Only 0xA00101 is driven by the simulation.
 **Routines (3):** `HomeAxis0` (0xFF00), `ApplyCalibration` (0xFF01),
 `ClearFaultHistory` (0xFF02). These are the generated stubs; extended session and security
 level 1 are required.
+
+### I/O control: the brake output (0xA020)
+
+`0xA020 Axis0BrakeOutput` is the example's one I/O DID (`io_control: true`, `source: app`). Autonomously the brake is
+engaged (`0x00`, the safe state). With SID 0x2F in the extended session at security level 1:
+
+| Request | Effect |
+|---|---|
+| `2F A0 20 03 01` | shortTermAdjustment: hold the brake released; `22 A0 20` reads `01` |
+| `2F A0 20 01` / `2F A0 20 02` | resetToDefault (held engaged) / freezeCurrentState |
+| `2F A0 20 00` | returnControlToECU: the output is autonomous again |
+
+EDS calls `did_io_control_axis0brakeoutput(0x00, ...)` itself when control must end: a return to the default session
+(`10 01`, S3 timeout, a transport disconnect) or an ECUReset. A change from the extended to the programming session
+also ends it, because this DID needs security level 1 and that change re-locks security. The callback returns the
+output to engaged. EDS clears its record whatever the callback returns; the safe state of a real output stays the
+application's job (see `docs/INTEGRATION_GUIDE.md`, SID 0x2F).
 
 ### The simulated joint
 

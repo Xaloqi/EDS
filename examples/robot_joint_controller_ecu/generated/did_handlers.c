@@ -85,6 +85,7 @@ static uint8_t s_mock_axis0softlimitnegative[4U] = { 0xFFU, 0xFDU, 0x67U, 0xF0U 
 /*   DID 0xA003 — Axis0MotorTemperature: did_read_axis0motortemperature() */
 /*   DID 0xA004 — Axis0StatusBitmask: did_read_axis0statusbitmask() */
 /*   DID 0xF200 — Axis0PeriodicPosition: did_read_axis0periodicposition() */
+/*   DID 0xA020 — Axis0BrakeOutput: did_read_axis0brakeoutput() did_io_control_axis0brakeoutput() */
 
 
 /* =============================================================================
@@ -596,6 +597,23 @@ static const did_entry_t s_generated_did_table[GEN_DID_HANDLER_COUNT] = {
         .read_cb            = did_read_axis0softlimitnegative,
         .write_cb           = did_write_axis0softlimitnegative,
         .description        = "Axis0SoftLimitNegative"
+    },
+    /* ── DID 0xA020 — Axis0BrakeOutput ─────────────────────────────────────────── */
+    {
+        .did_id             = (uint16_t)40992U,
+        .access_flags       = (uint8_t)(
+                                  DID_ACCESS_READ
+                                  | DID_ACCESS_IO_CONTROL
+                              ),
+        .min_session        = (uint8_t)UDS_SESSION_EXTENDED,
+        .read_access_level  = (uint8_t)0U,
+        .write_access_level = (uint8_t)1U,
+        .data_length        = (uint16_t)1U,
+        .read_cb            = did_read_axis0brakeoutput,
+        .write_cb           = NULL,
+        /* [EDS#654] SID 0x2F; EDS also calls it with 0x00 when control must end. */
+        .io_control_cb      = did_io_control_axis0brakeoutput,
+        .description        = "Axis0BrakeOutput"
     }
 };
 
@@ -610,7 +628,7 @@ static const did_entry_t s_generated_did_table[GEN_DID_HANDLER_COUNT] = {
  * each entry. Must be called from uds_generated_init() after did_database_init()
  * and before any UDS request processing.
  *
- * @return UDS_STATUS_OK if all 11 DID(s) registered successfully.
+ * @return UDS_STATUS_OK if all 12 DID(s) registered successfully.
  * @return UDS_STATUS_ERR_ALREADY_INITIALIZED if database already contains this DID.
  * @return UDS_STATUS_ERR_* on other registration failure.
  */

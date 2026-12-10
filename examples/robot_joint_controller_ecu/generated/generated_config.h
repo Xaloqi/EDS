@@ -107,7 +107,7 @@
  * -------------------------------------------------------------------------- */
 
 /** Number of DIDs declared in diagnostics_config.yaml. */
-#define GEN_DID_COUNT             (11U)
+#define GEN_DID_COUNT             (12U)
 
 /** Number of DTCs declared in diagnostics_config.yaml. */
 #define GEN_DTC_COUNT             (5U)
@@ -121,6 +121,6 @@
 
 #define GEN_ECU_NAME            "RobotJointController"
 #define GEN_ECU_VERSION         "1.0.0"
-#define GEN_GENERATED_TIMESTAMP "2026-10-30T11:33:28Z"
+#define GEN_GENERATED_TIMESTAMP "2026-12-10T08:53:18Z"
 
 #endif /* GENERATED_CONFIG_H */

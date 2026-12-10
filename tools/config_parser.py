@@ -117,6 +117,19 @@ DID_ENTRY_SCHEMA = {
                 "tests write inside it and at min-1 / max+1."
             )
         },
+        "io_control": {
+            "type": "boolean",
+            "default": False,
+            "description": (
+                "The DID is controllable with SID 0x2F (EDS#654). Needs "
+                "'source: app': the application implements "
+                "did_io_control_<name>() and owns the output. EDS calls it "
+                "with returnControlToECU (0x00) itself when control must end "
+                "(return to the default session, S3 timeout, ECUReset, and, "
+                "for a DID needing a security level, a change between two "
+                "non-default sessions)."
+            )
+        },
         "source": {
             "enum": ["stub", "app"],
             "default": "stub",

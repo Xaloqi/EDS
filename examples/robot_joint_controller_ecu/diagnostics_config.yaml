@@ -231,6 +231,25 @@ dids:
     data_length: 4
     default_value: "0xFFFD67F0"
 
+  # ── Axis 0: an output the tester may control (SID 0x2F, EDS#654) ────────────
+
+  - id:   "0xA020"
+    name: "Axis0BrakeOutput"
+    source: app     # src/joint_sim.c: did_read_*() and did_io_control_*()
+    io_control: true
+    description: >
+      Holding-brake output of axis 0 (simulated): 0x00 engaged (the safe state
+      and the autonomous value), 0x01 released. SID 0x2F can hold it released
+      for a bench test (shortTermAdjustment 0x01); the stack hands control back
+      (the output returns to engaged) when the session ends: 10 01, S3 timeout,
+      ECUReset. Control needs the extended session and SecurityAccess level 1.
+    access:
+      - read
+    min_session: "extended"
+    read_security_level:  0
+    write_security_level: 1
+    data_length: 1
+
 # =============================================================================
 # DTCs
 #

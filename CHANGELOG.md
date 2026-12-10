@@ -20,6 +20,28 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   ASCII or BCD: at least 3 bytes, and a `default_value` with month 1-12 and day 1-31; the year is not checked) and the
   RxSWIN record in 0xF18F (`<length><regulation id><space><software id>`, printable ASCII). Not served: F184 and FF00
   (not yet), and the standard's year base and field widths are not checked.
+- **I/O control ends with the session** (#654). EDS now tracks which DIDs are under tester I/O control
+  (`core/uds_io_control.c`, new: **add it to your build** if you list the stack's sources yourself;
+  `cmake/eds_service_sources.cmake` and INTEGRATION_GUIDE have it) and hands control back itself: on a return to the
+  default session (`10 01`, the S3Server timeout, a transport disconnect) and on ECUReset it calls
+  `io_control_cb(0x00, NULL, 0, ...)` once for every DID under control; on a change between two non-default sessions,
+  which re-locks security, only for DIDs that need a security level (ISO 14229-1:2026 clause 9.2.1). EDS forgets the DID
+  whatever the callback returns; a refusal is counted (`uds_io_control_end_refusals()`) and reported to an optional
+  `uds_io_control_set_end_notify()` callback, because there is no request to answer. At most `EDS_IO_CONTROL_MAX_DIDS`
+  (default 16) DIDs are tracked; a request that would exceed it is NRC 0x22 before your callback runs. Your callback must
+  put the output back into a state the application keeps safe: bringing the actual output back is still yours.
+- **`io_control: true` on a YAML DID** (`source: app`, non-default session, write level 0 or 1, explicit `data_length`)
+  generates `DID_ACCESS_IO_CONTROL` and the prototype `did_io_control_<name>()`. Until now a YAML DID could not be
+  I/O-controllable, so every generated example answered 0x2F with NRC 0x31. `examples/robot_joint_controller_ecu` gets
+  one: 0xA020 Axis0BrakeOutput.
+
+### Changed
+
+- `returnControlToECU` (0x00) for a DID the tester does not control is answered positively even if `io_control_cb`
+  refuses (ISO 14229-1:2026 clause 12.2.1); it was NRC 0x22. A refusal of a controlled DID is still NRC 0x22 and the
+  control stays, so the end of the session still hands it back. `docs/INTEGRATION_GUIDE.md` and `docs/Safety_Model.md`
+  describe the new division of work; the old advice to end control yourself with `uds_session_register_change_cb()` is
+  no longer needed for DIDs the stack tracks.
 
 ### Fixed
 

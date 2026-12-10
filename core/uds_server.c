@@ -21,6 +21,7 @@
 
 #include "uds_server.h"
 #include "uds_comm_control.h"
+#include "uds_io_control.h"   /* [EDS#654] */
 #include "services.h"   /* uds_service_0x34_abort_transfer() [EDS#442] */
 #include "uds_types.h"
 #include "uds_session.h"
@@ -144,6 +145,7 @@ uds_status_t uds_server_init(
     ctx->session_owner           = (uint8_t)UDS_SERVER_SRC_NONE;
     ctx->pending_src             = (uint8_t)UDS_SERVER_SRC_NONE;
     ctx->initialized             = true;
+    uds_io_control_init();       /* [EDS#654] nothing is under I/O control at start */
 
     return UDS_STATUS_OK;
 }
@@ -657,6 +659,9 @@ static void srv_end_session_resets(uds_server_ctx_t *ctx, bool abort_job)
     EDS_RACE_POINT(EDS_RACE_SESSION_END);
     (void)uds_security_reset(ctx->cfg.security_ctx);
     (void)uds_comm_control_restore_defaults();
+    /* [EDS#654] ISO 14229-1:2026 clause 9.2.1: the server itself hands back
+     * every output under I/O control on a return to the default session. */
+    uds_io_control_end(false);
     if (abort_job) {
         uds_server_pending_abort(ctx);
     }

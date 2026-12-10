@@ -69,6 +69,7 @@
 #include "uds_server.h"
 #include "uds_safety.h"
 #include "did_database.h"
+#include "uds_io_control.h"   /* [EDS#654] */
 
 #include <stddef.h>
 
@@ -91,6 +92,7 @@
 /** Byte index of controlOptionRecord start in request (shortTermAdjustment only). */
 #define SVC_0x2F_CTRL_DATA_OFFSET  (4U)
 
+#define SVC_0x2F_CTRL_PARAM_RETURN (0x00U)  /**< returnControlToECU (0x00). */
 #define SVC_0x2F_CTRL_PARAM_STA    (0x03U)  /**< shortTermAdjustment (0x03) — only value with a controlRecord payload. */
 #define SVC_0x2F_CTRL_PARAM_MAX    (0x03U)  /**< Maximum valid value.  */
 
@@ -141,6 +143,8 @@ static uds_status_t s_did_safe_io_control(
     const did_entry_t        *entry        = NULL;
     const uds_session_ctx_t  *session_ctx  = ctx->cfg.session_ctx;
     const uds_security_ctx_t *security_ctx = ctx->cfg.security_ctx;
+    uds_status_t              status;
+    bool                      was_controlled;
 
     /* Step 1: NULL-check all contexts and output pointers (REQ-SAFE-004). */
     UDS_SAFETY_RETURN_IF_ERR(uds_safety_check_null_ptr(session_ctx,   "session_ctx"));
@@ -186,12 +190,40 @@ static uds_status_t s_did_safe_io_control(
     UDS_SAFETY_RETURN_IF_ERR(uds_safety_validate_did_access(
         entry, session_ctx, security_ctx, UDS_SAFETY_ACCESS_IO_CONTROL));
 
-    /* Step 5: Invoke the DID I/O control callback. */
-    return entry->io_control_cb(control_param,
-                                control_record,
-                                control_len,
-                                status_record,
-                                status_len);
+    /* Step 5 [EDS#654]: take a control slot before the callback runs, so no
+     * control exists that the stack could not end later (NRC 0x22). */
+    if ((control_param != (uint8_t)SVC_0x2F_CTRL_PARAM_RETURN) &&
+        !uds_io_control_has_room(did_id)) {
+        return UDS_STATUS_ERR_CONDITIONS_NOT_MET;
+    }
+    was_controlled = uds_io_control_is_controlled(did_id);
+
+    /* Step 6: Invoke the DID I/O control callback. */
+    status = entry->io_control_cb(control_param,
+                                  control_record,
+                                  control_len,
+                                  status_record,
+                                  status_len);
+
+    if (control_param == (uint8_t)SVC_0x2F_CTRL_PARAM_RETURN) {
+        if (status == UDS_STATUS_OK) {
+            uds_io_control_clear(did_id);
+        } else if (!was_controlled) {
+            /* [EDS#654] ISO 14229-1:2026 clause 12.2.1: returnControlToECU is
+             * answered positively for a DID the tester does not control. There
+             * is nothing to hand back, so a refusal is not an error here. */
+            *status_len = (uint16_t)0U;
+            status = UDS_STATUS_OK;
+        } else {
+            /* Refused while under control: the control stays, so the end of the
+             * session still hands it back. The tester gets the callback's NRC. */
+        }
+    } else if (status == UDS_STATUS_OK) {
+        (void)uds_io_control_set(did_id);   /* room was checked above */
+    } else {
+        /* A refused 0x01-0x03 leaves the record as it was. */
+    }
+    return status;
 }
 
 /* --------------------------------------------------------------------------

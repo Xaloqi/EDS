@@ -19,7 +19,14 @@
  * ENCODINGS (diagnostics_config.yaml):
  *   0xA000 int32 BE, 0.001 deg      0xA001 int16 BE, 0.01 rpm
  *   0xA002 int16 BE, 0.01 Nm        0xA003 uint8, raw = degC + 40
- *   0xA004 uint8 bitmask
+ *   0xA004 uint8 bitmask            0xA020 uint8, 0 engaged / 1 released
+ *
+ * I/O CONTROL (0xA020, SID 0x2F, EDS#654): the brake output is held by this
+ * file. Autonomously it is engaged (0x00, the safe state). did_io_control_*()
+ * overrides it for a tester; 0x00 (returnControlToECU) takes the override
+ * away. The stack calls it with 0x00 itself when the session ends, and the
+ * output is back to engaged whatever else happens: the safe state is this
+ * file's job, not the stack's.
  *
  * SPDX-License-Identifier: Apache-2.0
  * =============================================================================
@@ -212,5 +219,72 @@ uds_status_t did_read_axis0statusbitmask(uint8_t *buf, uint16_t buf_len,
     ensure_state();
     buf[0] = s_joint.status;
     *out_len = 1U;
+    return UDS_STATUS_OK;
+}
+
+/* ---------------------------------------------------------------------------
+ * 0xA020 Axis0BrakeOutput: a held output (SID 0x2F, EDS#654)
+ * ------------------------------------------------------------------------ */
+
+#define BRAKE_ENGAGED   (0x00U)   /* the safe state */
+#define BRAKE_RELEASED  (0x01U)
+
+static bool    s_brake_overridden = false;
+static uint8_t s_brake_value      = BRAKE_ENGAGED;
+
+static uint8_t brake_output(void)
+{
+    return s_brake_overridden ? s_brake_value : (uint8_t)BRAKE_ENGAGED;
+}
+
+uds_status_t did_read_axis0brakeoutput(uint8_t *buf, uint16_t buf_len,
+                                       uint16_t *out_len)
+{
+    if ((buf == NULL) || (out_len == NULL)) { return UDS_STATUS_ERR_NULL_PTR; }
+    if (buf_len < 1U) { return UDS_STATUS_ERR_BUFFER_OVERFLOW; }
+    buf[0] = brake_output();
+    *out_len = 1U;
+    return UDS_STATUS_OK;
+}
+
+uds_status_t did_io_control_axis0brakeoutput(uint8_t control_param,
+                                             const uint8_t *control_record,
+                                             uint16_t control_len,
+                                             uint8_t *status_record,
+                                             uint16_t *status_len)
+{
+    if ((status_record == NULL) || (status_len == NULL)) {
+        return UDS_STATUS_ERR_NULL_PTR;
+    }
+
+    switch (control_param) {
+        case 0x00U:   /* returnControlToECU: also what the stack calls at the end of a session */
+            s_brake_overridden = false;
+            s_brake_value      = (uint8_t)BRAKE_ENGAGED;
+            break;
+        case 0x01U:   /* resetToDefault: held at the default, engaged */
+            s_brake_overridden = true;
+            s_brake_value      = (uint8_t)BRAKE_ENGAGED;
+            break;
+        case 0x02U:   /* freezeCurrentState */
+            s_brake_value      = brake_output();
+            s_brake_overridden = true;
+            break;
+        case 0x03U:   /* shortTermAdjustment: one byte, 0 or 1 */
+            if ((control_record == NULL) || (control_len != 1U)) {
+                return UDS_STATUS_ERR_INVALID_PARAM;
+            }
+            if (control_record[0] > (uint8_t)BRAKE_RELEASED) {
+                return UDS_STATUS_ERR_REQUEST_OUT_OF_RANGE;
+            }
+            s_brake_value      = control_record[0];
+            s_brake_overridden = true;
+            break;
+        default:
+            return UDS_STATUS_ERR_REQUEST_OUT_OF_RANGE;
+    }
+
+    status_record[0] = brake_output();
+    *status_len      = 1U;
     return UDS_STATUS_OK;
 }

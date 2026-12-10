@@ -207,6 +207,7 @@ STACK_SRCS=(
     "$ROOT/core/uds_services/service_0x35.c"
     "$ROOT/core/uds_services/service_0x3D.c"
     "$ROOT/core/uds_periodic.c"
+    "$ROOT/core/uds_io_control.c"      # [EDS#654] I/O control state + hand-back
     "$ROOT/core/uds_exec.c"            # [EDS#197] the executor core (platform bindings: Zephyr, FreeRTOS)
     "$ROOT/core/uds_transfer_ctx.c"
     "$ROOT/transport/isotp.c"

@@ -124,6 +124,10 @@ SESSION_ORDINAL: Dict[str, int] = {
 # backing store, or the application's own did_read_*/did_write_* functions.
 DID_SOURCES = ("stub", "app")
 
+# [EDS#654] DIDs with `io_control: true` the stack tracks at once: the default
+# of EDS_IO_CONTROL_MAX_DIDS in core/uds_io_control.h.
+MAX_IO_CONTROL_DIDS = 16
+
 # Who implements a routine (routines[].source, EDS#613): generated stub
 # callbacks, or the application's own routine_start_*/stop_*/results_*.
 ROUTINE_SOURCES = ("stub", "app")
@@ -974,6 +978,54 @@ def validate_config(cfg: Dict[str, Any]) -> None:
                 "application's did_read_* implementation."
             )
 
+    # [EDS#654] io_control: true — a DID controllable with SID 0x2F.
+    io_dids = 0
+    for idx, did in enumerate(dids):
+        if "io_control" not in did:
+            continue
+        pfx = f"VALIDATION: dids[{idx}] ({did.get('id')})"
+        if not isinstance(did["io_control"], bool):
+            _fatal(f"{pfx}: 'io_control' must be true or false, got: {did['io_control']!r}")
+        if not did["io_control"]:
+            continue
+        io_dids += 1
+        if did.get("source", "stub") != "app":
+            _fatal(
+                f"{pfx}: 'io_control: true' needs 'source: app'. A generated stub "
+                "has no output to hold; the application implements "
+                "did_io_control_<name>() and owns the actuator. "
+                "FIX: add 'source: app' and implement the callback."
+            )
+        if did.get("min_session", "default") == "default":
+            _fatal(
+                f"{pfx}: 'io_control: true' with min_session 'default', but "
+                "InputOutputControlByIdentifier (0x2F) is only accepted in a "
+                "non-default session (core/uds_access_table.c), so this DID can "
+                "never be controlled. FIX: set min_session to 'extended' (or 'programming')."
+            )
+        wlvl = did.get("write_security_level", 0)
+        if isinstance(wlvl, int) and wlvl > 1:
+            _fatal(
+                f"{pfx}: write_security_level = {wlvl}, but SID 0x2F requires "
+                "SecurityAccess level 1 to be the active level "
+                "(core/uds_access_table.c), and I/O control uses the DID's "
+                f"write_security_level: a DID demanding level {wlvl} can never be "
+                "controlled. FIX: set write_security_level to 1 (or 0)."
+            )
+        if "data_length" not in did:
+            _fatal(
+                f"{pfx}: 'io_control: true' needs an explicit 'data_length': it is "
+                "the length of the shortTermAdjustment controlState and of the "
+                "status record the callback returns."
+            )
+    if io_dids > MAX_IO_CONTROL_DIDS:
+        _fatal(
+            f"VALIDATION: {io_dids} DIDs have 'io_control: true', above the maximum of "
+            f"{MAX_IO_CONTROL_DIDS} the stack tracks at once (EDS_IO_CONTROL_MAX_DIDS, "
+            "core/uds_io_control.h). Raise the macro with a compile definition and "
+            "this limit with it, or control fewer outputs."
+        )
+
     # [EDS#546] Periodic DIDs (0xF200-0xF2FF, SID 0x2A). A periodic message is an
     # unsegmented UUDT frame, [pDID, data], on its own CAN ID (ISO 14229-3:2022
     # §8.5, Table 3, REQ 7.5): the ID must be configured, and the record must
@@ -1292,6 +1344,9 @@ def _build_did_list(cfg: Dict[str, Any]) -> List[Dict[str, Any]]:
                 if "default_value" in did else "0U"
             ),
             "app_owned":                  did.get("source", "stub") == "app",
+            # [EDS#654] controllable with SID 0x2F; the application implements
+            # did_io_control_<name>() (source: app only, checked in validation).
+            "io_control":                 bool(did.get("io_control", False)),
             # [EDS-toolchain#257] enforced by uds_safety_check_write_range().
             "write_range":                did.get("write_range"),
         })
