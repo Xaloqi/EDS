@@ -210,6 +210,19 @@ DID_CATALOGUE = [
         "id_hi":        160,
         "id_lo":        18,
     },
+    {
+        "id":           40992,
+        "id_hex":       "0xA020",
+        "name":         "Axis0BrakeOutput",
+        "data_length":  1,
+        "access_read":  True,
+        "access_write": False,
+        "min_session":  3,
+        "read_sec":     0,
+        "write_sec":    1,
+        "id_hi":        160,
+        "id_lo":        32,
+    },
 ]
 
 DTC_CATALOGUE = [
@@ -884,6 +897,50 @@ class TestFirmwareReadDID:
         assert pdu is not None, "Expected NRC, got no response"
         assert pdu[0] == SID_NEGATIVE_RESPONSE, (
             f"DID 0xA012 must be rejected in Default Session by firmware safety wrapper"
+        )
+        assert pdu[2] in (
+            NRC_REQUEST_OUT_OF_RANGE,
+            NRC_SERVICE_NOT_SUPPORTED_IN_SESSION,
+            NRC_CONDITIONS_NOT_CORRECT,
+        ), f"Unexpected NRC 0x{pdu[2]:02X}"
+
+
+    def test_read_axis0brakeoutput_happy_path(
+        self, firmware_bus: FirmwareIsoTpTransport
+    ) -> None:
+        """
+        DID 0xA020 (Axis0BrakeOutput) — firmware read happy path.
+        Expected: RSID=0x62 DID=0xA00x20 + 1 data byte(s)
+        Verifies: did_safe_read_axis0brakeoutput() safety wrapper + C handler
+        """
+        _setup_for_did(firmware_bus, DID_CATALOGUE[11])
+        pdu = firmware_bus.request(bytes([SID_READ_DATA_BY_ID, 160, 32]))
+        assert pdu is not None, "No response from firmware for DID 0xA020"
+        assert pdu[0] == (SID_READ_DATA_BY_ID + POSITIVE_RESPONSE_OFFSET), (
+            f"Expected positive response, got: {pdu.hex(' ')}"
+        )
+        assert pdu[1] == 160, f"DID hi byte echo wrong: 0x{pdu[1]:02X}"
+        assert pdu[2] == 32, f"DID lo byte echo wrong: 0x{pdu[2]:02X}"
+        expected_len = 3 + 1
+        assert len(pdu) == expected_len, (
+            f"Firmware DID 0xA020 length: expected {expected_len} "
+            f"(RSID=1 + DID=2 + data=1), got {len(pdu)}"
+        )
+
+    def test_read_axis0brakeoutput_session_gate_firmware(
+        self, firmware_bus: FirmwareIsoTpTransport
+    ) -> None:
+        """
+        DID 0xA020 in Default Session → NRC from firmware EDS safety wrapper.
+        Verifies uds_safety.c session validation (step 2 of 5-step chain).
+        """
+        firmware_bus.request(
+            bytes([SID_DIAGNOSTIC_SESSION_CONTROL, SESSION_DEFAULT]), timeout=0.1
+        )
+        pdu = firmware_bus.request(bytes([SID_READ_DATA_BY_ID, 160, 32]))
+        assert pdu is not None, "Expected NRC, got no response"
+        assert pdu[0] == SID_NEGATIVE_RESPONSE, (
+            f"DID 0xA020 must be rejected in Default Session by firmware safety wrapper"
         )
         assert pdu[2] in (
             NRC_REQUEST_OUT_OF_RANGE,

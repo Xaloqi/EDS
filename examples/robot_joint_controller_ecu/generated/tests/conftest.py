@@ -229,6 +229,7 @@ class _InlineEcuState:
             40976: bytearray([0xAA] * 4),
             40977: bytearray([0xAA] * 4),
             40978: bytearray([0xAA] * 4),
+            40992: bytearray([0xAA] * 1),
         }
         # 0x50 = testNotCompletedSinceLastClear | testNotCompletedThisOperationCycle,
         # what EDS reports after registration since v1.20.0 (EDS#448).
@@ -328,6 +329,14 @@ class _InlineEcuState:
                 "data_length":  4,
                 "access_read":  True,
                 "access_write": True,
+                "min_session":  3,
+                "read_sec":     0,
+                "write_sec":    1,
+            },
+            40992: {
+                "data_length":  1,
+                "access_read":  True,
+                "access_write": False,
                 "min_session":  3,
                 "read_sec":     0,
                 "write_sec":    1,

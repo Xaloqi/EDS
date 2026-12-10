@@ -43,7 +43,7 @@ extern "C" {
  * Generated DID count for this ECU configuration.
  * Must match GEN_DID_COUNT in generated_config.h.
  */
-#define GEN_DID_HANDLER_COUNT (11U)
+#define GEN_DID_HANDLER_COUNT (12U)
 
 /* --------------------------------------------------------------------------
  * Generated DID read handler declarations
@@ -273,6 +273,27 @@ uds_status_t did_read_axis0softlimitnegative(
     uint16_t  buf_len,
     uint16_t *out_len);
 
+/**
+ * @brief Read handler for DID 0xA020 — Axis0BrakeOutput.
+ *
+ * Min session  : UDS_SESSION_EXTENDED
+ * Security level: 0
+ * Data length  : 1 byte(s)
+ *
+ * IMPLEMENTED BY THE APPLICATION (source: app). Not generated: define this
+ * function in application code. It is called only after the service layer
+ * or did_safe_read_axis0brakeoutput() has checked session and security.
+ *
+ * @param[out] buf      Output buffer for DID data.
+ * @param[in]  buf_len  Size of buf in bytes (must be >= 1).
+ * @param[out] out_len  Set to number of bytes written.
+ * @return UDS_STATUS_OK on success.
+ */
+uds_status_t did_read_axis0brakeoutput(
+    uint8_t  *buf,
+    uint16_t  buf_len,
+    uint16_t *out_len);
+
 /* --------------------------------------------------------------------------
  * Generated DID write handler declarations
  * -------------------------------------------------------------------------- */
@@ -327,6 +348,40 @@ uds_status_t did_write_axis0softlimitpositive(
 uds_status_t did_write_axis0softlimitnegative(
     const uint8_t *buf,
     uint16_t       len);
+
+/* --------------------------------------------------------------------------
+ * Application I/O control callbacks (io_control: true, EDS#654)
+ * -------------------------------------------------------------------------- */
+
+/**
+ * @brief I/O control callback for DID 0xA020 — Axis0BrakeOutput.
+ *
+ * Min session  : UDS_SESSION_EXTENDED
+ * Security level: 1
+ * Data length  : 1 byte(s)
+ *
+ * IMPLEMENTED BY THE APPLICATION (source: app). Called by SID 0x2F after the
+ * service layer has checked session, security and length. Also called by the
+ * stack itself with control_param 0x00 (returnControlToECU), no record, when
+ * control must end: a return to the default session (10 01, S3 timeout, a
+ * transport disconnect), ECUReset, and, for a DID that needs a security level,
+ * a change between two non-default sessions. There is no response then: the
+ * output must be back in its safe state whatever this returns.
+ *
+ * @param[in]  control_param   0x00 returnControlToECU, 0x01 resetToDefault,
+ *                             0x02 freezeCurrentState, 0x03 shortTermAdjustment.
+ * @param[in]  control_record  1 byte(s) for 0x03; NULL otherwise.
+ * @param[in]  control_len     Bytes in control_record (0 unless 0x03).
+ * @param[out] status_record   The output's state after the command.
+ * @param[out] status_len      Bytes written to status_record.
+ * @return UDS_STATUS_OK, or UDS_STATUS_ERR_CONDITIONS_NOT_MET to refuse (NRC 0x22).
+ */
+uds_status_t did_io_control_axis0brakeoutput(
+    uint8_t        control_param,
+    const uint8_t *control_record,
+    uint16_t       control_len,
+    uint8_t       *status_record,
+    uint16_t      *status_len);
 
 /* --------------------------------------------------------------------------
  * Registration entry point

@@ -344,6 +344,32 @@ uds_status_t did_safe_read_axis0softlimitnegative(
 );
 
 /**
+ * @brief Safe read accessor for DID 0xA020 — Axis0BrakeOutput.
+ *
+ * Enforces:
+ *   - NULL checks on all pointer arguments       (REQ-SAFE-004)
+ *   - DID 0xA020 exists in the database    (REQ-SAFE-001)
+ *   - Session >= UDS_SESSION_EXTENDED            (REQ-SAFE-002)
+ *   - Security level >= 0  (REQ-SAFE-003)
+ *   - buf_len >= 1 bytes      (REQ-SAFE-006)
+ *
+ * @param[in]  session_ctx   Active UDS session context.
+ * @param[in]  security_ctx  Active UDS security context.
+ * @param[out] buf           Buffer to receive DID data.
+ * @param[in]  buf_len       Capacity of buf in bytes (must be >= 1).
+ * @param[out] out_len       Set to number of bytes written on success.
+ * @return UDS_STATUS_OK on success.
+ * @return UDS_STATUS_ERR_* on any check failure.
+ */
+uds_status_t did_safe_read_axis0brakeoutput(
+    const uds_session_ctx_t  *session_ctx,
+    const uds_security_ctx_t *security_ctx,
+    uint8_t                  *buf,
+    uint16_t                  buf_len,
+    uint16_t                 *out_len
+);
+
+/**
  * @brief Safe write accessor for DID 0xA010 — Axis0PositionOffset.
  *
  * Enforces:

@@ -37,6 +37,7 @@
  */
 
 #include "services.h"
+#include "uds_io_control.h"   /* [EDS#654] */
 #include "uds_types.h"
 #include "uds_server.h"
 /* platform_api.h not needed here: service_0x11 only sets ctx->pending_reset_type.
@@ -137,6 +138,10 @@ uds_status_t uds_service_0x11_handler(
      * ctx->pending_reset_type != 0 signals that step 3+4 must execute.
      * The caller checks this field after every successful 0x11 dispatch.
      */
+    /* [EDS#654] ECUReset restarts in the default session (clause 9.2.1): hand
+     * back what is under I/O control before the reset is performed. */
+    uds_io_control_end(false);
+
     ctx->pending_reset_type = reset_type;
 
     return UDS_STATUS_OK;

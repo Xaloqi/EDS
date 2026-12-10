@@ -951,3 +951,13 @@ class TestRoutineControl:
         assert pdu[0] == SID_NEGATIVE_RESPONSE, (
             f"DID 0xA012 must be rejected in Default Session, got: {pdu.hex(' ')}"
         )
+    def test_did_axis0brakeoutput_rejected_in_default(self, uds_bus: IsoTpTransport) -> None:
+        """DID 0xA020 (Axis0BrakeOutput) must be rejected in Default Session."""
+        uds_bus.request(bytes([SID_DIAGNOSTIC_SESSION_CONTROL, SESSION_DEFAULT]), timeout=0.1)
+        pdu = uds_bus.request(bytes([SID_READ_DATA_BY_ID,
+                                      0xA0,
+                                      0x20]))
+        assert pdu is not None
+        assert pdu[0] == SID_NEGATIVE_RESPONSE, (
+            f"DID 0xA020 must be rejected in Default Session, got: {pdu.hex(' ')}"
+        )

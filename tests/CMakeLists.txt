@@ -370,6 +370,7 @@ set(DIAG_STACK_SRCS
     "${DIAG_SERVICES}/service_0x28.c"
     "${DIAG_SERVICES}/service_0x2A.c"   # [0x2A] ReadDataByPeriodicIdentifier
     "${DIAG_CORE}/uds_periodic.c"       # [0x2A] periodic scheduler
+    "${DIAG_CORE}/uds_io_control.c"     # [EDS#654] I/O control state + hand-back
     "${DIAG_CORE}/uds_exec.c"           # [EDS#197] diagnostic executor (RTOS-free)
     "${DIAG_SERVICES}/service_0x2E.c"
     "${DIAG_SERVICES}/service_0x2F.c"   # InputOutputControlByIdentifier

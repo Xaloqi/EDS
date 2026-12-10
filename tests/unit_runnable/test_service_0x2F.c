@@ -43,6 +43,7 @@
 #include "uds_security.h"
 #include "did_database.h"
 #include "did_handlers.h"
+#include "uds_io_control.h"
 #include "uds_types.h"
 
 /* =========================================================================
@@ -58,6 +59,7 @@
 #define TEST_DID_EXT_ONLY  (0xA003U) /**< [EDS#467] IO-controllable in EXTENDED only. */
 #define TEST_DID_NO_IO     (0xA004U) /**< [EDS#467] Readable, no IO control flag. */
 #define TEST_DID_SEC_NO_CB (0xA005U) /**< [EDS#467] Secured, IO flag, no callback. */
+#define TEST_DID_SECURED   (0xA006U) /**< [EDS#654] IO-controllable, needs security level 1. */
 
 /* =========================================================================
  * Mock io_control_cb
@@ -75,6 +77,13 @@ static uds_status_t s_mock_cb_return;
 static uint8_t  s_mock_status_bytes[DID_MAX_DATA_LEN];
 static uint16_t s_mock_status_len;
 
+/* [EDS#654] Every call, in order: the parameter, and the DID it was for. */
+#define CB_LOG_MAX (16U)
+static uint8_t  s_cb_log[CB_LOG_MAX];
+static uint8_t  s_cb_n;
+/* Status the mock returns for returnControlToECU (0x00) only; OK otherwise. */
+static uds_status_t s_mock_return_for_0x00;
+
 static uds_status_t mock_io_control_cb(
     uint8_t         control_param,
     const uint8_t  *control_record,
@@ -86,6 +95,13 @@ static uds_status_t mock_io_control_cb(
 
     s_last_ctrl_param = control_param;
     s_last_ctrl_len   = control_len;
+    if (s_cb_n < (uint8_t)CB_LOG_MAX) {
+        s_cb_log[s_cb_n] = control_param;
+        s_cb_n++;
+    }
+    if ((control_param == (uint8_t)0U) && (s_mock_return_for_0x00 != UDS_STATUS_OK)) {
+        return s_mock_return_for_0x00;
+    }
 
     if ((control_record != NULL) && (control_len > (uint16_t)0U)) {
         for (i = (uint16_t)0U; i < control_len && i < (uint16_t)DID_MAX_DATA_LEN; i++) {
@@ -210,8 +226,9 @@ static void setup(void)
                 { TEST_DID_EXT_ONLY,  (uint8_t)DID_ACCESS_IO_CONTROL, (uint8_t)UDS_SESSION_EXTENDED, 0U, true  },
                 { TEST_DID_NO_IO,     (uint8_t)DID_ACCESS_READ,       (uint8_t)UDS_SESSION_DEFAULT,  0U, true  },
                 { TEST_DID_SEC_NO_CB, (uint8_t)DID_ACCESS_IO_CONTROL, (uint8_t)UDS_SESSION_DEFAULT,  1U, false },
+                { TEST_DID_SECURED,   (uint8_t)DID_ACCESS_IO_CONTROL, (uint8_t)UDS_SESSION_DEFAULT,  1U, true  },
             };
-            for (uint8_t i = 0U; i < 3U; i++) {
+            for (uint8_t i = 0U; i < 4U; i++) {
                 memset(&entry, 0, sizeof(entry));
                 entry.did_id             = k[i].id;
                 entry.access_flags       = k[i].flags;
@@ -237,7 +254,14 @@ static void setup(void)
     }
 
     /* Reset session and clear mock state before each test. */
+    s_mock_return_for_0x00  = UDS_STATUS_OK;
+    /* What an earlier test left under control ends here (a no-op on a stack
+     * that does not track it); then the session and the logs start clean. */
+    (void)uds_server_end_session(&g_srv, (uint8_t)UDS_SERVER_SRC_DEFAULT);
     uds_session_transition(&g_sess, UDS_SESSION_DEFAULT);
+    g_sec.active_level      = 0U;
+    uds_io_control_init();   /* [EDS#654] counter and record start clean */
+    s_cb_n                  = 0U;
     s_last_ctrl_param       = (uint8_t)0xFFU;
     s_last_ctrl_len         = (uint16_t)0U;
     s_mock_cb_return        = UDS_STATUS_OK;
@@ -488,7 +512,9 @@ ZTEST(test_service_0x2F, tc012_cb_conditions_not_met)
     setup();
     s_mock_cb_return = UDS_STATUS_ERR_CONDITIONS_NOT_MET;
 
-    uds_msg_buf_t req  = make_req(TEST_DID_CTRL, 0x00U);
+    /* resetToDefault: a refusal is the tester's NRC 0x22. (For returnControlToECU
+     * on a DID the tester does not control, the answer is positive: tc025.) */
+    uds_msg_buf_t req  = make_req(TEST_DID_CTRL, 0x01U);
     uds_msg_buf_t resp = {0};
 
     uds_status_t rc = uds_service_0x2F_handler(&g_srv, &req, &resp);
@@ -597,6 +623,268 @@ ZTEST(test_service_0x2F, tc018_unsupported_before_length)
 }
 
 /* =========================================================================
+ * [EDS#654] The server ends I/O control itself
+ * ========================================================================= */
+
+static void dispatch(const uint8_t *bytes, uint16_t n)
+{
+    uds_msg_buf_t req;
+    static uds_msg_buf_t resp;
+    memset(&req, 0, sizeof(req));
+    memset(&resp, 0, sizeof(resp));
+    memcpy(req.data, bytes, n);
+    req.length = n;
+    (void)uds_server_process_request(&g_srv, &req, &resp);
+}
+
+static uint8_t count_0x00_calls(void)
+{
+    uint8_t n = 0U;
+    for (uint8_t i = 0U; i < s_cb_n; i++) {
+        if (s_cb_log[i] == 0U) { n++; }
+    }
+    return n;
+}
+
+/** Take control of @p did (0x03, two bytes) in the extended session, level 1 unlocked. */
+static void take_control(uint16_t did)
+{
+    uds_msg_buf_t req = make_sta_req(did, 0x12U, 0x34U);
+    uds_msg_buf_t resp = {0};
+    zassert_equal(uds_service_0x2F_handler(&g_srv, &req, &resp), UDS_STATUS_OK, "control taken");
+}
+
+/** TC-0x2F-019: an S3 timeout hands control back. (Red on main: never called.) */
+ZTEST(test_service_0x2F, tc019_s3_timeout_ends_control)
+{
+    setup();
+    uds_session_transition(&g_sess, UDS_SESSION_EXTENDED);
+    take_control(TEST_DID_CTRL);
+    zassert_equal(count_0x00_calls(), 0U, "no 0x00 yet");
+    for (uint32_t t = 0U; t < 5100U; t++) { (void)uds_server_tick_1ms(&g_srv); }
+    zassert_equal(count_0x00_calls(), 1U, "S3 expiry: io_control_cb(0x00) once");
+    zassert_equal(s_last_ctrl_len, 0U, "no control record");
+    for (uint32_t t = 0U; t < 5100U; t++) { (void)uds_server_tick_1ms(&g_srv); }
+    zassert_equal(count_0x00_calls(), 1U, "and not again: the record is gone");
+}
+
+/** TC-0x2F-020: 10 01 hands control back. */
+ZTEST(test_service_0x2F, tc020_return_to_default_ends_control)
+{
+    setup();
+    uds_session_transition(&g_sess, UDS_SESSION_EXTENDED);
+    take_control(TEST_DID_CTRL);
+    static const uint8_t dsc_default[2] = { 0x10U, 0x01U };
+    dispatch(dsc_default, 2U);
+    zassert_equal(count_0x00_calls(), 1U, "10 01: io_control_cb(0x00) once");
+}
+
+/** TC-0x2F-021: ECUReset hands control back before the reset is performed. */
+ZTEST(test_service_0x2F, tc021_ecu_reset_ends_control)
+{
+    setup();
+    uds_session_transition(&g_sess, UDS_SESSION_EXTENDED);
+    take_control(TEST_DID_CTRL);
+    static const uint8_t reset[2] = { 0x11U, 0x01U };
+    dispatch(reset, 2U);
+    zassert_equal(count_0x00_calls(), 1U, "11 01: io_control_cb(0x00) once");
+}
+
+/** TC-0x2F-022: a DID that was never controlled is not called; a DID the tester
+ *  returned itself is not called twice. */
+ZTEST(test_service_0x2F, tc022_only_controlled_dids_are_called)
+{
+    setup();
+    uds_session_transition(&g_sess, UDS_SESSION_EXTENDED);
+    take_control(TEST_DID_CTRL);
+    uds_msg_buf_t ret = make_req(TEST_DID_CTRL, 0x00U);
+    uds_msg_buf_t resp = {0};
+    zassert_equal(uds_service_0x2F_handler(&g_srv, &ret, &resp), UDS_STATUS_OK, "tester returns control");
+    zassert_equal(count_0x00_calls(), 1U, "the tester's own 0x00");
+    static const uint8_t dsc_default[2] = { 0x10U, 0x01U };
+    dispatch(dsc_default, 2U);
+    zassert_equal(count_0x00_calls(), 1U, "no second call for a DID already returned");
+}
+
+/** TC-0x2F-023: a refusal at the end is not an error to anyone: the record is
+ *  gone, and the next end does not call again. */
+ZTEST(test_service_0x2F, tc023_refused_end_still_forgets)
+{
+    setup();
+    uds_session_transition(&g_sess, UDS_SESSION_EXTENDED);
+    take_control(TEST_DID_CTRL);
+    s_mock_return_for_0x00 = UDS_STATUS_ERR_CONDITIONS_NOT_MET;
+    static const uint8_t dsc_default[2] = { 0x10U, 0x01U };
+    dispatch(dsc_default, 2U);
+    zassert_equal(count_0x00_calls(), 1U, "called once, refused");
+    uds_session_transition(&g_sess, UDS_SESSION_EXTENDED);
+    dispatch(dsc_default, 2U);
+    zassert_equal(count_0x00_calls(), 1U, "forgotten whatever it returned");
+}
+
+/** TC-0x2F-024: a change between two non-default sessions ends only control that
+ *  needed a security level (ISO 14229-1:2026 clause 9.2.1). */
+ZTEST(test_service_0x2F, tc024_nondefault_change_ends_only_secured_control)
+{
+    setup();
+    uds_session_transition(&g_sess, UDS_SESSION_EXTENDED);
+    g_sec.active_level = 1U;
+    take_control(TEST_DID_CTRL);      /* write_access_level 0 */
+    take_control(TEST_DID_SECURED);   /* write_access_level 1 */
+    static const uint8_t dsc_programming[2] = { 0x10U, 0x02U };
+    dispatch(dsc_programming, 2U);
+    zassert_equal(count_0x00_calls(), 1U, "only the secured DID is handed back");
+    static const uint8_t dsc_default[2] = { 0x10U, 0x01U };
+    dispatch(dsc_default, 2U);
+    zassert_equal(count_0x00_calls(), 2U, "the other one ends with the return to default");
+}
+
+/** TC-0x2F-025: returnControlToECU on a DID the tester does not control is
+ *  positive, even if the application would refuse (clause 12.2.1); on a DID it
+ *  does control, the refusal is the tester's NRC 0x22 and the control stays. */
+ZTEST(test_service_0x2F, tc025_return_control_when_not_controlled_is_positive)
+{
+    setup();
+    s_mock_return_for_0x00 = UDS_STATUS_ERR_CONDITIONS_NOT_MET;
+    uds_msg_buf_t req  = make_req(TEST_DID_CTRL, 0x00U);
+    uds_msg_buf_t resp = {0};
+    zassert_equal(uds_service_0x2F_handler(&g_srv, &req, &resp), UDS_STATUS_OK,
+                  "not controlled: positive despite the refusal (red on main: NRC 0x22)");
+    zassert_equal(resp.data[0], 0x6FU, "6F");
+    zassert_equal(resp.length, 4U, "no status record");
+
+    s_mock_return_for_0x00 = UDS_STATUS_OK;
+    take_control(TEST_DID_CTRL);
+    s_mock_return_for_0x00 = UDS_STATUS_ERR_CONDITIONS_NOT_MET;
+    memset(&resp, 0, sizeof(resp));
+    zassert_equal(uds_service_0x2F_handler(&g_srv, &req, &resp), UDS_STATUS_ERR_CONDITIONS_NOT_MET,
+                  "controlled: the application's refusal is the answer");
+    s_cb_n = 0U;
+    s_mock_return_for_0x00 = UDS_STATUS_OK;
+    static const uint8_t dsc_default[2] = { 0x10U, 0x01U };
+    uds_session_transition(&g_sess, UDS_SESSION_EXTENDED);
+    dispatch(dsc_default, 2U);
+    zassert_equal(count_0x00_calls(), 1U, "a refused return leaves the control to be ended with the session");
+}
+
+/* -------------------------------------------------------------------------
+ * [EDS#654] The control record itself: bound, hand-back, refusals
+ * ------------------------------------------------------------------------- */
+
+static uint16_t     s_notified[8];
+static uds_status_t s_notified_rc[8];
+static uint8_t      s_nn;
+
+static void notify(uint16_t did, uds_status_t rc)
+{
+    if (s_nn < 8U) { s_notified[s_nn] = did; s_notified_rc[s_nn] = rc; s_nn++; }
+}
+
+/** TC-0x2F-026: set / is_controlled / clear / count. */
+ZTEST(test_service_0x2F, tc026_record_set_clear_count)
+{
+    setup();
+    zassert_equal(uds_io_control_count(), 0U, "empty at start");
+    zassert_true(uds_io_control_set(TEST_DID_CTRL), "set");
+    zassert_true(uds_io_control_set(TEST_DID_CTRL), "set again: no duplicate");
+    zassert_true(uds_io_control_set(TEST_DID_SECURED), "set second");
+    zassert_equal(uds_io_control_count(), 2U, "two DIDs");
+    uds_io_control_clear(TEST_DID_CTRL);
+    zassert_false(uds_io_control_is_controlled(TEST_DID_CTRL), "cleared");
+    zassert_true(uds_io_control_is_controlled(TEST_DID_SECURED), "the other stays");
+    uds_io_control_clear(TEST_DID_CTRL);   /* no-op */
+    zassert_equal(uds_io_control_count(), 1U, "one DID");
+}
+
+/** TC-0x2F-027: the bound. A 0x2F that would exceed it is NRC 0x22 and the
+ *  callback is not called, so no control exists that the stack cannot end. */
+ZTEST(test_service_0x2F, tc027_bound_refuses_before_the_callback)
+{
+    setup();
+    for (uint16_t i = 0U; i < (uint16_t)EDS_IO_CONTROL_MAX_DIDS; i++) {
+        zassert_true(uds_io_control_set((uint16_t)(0xC000U + i)), "set #%u", i);
+    }
+    zassert_false(uds_io_control_set(0xD000U), "one more does not fit, nothing recorded");
+    zassert_true(uds_io_control_has_room(0xC000U), "a DID already recorded still has room");
+
+    uds_msg_buf_t req  = make_sta_req(TEST_DID_CTRL, 0x01U, 0x02U);
+    uds_msg_buf_t resp = {0};
+    zassert_equal(uds_service_0x2F_handler(&g_srv, &req, &resp), UDS_STATUS_ERR_CONDITIONS_NOT_MET,
+                  "full: NRC 0x22");
+    zassert_equal(s_cb_n, 0U, "the callback was not called");
+    uds_msg_buf_t ret = make_req(TEST_DID_CTRL, 0x00U);
+    zassert_equal(uds_service_0x2F_handler(&g_srv, &ret, &resp), UDS_STATUS_OK,
+                  "returnControlToECU is never refused for want of a slot");
+    uds_io_control_init();
+}
+
+/** TC-0x2F-028: end(false) calls io_control_cb(0x00, NULL, 0) once per DID,
+ *  forgets them, and does not call twice. */
+ZTEST(test_service_0x2F, tc028_end_all)
+{
+    setup();
+    (void)uds_io_control_set(TEST_DID_CTRL);
+    (void)uds_io_control_set(TEST_DID_SECURED);
+    uds_io_control_end(false);
+    zassert_equal(count_0x00_calls(), 2U, "one 0x00 per DID");
+    zassert_equal(s_last_ctrl_len, 0U, "no control record");
+    zassert_equal(uds_io_control_count(), 0U, "emptied");
+    zassert_equal(uds_io_control_end_refusals(), 0U, "no refusals");
+    uds_io_control_end(false);
+    zassert_equal(count_0x00_calls(), 2U, "nothing left to call");
+}
+
+/** TC-0x2F-029: end(true) leaves a DID whose write_access_level is 0 under control. */
+ZTEST(test_service_0x2F, tc029_end_secured_only)
+{
+    setup();
+    (void)uds_io_control_set(TEST_DID_CTRL);
+    (void)uds_io_control_set(TEST_DID_SECURED);
+    uds_io_control_end(true);
+    zassert_equal(count_0x00_calls(), 1U, "one call");
+    zassert_true(uds_io_control_is_controlled(TEST_DID_CTRL), "the unsecured one continues");
+    zassert_false(uds_io_control_is_controlled(TEST_DID_SECURED), "the secured one is forgotten");
+}
+
+/** TC-0x2F-030: a refusal is counted, notified, and the DID is forgotten anyway. */
+ZTEST(test_service_0x2F, tc030_refusal_counted_notified_forgotten)
+{
+    setup();
+    s_nn = 0U;
+    uds_io_control_set_end_notify(notify);
+    s_mock_return_for_0x00 = UDS_STATUS_ERR_CONDITIONS_NOT_MET;
+    (void)uds_io_control_set(TEST_DID_CTRL);
+    uds_io_control_end(false);
+    uds_io_control_set_end_notify(NULL);
+    zassert_equal(uds_io_control_end_refusals(), 1U, "counted");
+    zassert_equal(s_nn, 1U, "notified");
+    zassert_equal(s_notified[0], TEST_DID_CTRL, "which DID");
+    zassert_equal(s_notified_rc[0], UDS_STATUS_ERR_CONDITIONS_NOT_MET, "what it said");
+    zassert_false(uds_io_control_is_controlled(TEST_DID_CTRL), "forgotten anyway");
+}
+
+/** TC-0x2F-031: a DID that left the database is forgotten and counted, no call. */
+ZTEST(test_service_0x2F, tc031_vanished_did)
+{
+    setup();
+    (void)uds_io_control_set(0xB0FFU);   /* never registered */
+    uds_io_control_end(false);
+    zassert_equal(s_cb_n, 0U, "no callback to call");
+    zassert_equal(uds_io_control_end_refusals(), 1U, "counted");
+    zassert_false(uds_io_control_is_controlled(0xB0FFU), "forgotten");
+}
+
+/** TC-0x2F-032: uds_io_control_init() (and so uds_server_init()) forgets everything. */
+ZTEST(test_service_0x2F, tc032_init_forgets)
+{
+    setup();
+    (void)uds_io_control_set(TEST_DID_CTRL);
+    uds_io_control_init();
+    zassert_equal(uds_io_control_count(), 0U, "forgotten");
+    zassert_equal(uds_io_control_end_refusals(), 0U, "counter zeroed");
+}
+
+/* =========================================================================
  * AUTO-GENERATED: run_all_tests — wires ZTEST functions into Unity runner
  * ========================================================================= */
 
@@ -618,6 +906,20 @@ extern void test_service_0x2F__tc015_not_in_session_is_0x31(void);
 extern void test_service_0x2F__tc016_no_io_flag_is_0x31(void);
 extern void test_service_0x2F__tc017_unsupported_before_security(void);
 extern void test_service_0x2F__tc018_unsupported_before_length(void);
+extern void test_service_0x2F__tc019_s3_timeout_ends_control(void);
+extern void test_service_0x2F__tc020_return_to_default_ends_control(void);
+extern void test_service_0x2F__tc021_ecu_reset_ends_control(void);
+extern void test_service_0x2F__tc022_only_controlled_dids_are_called(void);
+extern void test_service_0x2F__tc023_refused_end_still_forgets(void);
+extern void test_service_0x2F__tc024_nondefault_change_ends_only_secured_control(void);
+extern void test_service_0x2F__tc025_return_control_when_not_controlled_is_positive(void);
+extern void test_service_0x2F__tc026_record_set_clear_count(void);
+extern void test_service_0x2F__tc027_bound_refuses_before_the_callback(void);
+extern void test_service_0x2F__tc028_end_all(void);
+extern void test_service_0x2F__tc029_end_secured_only(void);
+extern void test_service_0x2F__tc030_refusal_counted_notified_forgotten(void);
+extern void test_service_0x2F__tc031_vanished_did(void);
+extern void test_service_0x2F__tc032_init_forgets(void);
 
 void run_all_tests(void)
 {
@@ -639,4 +941,18 @@ void run_all_tests(void)
     RUN_TEST(test_service_0x2F__tc016_no_io_flag_is_0x31);
     RUN_TEST(test_service_0x2F__tc017_unsupported_before_security);
     RUN_TEST(test_service_0x2F__tc018_unsupported_before_length);
+    RUN_TEST(test_service_0x2F__tc019_s3_timeout_ends_control);
+    RUN_TEST(test_service_0x2F__tc020_return_to_default_ends_control);
+    RUN_TEST(test_service_0x2F__tc021_ecu_reset_ends_control);
+    RUN_TEST(test_service_0x2F__tc022_only_controlled_dids_are_called);
+    RUN_TEST(test_service_0x2F__tc023_refused_end_still_forgets);
+    RUN_TEST(test_service_0x2F__tc024_nondefault_change_ends_only_secured_control);
+    RUN_TEST(test_service_0x2F__tc025_return_control_when_not_controlled_is_positive);
+    RUN_TEST(test_service_0x2F__tc026_record_set_clear_count);
+    RUN_TEST(test_service_0x2F__tc027_bound_refuses_before_the_callback);
+    RUN_TEST(test_service_0x2F__tc028_end_all);
+    RUN_TEST(test_service_0x2F__tc029_end_secured_only);
+    RUN_TEST(test_service_0x2F__tc030_refusal_counted_notified_forgotten);
+    RUN_TEST(test_service_0x2F__tc031_vanished_did);
+    RUN_TEST(test_service_0x2F__tc032_init_forgets);
 }

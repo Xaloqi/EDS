@@ -40,6 +40,7 @@ set(EDS_SERVICE_SRCS
     ${_EDS_ROOT}/core/uds_services/service_0x27.c   # SecurityAccess
     ${_EDS_ROOT}/core/uds_services/service_0x28.c   # CommunicationControl
     ${_EDS_ROOT}/core/uds_periodic.c                # Periodic scheduler (SID 0x2A)
+    ${_EDS_ROOT}/core/uds_io_control.c              # I/O control state + hand-back (SID 0x2F)
     ${_EDS_ROOT}/core/uds_services/service_0x2A.c   # ReadDataByPeriodicIdentifier
     ${_EDS_ROOT}/core/uds_services/service_0x2E.c   # WriteDataByIdentifier
     ${_EDS_ROOT}/core/uds_services/service_0x2F.c   # InputOutputControlByIdentifier

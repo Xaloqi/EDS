@@ -309,6 +309,7 @@ STACK_SRCS=(
     "${ROOT}/core/uds_services/service_0x28.c"
     "${ROOT}/core/uds_services/service_0x2A.c"   # [0x2A] ReadDataByPeriodicIdentifier
     "${ROOT}/core/uds_periodic.c"                 # [0x2A] periodic scheduler
+    "${ROOT}/core/uds_io_control.c"               # [EDS#654] I/O control state + hand-back
     "${ROOT}/core/uds_exec.c"                     # [EDS#197] diagnostic executor (RTOS-free)
     "${ROOT}/core/uds_services/service_0x2E.c"
     "${ROOT}/core/uds_services/service_0x2F.c"   # InputOutputControlByIdentifier
