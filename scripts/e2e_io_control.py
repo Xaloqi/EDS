@@ -31,6 +31,7 @@ import importlib.util
 import pathlib
 import socket
 import struct
+import os
 import subprocess
 import sys
 import tempfile
@@ -118,7 +119,7 @@ def main() -> int:
     if len(sys.argv) != 3:
         print(__doc__)
         return 2
-    exe, channel = sys.argv[1], sys.argv[2]
+    exe, channel = os.path.abspath(sys.argv[1]), sys.argv[2]   # the server runs in its own cwd
     cmac, key = _aes_cmac()
     with tempfile.TemporaryDirectory() as cwd:
         server = subprocess.Popen([exe], cwd=cwd, stdout=subprocess.DEVNULL,
