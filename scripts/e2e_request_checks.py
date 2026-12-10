@@ -18,6 +18,7 @@ working directory (native_sim writes its flash file to the current directory).
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 import tempfile
@@ -55,7 +56,7 @@ def main() -> int:
     if len(sys.argv) != 3:
         print(__doc__)
         return 2
-    exe, channel = sys.argv[1], sys.argv[2]
+    exe, channel = os.path.abspath(sys.argv[1]), sys.argv[2]   # the server runs in its own cwd
     with tempfile.TemporaryDirectory() as cwd:
         server = subprocess.Popen([exe], cwd=cwd, stdout=subprocess.DEVNULL,
                                   stderr=subprocess.DEVNULL)
