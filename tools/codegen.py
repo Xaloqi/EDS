@@ -222,6 +222,80 @@ ASIL_B_REQUIRE_WRITE_SECURITY: bool = True  # [HIGH-1 FIX] Hard error, not advis
 ASIL_B_REQUIRE_EXPLICIT_CAN_IDS: bool = True  # [#226 FIX] Hard error, not advisory.
 
 _DID_PATTERN = re.compile(r"^0[xX][0-9A-Fa-f]{4}$")
+
+# [EDS#651] Identification DIDs the stack serves itself, or has reserved to
+# serve (core/uds_core_dids.c). A YAML entry would be shadowed or, worse,
+# mis-sourced (EDS#636: a stub F186 always read 0x00), so codegen refuses it.
+_CORE_SERVED_DIDS = {
+    0xF186: ("ActiveDiagnosticSession", True),
+    0xF184: ("ApplicationSoftwareFingerprint", False),
+    0xFF00: ("UDSVersionDataIdentifier", False),
+}
+
+# [EDS#651] Date identification DIDs: year-month-day, as unsigned numeric, ASCII
+# or BCD (ISO 14229-1:2026 Annex C; identification-DIDs note section 7).
+_DATE_DIDS = {
+    0xF18B: "ECUManufacturingDate",
+    0xF199: "ProgrammingDate",
+    0xF19B: "CalibrationDate",
+    0xF19D: "ECUInstallationDate",
+}
+
+_RXSWIN_DID = 0xF18F   # RxSWIN, 2026 edition (was reserved in earlier editions)
+
+
+def _date_plausible(month: int, day: int) -> bool:
+    return 1 <= month <= 12 and 1 <= day <= 31
+
+
+def _date_value_ok(value: bytes) -> bool:
+    """True when @p value reads as year-month-day in any of the three encodings.
+
+    The year may be any width in front of the month and day: numeric
+    [year...][month][day], ASCII digits ...MMDD, BCD digits ...MMDD. Only the
+    month (1-12) and day (1-31) are range-checked; the year is not (the
+    standard's year base is not checked here).
+    """
+    n = len(value)
+    if n >= 3 and _date_plausible(value[n - 2], value[n - 1]):
+        return True                                   # unsigned numeric
+    if n >= 6 and all(0x30 <= b <= 0x39 for b in value):   # ASCII digits
+        d = value.decode("ascii")
+        if _date_plausible(int(d[-4:-2]), int(d[-2:])):
+            return True
+    if n >= 3 and all((b >> 4) <= 9 and (b & 0x0F) <= 9 for b in value):   # BCD
+        d = "".join(f"{b:02X}" for b in value)
+        if _date_plausible(int(d[-4:-2]), int(d[-2:])):
+            return True
+    return False
+
+
+def _rxswin_record_error(value: bytes) -> Optional[str]:
+    """None when @p value is a well-formed RxSWIN record, else why not.
+
+    Entries back to back: a length byte, then that many bytes of
+    <regulation identifier> <ASCII space> <software identification>, printable
+    ASCII only, both parts non-empty. The length byte counts the bytes after it.
+    """
+    i = 0
+    n = len(value)
+    if n == 0:
+        return "the record is empty"
+    while i < n:
+        length = value[i]
+        body = value[i + 1:i + 1 + length]
+        if length < 3 or len(body) != length:
+            return (f"the entry at byte {i} announces {length} byte(s) but "
+                    f"{len(body)} remain (or fewer than 3)")
+        if not all(0x20 <= b <= 0x7E for b in body):
+            return f"the entry at byte {i} holds a byte that is not printable ASCII"
+        text = body.decode("ascii")
+        reg, sep, sw = text.partition(" ")
+        if not sep or not reg or not sw:
+            return (f"the entry at byte {i} is not <regulation identifier> "
+                    "<space> <software identification>")
+        i += 1 + length
+    return None
 _DTC_PATTERN = re.compile(r"^0[xX][0-9A-Fa-f]{6}$")
 
 # [EDS#145] DTC `severity` -> DTCSeverity byte (ISO 14229-1:2013 Annex D.3):
@@ -681,6 +755,17 @@ def validate_config(cfg: Dict[str, Any]) -> None:
                 "and must not be used."
             )
 
+        # [EDS#651] DIDs the stack serves itself, or has reserved to serve.
+        if did_val in _CORE_SERVED_DIDS:
+            core_name, served_now = _CORE_SERVED_DIDS[did_val]
+            _fatal(
+                f"{pfx}: DID {key} ({core_name}) is served by core "
+                f"(core/uds_core_dids.c){'' if served_now else ', from a later release; the number is reserved now'}, "
+                "so a YAML entry for it is refused: it would be shadowed, or "
+                "answer with a value that is not the stack's. "
+                "FIX: remove the entry from 'dids'."
+            )
+
         # name — non-empty string
         if not isinstance(did.get("name"), str) or not did["name"].strip():
             _fatal(f"{pfx}: 'name' must be a non-empty string.")
@@ -813,6 +898,39 @@ def validate_config(cfg: Dict[str, Any]) -> None:
                     f"{pfx}: 'default_value' has {dv_byte_count} byte(s) "
                     f"but data_length is {data_len}."
                 )
+
+        # [EDS#651] Identification DIDs with a defined format.
+        if did_val in _DATE_DIDS:
+            dv_bytes = (bytes.fromhex(did["default_value"][2:])
+                        if "default_value" in did else None)
+            if data_len < 3:
+                _fatal(
+                    f"{pfx}: DID {key} ({_DATE_DIDS[did_val]}) is a year-month-day "
+                    f"date (unsigned numeric, ASCII or BCD), which needs at least 3 "
+                    f"bytes; data_length is {data_len}."
+                )
+            if dv_bytes is not None and not _date_value_ok(dv_bytes):
+                _fatal(
+                    f"{pfx}: DID {key} ({_DATE_DIDS[did_val]}) default_value "
+                    f"{did['default_value']} is not a year-month-day date in any of "
+                    "the three encodings (unsigned numeric [year..][month][day], "
+                    "ASCII digits ending MMDD, BCD digits ending MMDD): the month "
+                    "must be 1-12 and the day 1-31."
+                )
+        if did_val == _RXSWIN_DID:
+            if data_len < 4:
+                _fatal(
+                    f"{pfx}: DID {key} (RxSWIN) holds entries of a length byte and "
+                    f"at least 3 bytes; data_length is {data_len}."
+                )
+            if "default_value" in did:
+                why = _rxswin_record_error(bytes.fromhex(did["default_value"][2:]))
+                if why is not None:
+                    _fatal(
+                        f"{pfx}: DID {key} (RxSWIN) default_value is not a valid "
+                        f"record: {why}. Entries are <length byte><regulation "
+                        "identifier><space><software identification>, printable ASCII."
+                    )
 
         # write_range (optional) — [EDS-toolchain#257] emitted into the DID
         # table and enforced by uds_safety_check_write_range(), which reads the

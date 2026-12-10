@@ -34,6 +34,7 @@ set(EDS_SERVICE_SRCS
     ${_EDS_ROOT}/core/uds_services/service_0x11.c   # ECUReset
     ${_EDS_ROOT}/core/uds_services/service_0x14.c   # ClearDiagnosticInformation
     ${_EDS_ROOT}/core/uds_services/service_0x19.c   # ReadDTCInformation
+    ${_EDS_ROOT}/core/uds_core_dids.c               # DIDs the stack serves itself (0xF186)
     ${_EDS_ROOT}/core/uds_services/service_0x22.c   # ReadDataByIdentifier
     ${_EDS_ROOT}/core/uds_services/service_0x23.c   # ReadMemoryByAddress
     ${_EDS_ROOT}/core/uds_services/service_0x27.c   # SecurityAccess

@@ -484,6 +484,77 @@ ZTEST(test_service_0x22, tc018_response_too_long)
                   UDS_STATUS_ERR_RESPONSE_TOO_LONG, "response > 4095 → 0x14 (EDS#465)");
 }
 
+/**
+ * TC-0x22-019 [EDS#651]: 0xF186 ActiveDiagnosticSession is served by the stack,
+ * 1 byte, in every session and with no SecurityAccess. No example needs a YAML
+ * entry; this test registers none. (Red on main: 22 F1 86 -> NRC 0x31.)
+ */
+ZTEST(test_service_0x22, tc019_f186_reports_the_active_session)
+{
+    setup();
+    static const struct { uds_session_type_t s; uint8_t want; } k[] = {
+        { UDS_SESSION_DEFAULT,     0x01U },
+        { UDS_SESSION_EXTENDED,    0x03U },
+        { UDS_SESSION_DEFAULT,     0x01U },
+    };
+    for (uint8_t i = 0U; i < 3U; i++) {
+        uds_session_transition(&g_sess, k[i].s);
+        uds_msg_buf_t req  = make_req(0xF186U);
+        static uds_msg_buf_t resp;
+        zassert_equal(uds_service_0x22_handler(&g_srv, &req, &resp), UDS_STATUS_OK,
+                      "F186 readable in every session");
+        zassert_equal(resp.length, 4U, "62 F1 86 <session>");
+        zassert_equal(resp.data[0], 0x62U, "positive SID");
+        zassert_equal(resp.data[1], 0xF1U, "DID high");
+        zassert_equal(resp.data[2], 0x86U, "DID low");
+        zassert_equal(resp.data[3], k[i].want, "the session type, as 0x10 numbers it");
+    }
+    /* Programming session (0x02) is entered from default. */
+    uds_session_transition(&g_sess, UDS_SESSION_DEFAULT);
+    zassert_equal(uds_session_transition(&g_sess, UDS_SESSION_PROGRAMMING), UDS_STATUS_OK, "to programming");
+    {
+        uds_msg_buf_t req  = make_req(0xF186U);
+        static uds_msg_buf_t resp;
+        zassert_equal(uds_service_0x22_handler(&g_srv, &req, &resp), UDS_STATUS_OK, "F186 in programming");
+        zassert_equal(resp.data[3], 0x02U, "programming = 0x02");
+    }
+}
+
+/** TC-0x22-020 [EDS#651]: F186 in a multi-DID read, next to a generated DID. */
+ZTEST(test_service_0x22, tc020_f186_in_a_multi_did_read)
+{
+    setup();
+    static const uint16_t dids[] = { 0xF186U, 0x0C00U };
+    uds_msg_buf_t req = make_req_n(dids, 2U);
+    static uds_msg_buf_t resp;
+    zassert_equal(uds_service_0x22_handler(&g_srv, &req, &resp), UDS_STATUS_OK, "both served");
+    zassert_equal(resp.data[1], 0xF1U, "first DID is F186");
+    zassert_equal(resp.data[2], 0x86U, "first DID is F186");
+    zassert_equal(resp.data[3], 0x01U, "default session");
+    zassert_equal(resp.data[4], 0x0CU, "second DID follows");
+}
+
+/** TC-0x22-021 [EDS#651]: the core DID wins over a registered one with the
+ *  same number (a hand-registered F186 cannot report anything else). */
+ZTEST(test_service_0x22, tc021_f186_cannot_be_overridden)
+{
+    setup();
+    did_entry_t e;
+    memset(&e, 0, sizeof(e));
+    e.did_id       = 0xF186U;
+    e.access_flags = (uint8_t)DID_ACCESS_READ;
+    e.min_session  = (uint8_t)UDS_SESSION_DEFAULT;
+    e.data_length  = 1U;
+    e.read_cb      = t_read_ok;   /* would answer 0x5A */
+    e.description  = "hand-registered F186";
+    (void)did_database_register(&e);
+
+    uds_msg_buf_t req = make_req(0xF186U);
+    static uds_msg_buf_t resp;
+    zassert_equal(uds_service_0x22_handler(&g_srv, &req, &resp), UDS_STATUS_OK, "served");
+    zassert_equal(resp.data[3], 0x01U, "the session, not the registered callback's 0x5A");
+}
+
 /* =========================================================================
  * AUTO-GENERATED: run_all_tests — wires ZTEST functions into Unity runner
  * ========================================================================= */
@@ -506,6 +577,9 @@ extern void test_service_0x22__tc015_none_supported_in_session(void);
 extern void test_service_0x22__tc016_secured_did_denied(void);
 extern void test_service_0x22__tc017_condition_failure_is_0x22(void);
 extern void test_service_0x22__tc018_response_too_long(void);
+extern void test_service_0x22__tc019_f186_reports_the_active_session(void);
+extern void test_service_0x22__tc020_f186_in_a_multi_did_read(void);
+extern void test_service_0x22__tc021_f186_cannot_be_overridden(void);
 
 void run_all_tests(void)
 {
@@ -527,4 +601,7 @@ void run_all_tests(void)
     RUN_TEST(test_service_0x22__tc016_secured_did_denied);
     RUN_TEST(test_service_0x22__tc017_condition_failure_is_0x22);
     RUN_TEST(test_service_0x22__tc018_response_too_long);
+    RUN_TEST(test_service_0x22__tc019_f186_reports_the_active_session);
+    RUN_TEST(test_service_0x22__tc020_f186_in_a_multi_did_read);
+    RUN_TEST(test_service_0x22__tc021_f186_cannot_be_overridden);
 }

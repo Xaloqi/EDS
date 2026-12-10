@@ -118,7 +118,7 @@
 #define GEN_SAFETY_DTC_SUPPORT_MASK   (0xFFU)
 
 /** Number of DIDs declared in diagnostics_config.yaml. */
-#define GEN_SAFETY_DID_COUNT          (5U)
+#define GEN_SAFETY_DID_COUNT          (4U)
 
 /* =============================================================================
  * Override uds_safety.h compile-time gates with generated values.

@@ -8,6 +8,19 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ---
 ## [Unreleased]
 
+### Added
+
+- **The stack serves DID 0xF186 ActiveDiagnosticSession itself** (#651): one byte, the active session as `0x10`
+  numbers it (`0x01` default, `0x02` programming, `0x03` extended, `0x04` safety system), in every session, no
+  SecurityAccess, read only. New `core/uds_core_dids.c` / `.h`, consulted by `0x22` before the generated DID table;
+  **add `core/uds_core_dids.c` to your build** if you list the stack's sources yourself (INTEGRATION_GUIDE has it,
+  `cmake/eds_service_sources.cmake` does). Codegen now refuses a YAML entry for 0xF186, and reserves 0xF184 and 0xFF00
+  (served by core in later releases) with the same message; the two safeboot examples drop their F186 entry and
+  handler. Codegen also checks the date DIDs 0xF18B, 0xF199, 0xF19B, 0xF19D (year-month-day in unsigned numeric,
+  ASCII or BCD: at least 3 bytes, and a `default_value` with month 1-12 and day 1-31; the year is not checked) and the
+  RxSWIN record in 0xF18F (`<length><regulation id><space><software id>`, printable ASCII). Not served: F184 and FF00
+  (not yet), and the standard's year base and field widths are not checked.
+
 ### Fixed
 
 - **SID 0x10, 0x11 and 0x3E accepted a request with trailing bytes** (#722). Each request is exactly SID plus

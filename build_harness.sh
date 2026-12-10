@@ -190,6 +190,7 @@ STACK_SRCS=(
     "$ROOT/core/uds_services/service_0x11.c"
     "$ROOT/core/uds_services/service_0x14.c"
     "$ROOT/core/uds_services/service_0x19.c"
+    "$ROOT/core/uds_core_dids.c"       # [EDS#651] DIDs the stack serves itself
     "$ROOT/core/uds_services/service_0x22.c"
     "$ROOT/core/uds_services/service_0x27.c"
     "$ROOT/core/uds_services/service_0x28.c"

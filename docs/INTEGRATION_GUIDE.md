@@ -249,6 +249,15 @@ dtcs:
   # ... add your ECU-specific DTCs ...
 ```
 
+**Identification DIDs the stack serves itself (EDS#651).** `0xF186` ActiveDiagnosticSession is answered by
+`core/uds_core_dids.c`: one byte, the active session as `10` numbers it, in every session, no SecurityAccess, read
+only. Do not declare it in `dids`: codegen refuses a YAML entry for `0xF186`, and for `0xF184` and `0xFF00`, which the
+stack will serve in later releases. If you list the stack's source files yourself, add `core/uds_core_dids.c`. The other
+`0xF180`–`0xF19F` identification DIDs stay in your YAML. Codegen checks two formats: the date DIDs (`0xF18B`, `0xF199`,
+`0xF19B`, `0xF19D`) must be year-month-day in unsigned numeric, ASCII or BCD (at least 3 bytes; a `default_value` needs
+month 1–12 and day 1–31, the year is not checked), and `0xF18F` (RxSWIN) must hold entries of
+`<length byte><regulation identifier><space><software identification>` in printable ASCII.
+
 **Generate C sources and test suite:**
 
 ```bash
@@ -310,6 +319,7 @@ target_sources(app PRIVATE
     ${EDS_ROOT}/core/uds_session_stats.c
     ${EDS_ROOT}/core/uds_security_nvm.c
     ${EDS_ROOT}/core/uds_periodic.c                       # periodic scheduler (SID 0x2A)
+    ${EDS_ROOT}/core/uds_core_dids.c                      # DIDs the stack serves itself (0xF186)
     ${EDS_ROOT}/core/uds_exec.c                           # diagnostic executor (EDS#197)
 
     # UDS service handlers
