@@ -3127,6 +3127,10 @@ jobs:
         run: |
           python3 EDS/scripts/e2e_request_checks.py build/zephyr/zephyr.exe zcan0
 
+      - name: End to end — DID 0xF186 ActiveDiagnosticSession served by the stack (EDS#651)
+        run: |
+          python3 EDS/scripts/e2e_core_dids.py build/zephyr/zephyr.exe zcan0
+
   # [EDS#558] A 4000-byte request sent as fast as the ECU's Flow Control
   # allows (STmin 0, BS as advertised) must be reassembled, on classic CAN and
   # CAN FD. With the old BS 0 and one frame drained per tick, the 8-frame RX

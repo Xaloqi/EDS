@@ -364,6 +364,7 @@ set(DIAG_STACK_SRCS
     "${DIAG_SERVICES}/service_0x11.c"
     "${DIAG_SERVICES}/service_0x14.c"
     "${DIAG_SERVICES}/service_0x19.c"
+    "${DIAG_CORE}/uds_core_dids.c"       # [EDS#651] DIDs the stack serves itself
     "${DIAG_SERVICES}/service_0x22.c"
     "${DIAG_SERVICES}/service_0x27.c"
     "${DIAG_SERVICES}/service_0x28.c"

@@ -67,16 +67,6 @@ static uint8_t s_mock_applicationsoftwareidentification[8U] = { 0U };
 /* TODO [APPLICATION]: Replace with real data source for 'SystemSupplierIdentifier'. */
 static uint8_t s_mock_systemsupplieridentifier[10U] = { 0U };
 
-/* =============================================================================
- * Application-owned DIDs (source: app, EDS-toolchain#201)
- *
- * No backing store and no handler body is generated for these. The
- * application defines the functions declared in did_handlers.h; a missing
- * definition is a link error. The registration table and the safety wrappers
- * below still reference them, so session and security gating is unchanged.
- * ============================================================================= */
-/*   DID 0xF186 — ActiveDiagnosticSession: did_read_activediagnosticsession() */
-
 
 /* =============================================================================
  * DID Read handlers
@@ -318,20 +308,6 @@ static const did_entry_t s_generated_did_table[GEN_DID_HANDLER_COUNT] = {
         .write_cb           = NULL,
         .description        = "ApplicationSoftwareIdentification"
     },
-    /* ── DID 0xF186 — ActiveDiagnosticSession ─────────────────────────────────────────── */
-    {
-        .did_id             = (uint16_t)61830U,
-        .access_flags       = (uint8_t)(
-                                  DID_ACCESS_READ
-                              ),
-        .min_session        = (uint8_t)UDS_SESSION_DEFAULT,
-        .read_access_level  = (uint8_t)0U,
-        .write_access_level = (uint8_t)0U,
-        .data_length        = (uint16_t)1U,
-        .read_cb            = did_read_activediagnosticsession,
-        .write_cb           = NULL,
-        .description        = "ActiveDiagnosticSession"
-    },
     /* ── DID 0xF18A — SystemSupplierIdentifier ─────────────────────────────────────────── */
     {
         .did_id             = (uint16_t)61834U,
@@ -359,7 +335,7 @@ static const did_entry_t s_generated_did_table[GEN_DID_HANDLER_COUNT] = {
  * each entry. Must be called from uds_generated_init() after did_database_init()
  * and before any UDS request processing.
  *
- * @return UDS_STATUS_OK if all 5 DID(s) registered successfully.
+ * @return UDS_STATUS_OK if all 4 DID(s) registered successfully.
  * @return UDS_STATUS_ERR_ALREADY_INITIALIZED if database already contains this DID.
  * @return UDS_STATUS_ERR_* on other registration failure.
  */

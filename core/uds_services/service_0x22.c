@@ -49,6 +49,7 @@
 #include "uds_types.h"
 #include "uds_server.h"
 #include "uds_safety.h"
+#include "uds_core_dids.h"
 #include "did_database.h"
 
 #include <stddef.h>
@@ -107,6 +108,12 @@ static uds_status_t s_did_safe_read(
     UDS_SAFETY_RETURN_IF_ERR(uds_safety_check_null_ptr(security_ctx, "security_ctx"));
     UDS_SAFETY_RETURN_IF_ERR(uds_safety_check_null_ptr(buf,          "buf"));
     UDS_SAFETY_RETURN_IF_ERR(uds_safety_check_null_ptr(out_len,      "out_len"));
+
+    /* [EDS#651] A DID the stack serves itself (0xF186) comes before the
+     * generated table: every session, no SecurityAccess, read only. */
+    if (uds_core_did_serves(did_id)) {
+        return uds_core_did_read(session_ctx, did_id, buf, buf_len, out_len);
+    }
 
     /* Step 2: Resolve DID in database (REQ-SAFE-001). [EDS#465] Figure 21
      * step "DID supported in active session?": unknown, not readable, or

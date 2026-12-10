@@ -43,7 +43,7 @@ extern "C" {
  * Generated DID count for this ECU configuration.
  * Must match GEN_DID_COUNT in generated_config.h.
  */
-#define GEN_DID_HANDLER_COUNT (5U)
+#define GEN_DID_HANDLER_COUNT (4U)
 
 /* --------------------------------------------------------------------------
  * Generated DID read handler declarations
@@ -105,27 +105,6 @@ uds_status_t did_read_ecuserialnumber(
  * @return UDS_STATUS_OK on success.
  */
 uds_status_t did_read_applicationsoftwareidentification(
-    uint8_t  *buf,
-    uint16_t  buf_len,
-    uint16_t *out_len);
-
-/**
- * @brief Read handler for DID 0xF186 — ActiveDiagnosticSession.
- *
- * Min session  : UDS_SESSION_DEFAULT
- * Security level: 0
- * Data length  : 1 byte(s)
- *
- * IMPLEMENTED BY THE APPLICATION (source: app). Not generated: define this
- * function in application code. It is called only after the service layer
- * or did_safe_read_activediagnosticsession() has checked session and security.
- *
- * @param[out] buf      Output buffer for DID data.
- * @param[in]  buf_len  Size of buf in bytes (must be >= 1).
- * @param[out] out_len  Set to number of bytes written.
- * @return UDS_STATUS_OK on success.
- */
-uds_status_t did_read_activediagnosticsession(
     uint8_t  *buf,
     uint16_t  buf_len,
     uint16_t *out_len);

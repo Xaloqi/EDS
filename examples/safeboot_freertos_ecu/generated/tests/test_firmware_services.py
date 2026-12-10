@@ -107,19 +107,6 @@ DID_CATALOGUE = [
         "id_lo":        129,
     },
     {
-        "id":           61830,
-        "id_hex":       "0xF186",
-        "name":         "ActiveDiagnosticSession",
-        "data_length":  1,
-        "access_read":  True,
-        "access_write": False,
-        "min_session":  1,
-        "read_sec":     0,
-        "write_sec":    0,
-        "id_hi":        241,
-        "id_lo":        134,
-    },
-    {
         "id":           61834,
         "id_hex":       "0xF18A",
         "name":         "SystemSupplierIdentifier",
@@ -540,30 +527,6 @@ class TestFirmwareReadDID:
 
 
 
-    def test_read_activediagnosticsession_happy_path(
-        self, firmware_bus: FirmwareIsoTpTransport
-    ) -> None:
-        """
-        DID 0xF186 (ActiveDiagnosticSession) — firmware read happy path.
-        Expected: RSID=0x62 DID=0xF10x86 + 1 data byte(s)
-        Verifies: did_safe_read_activediagnosticsession() safety wrapper + C handler
-        """
-        _setup_for_did(firmware_bus, DID_CATALOGUE[3])
-        pdu = firmware_bus.request(bytes([SID_READ_DATA_BY_ID, 241, 134]))
-        assert pdu is not None, "No response from firmware for DID 0xF186"
-        assert pdu[0] == (SID_READ_DATA_BY_ID + POSITIVE_RESPONSE_OFFSET), (
-            f"Expected positive response, got: {pdu.hex(' ')}"
-        )
-        assert pdu[1] == 241, f"DID hi byte echo wrong: 0x{pdu[1]:02X}"
-        assert pdu[2] == 134, f"DID lo byte echo wrong: 0x{pdu[2]:02X}"
-        expected_len = 3 + 1
-        assert len(pdu) == expected_len, (
-            f"Firmware DID 0xF186 length: expected {expected_len} "
-            f"(RSID=1 + DID=2 + data=1), got {len(pdu)}"
-        )
-
-
-
     def test_read_systemsupplieridentifier_happy_path(
         self, firmware_bus: FirmwareIsoTpTransport
     ) -> None:
@@ -572,7 +535,7 @@ class TestFirmwareReadDID:
         Expected: RSID=0x62 DID=0xF10x8A + 10 data byte(s)
         Verifies: did_safe_read_systemsupplieridentifier() safety wrapper + C handler
         """
-        _setup_for_did(firmware_bus, DID_CATALOGUE[4])
+        _setup_for_did(firmware_bus, DID_CATALOGUE[3])
         pdu = firmware_bus.request(bytes([SID_READ_DATA_BY_ID, 241, 138]))
         assert pdu is not None, "No response from firmware for DID 0xF18A"
         assert pdu[0] == (SID_READ_DATA_BY_ID + POSITIVE_RESPONSE_OFFSET), (
@@ -681,7 +644,7 @@ class TestFirmwareIsoTp:
         13 bytes > 7 → triggers FF+CF multi-frame from C isotp.c.
         Verifies isotp.c segments correctly and FirmwareIsoTpTransport reassembles.
         """
-        _setup_for_did(firmware_bus, DID_CATALOGUE[4])
+        _setup_for_did(firmware_bus, DID_CATALOGUE[3])
         pdu = firmware_bus.request(bytes([SID_READ_DATA_BY_ID, 241, 138]))
         assert pdu is not None, f"No response for multi-frame DID 0xF18A"
         assert pdu[0] == (SID_READ_DATA_BY_ID + POSITIVE_RESPONSE_OFFSET)

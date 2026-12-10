@@ -94,16 +94,6 @@ dids:
     write_security_level: 0
     data_length: 8
 
-  - id:   "0xF186"
-    name: "ActiveDiagnosticSession"
-    source: app   # the active session, read in src/ (EDS#636)
-    access:
-      - read
-    min_session: "default"
-    read_security_level:  0
-    write_security_level: 0
-    data_length: 1
-
   - id:   "0xF18A"
     name: "SystemSupplierIdentifier"
     access:

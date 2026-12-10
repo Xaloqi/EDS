@@ -102,19 +102,6 @@ dids:
     write_security_level: 0
     data_length: 8
 
-  - id:   "0xF186"
-    name: "ActiveDiagnosticSession"
-    source: app   # the active session, read in src/ (EDS#636)
-    description: >
-      Current UDS session: 0x01 default, 0x02 programming, 0x03 extended.
-      Useful for tester scripts to confirm session before starting DFU.
-    access:
-      - read
-    min_session: "default"
-    read_security_level:  0
-    write_security_level: 0
-    data_length: 1
-
   - id:   "0xF18A"
     name: "SystemSupplierIdentifier"
     access:

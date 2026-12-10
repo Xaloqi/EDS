@@ -442,6 +442,10 @@ def _inline_handle(pdu: bytes, state: _InlineEcuState, verbose: bool) -> Optiona
         resp = bytearray([0x62]); meta = state._dids_meta
         for i in range(1, len(pdu), 2):
             did_id = (pdu[i] << 8) | pdu[i + 1]; entry = meta.get(did_id)
+            # EDS#651: 0xF186 ActiveDiagnosticSession is served by core in every
+            # session, no security (core/uds_core_dids.c); codegen refuses a YAML entry.
+            if did_id == 0xF186:
+                resp.extend([pdu[i], pdu[i + 1], state.session]); continue
             # Mirrors EDS v1.20.0 service_0x22.c (EDS#465, ISO 14229-1:2026
             # Figure 21): a DID unknown or not supported in the active session
             # is skipped; NRC 0x31 only if no requested DID is supported.
