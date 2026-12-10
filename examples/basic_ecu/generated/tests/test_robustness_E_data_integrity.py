@@ -308,11 +308,11 @@ class TestDTCLifecycle:
         assert [r[3] for r in records] == [0x50, 0x50], (
             f"both DTCs must read back 0x50 after a single 0x14, got {resp.hex()}")
 
-    def test_clear_dtc_in_default_session_returns_nrc_7f(self):
+    def test_clear_dtc_in_default_session_is_accepted(self):
+        """EDS#724: ISO 14229-1:2026 Table 22 allows 0x14 in the default session."""
         state = _sim()
         resp = _req(state, bytes([SID_CLEAR_DTC, 0xFF, 0xFF, 0xFF]))
-        assert resp is not None and resp[0] == SID_NEGATIVE_RESPONSE
-        assert resp[2] == NRC_SERVICE_NOT_SUPPORTED_IN_SESSION
+        assert resp is not None and resp[0] == SID_CLEAR_DTC + 0x40
 
     def test_dtc_status_byte_preserved_exactly(self):
         """Multi-bit status byte must be returned verbatim from 0x19/0x02."""

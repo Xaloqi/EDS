@@ -75,6 +75,13 @@ uds_status_t uds_service_0x3E_handler(
         return UDS_STATUS_ERR_SUBFUNCTION_NOT_SUP;
     }
 
+    /* [EDS#722] Exact length, after the sub-function check (ISO 14229-1:2026
+     * Figure 6). The request carries no data parameters (Table 118). The
+     * S3 timer is not reset for a malformed request. */
+    if (req->length != (uint16_t)SVC_0x3E_MIN_REQ_LEN) {
+        return UDS_STATUS_ERR_INVALID_PARAM;
+    }
+
     /* Reset S3server timer regardless of suppress bit. */
     status = uds_session_reset_s3_timer(ctx->cfg.session_ctx);
     if (status != UDS_STATUS_OK) {

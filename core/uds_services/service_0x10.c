@@ -98,6 +98,13 @@ uds_status_t uds_service_0x10_handler(
             return UDS_STATUS_ERR_SUBFUNCTION_NOT_SUP;
     }
 
+    /* [EDS#722] Exact length, after the sub-function check (ISO 14229-1:2026
+     * Figure 6: 0x12 before the service's own 0x13). The request carries no
+     * data parameters (Table 23). */
+    if (req->length != (uint16_t)2U) {
+        return UDS_STATUS_ERR_INVALID_PARAM;
+    }
+
     if (new_session == UDS_SESSION_DEFAULT) {
         /* [EDS#197] The one return to DEFAULT (uds_server_end_session()):
          * re-locks security, resets CommunicationControl and

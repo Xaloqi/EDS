@@ -23,7 +23,9 @@
  *   repaired DTC erased every other fault record.
  *
  * SESSION REQUIREMENT (ISO 14229-1:2026 §9.2.1 Table 22):
- *   ClearDiagnosticInformation is available in all sessions.
+ *   ClearDiagnosticInformation is available in all sessions, and EDS's
+ *   default access table (core/uds_access_table.c) allows it in all of them
+ *   (EDS#724). A project that wants it restricted passes its own table.
  *
  * NVM INTEGRATION (Phase 3):
  *   After clearing all DTC status bytes, the handler calls

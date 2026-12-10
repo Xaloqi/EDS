@@ -365,6 +365,36 @@ ZTEST(test_service_0x10, tc014_null_resp)
     zassert_equal(rc, UDS_STATUS_ERR_NULL_PTR, "NULL resp must return ERR_NULL_PTR");
 }
 
+/**
+ * TC-0x10-023: trailing byte -> NRC 0x13 and the session does not change.
+ * [EDS#722] ISO 14229-1:2026 Table 23: the request is exactly SID + subFunction.
+ */
+ZTEST(test_service_0x10, tc023_trailing_byte_rejected_session_unchanged)
+{
+    setup();
+    uds_msg_buf_t req = make_req(0x03U);
+    req.data[2] = 0x00U;
+    req.length  = 3U;
+    uds_msg_buf_t resp = {0};
+
+    zassert_equal(uds_service_0x10_handler(&g_srv, &req, &resp),
+                  UDS_STATUS_ERR_INVALID_PARAM, "trailing byte must be NRC 0x13");
+    zassert_equal(g_sess.active_session, UDS_SESSION_DEFAULT, "session must not change");
+}
+
+/** TC-0x10-024: unsupported sub-function with a trailing byte -> 0x12 first. */
+ZTEST(test_service_0x10, tc024_unsupported_subfn_with_trailing_byte_is_0x12)
+{
+    setup();
+    uds_msg_buf_t req = make_req(0x3FU);
+    req.data[2] = 0x00U;
+    req.length  = 3U;
+    uds_msg_buf_t resp = {0};
+
+    zassert_equal(uds_service_0x10_handler(&g_srv, &req, &resp),
+                  UDS_STATUS_ERR_SUBFUNCTION_NOT_SUP, "0x12 before 0x13");
+}
+
 /* =========================================================================
  * AUTO-GENERATED: run_all_tests — wires ZTEST functions into Unity runner
  * ========================================================================= */
@@ -383,6 +413,8 @@ extern void test_service_0x10__tc011_session_transitions_in_ctx(void);
 extern void test_service_0x10__tc012_default_to_default_ok(void);
 extern void test_service_0x10__tc013_null_req(void);
 extern void test_service_0x10__tc014_null_resp(void);
+extern void test_service_0x10__tc023_trailing_byte_rejected_session_unchanged(void);
+extern void test_service_0x10__tc024_unsupported_subfn_with_trailing_byte_is_0x12(void);
 
 /* =========================================================================
  * [SEC-DSC-RELOCK-01] / [SEC-SESS-COMMRESTORE-01]
@@ -537,4 +569,6 @@ void run_all_tests(void)
     RUN_TEST(test_service_0x10__tc021_session_change_aborts_transfer);
     RUN_TEST(test_service_0x10__tc022_s3_timeout_aborts_transfer);
     RUN_TEST(test_service_0x10__tc004b_safety_system_session_disabled_by_default);
+    RUN_TEST(test_service_0x10__tc023_trailing_byte_rejected_session_unchanged);
+    RUN_TEST(test_service_0x10__tc024_unsupported_subfn_with_trailing_byte_is_0x12);
 }

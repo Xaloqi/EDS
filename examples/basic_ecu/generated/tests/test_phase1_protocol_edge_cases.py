@@ -649,11 +649,9 @@ class TestClearDiagnosticInformation:
     ) -> None:
         """[0x14, 0xFF, 0xFF, 0xFF] → [0x54].
 
-        ClearDiagnosticInformation is a non-default-session-only service
-        (core/uds_access_table.c) — must enter a non-default session first,
-        or the ECU correctly rejects it with NRC 0x7F
-        (serviceNotSupportedInActiveSession), which this test was not
-        checking for."""
+        ClearDiagnosticInformation is allowed in every session since EDS#724
+        (it was refused in the default session before); this test enters the
+        extended session so it does not depend on that default."""
         _session(uds_bus, SESSION_EXTENDED)
         pdu = uds_bus.request(bytes([0x14, 0xFF, 0xFF, 0xFF]))
         assert pdu is not None

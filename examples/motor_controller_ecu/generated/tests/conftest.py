@@ -529,6 +529,7 @@ def _inline_handle(pdu: bytes, state: _InlineEcuState, verbose: bool) -> Optiona
         if len(pdu) < 2: return nrc(0x10, 0x13)
         sub = pdu[1] & 0x7F
         if sub not in (0x01, 0x02, 0x03): return nrc(0x10, 0x12)
+        if len(pdu) != 2: return nrc(0x10, 0x13)   # EDS#722: exact length, after 0x12
         # uds_session.c: from programming only default or programming -> else 0x22.
         if state.session == 0x02 and sub not in (0x01, 0x02): return nrc(0x10, 0x22)
         state.session = sub; state.sec_unlocked.clear()
@@ -541,12 +542,14 @@ def _inline_handle(pdu: bytes, state: _InlineEcuState, verbose: bool) -> Optiona
     if sid == 0x3E:
         if len(pdu) < 2: return nrc(0x3E, 0x13)
         if (pdu[1] & 0x7F) != 0x00: return nrc(0x3E, 0x12)  # subFunctionNotSupported
+        if len(pdu) != 2: return nrc(0x3E, 0x13)             # EDS#722: exact length, after 0x12
         if pdu[1] & 0x80: return None
         return bytes([0x7E, 0x00])
     if sid == 0x11:
         if len(pdu) < 2: return nrc(0x11, 0x13)
         sub = pdu[1] & 0x7F
         if sub not in (0x01, 0x02, 0x03): return nrc(0x11, 0x12)
+        if len(pdu) != 2: return nrc(0x11, 0x13)   # EDS#722: exact length, after 0x12
         state.session = 0x01; state.sec_unlocked.clear()
         state.pending_seed = state.pending_level = None
         state.xfer = None; state.periodic.clear()
@@ -721,7 +724,7 @@ def _inline_handle(pdu: bytes, state: _InlineEcuState, verbose: bool) -> Optiona
             return bytes(resp)
         return nrc(0x19, 0x12)
     if sid == 0x14:
-        if state.session == 0x01: return nrc(0x14, 0x7F)
+        # EDS#724: allowed in the default session (ISO 14229-1:2026 Table 22).
         # service_0x14.c: exactly [SID, groupOfDTC(3)]; 0xFFFFFF = all, or one
         # registered DTC; anything else -> 0x31 (EDS#450).
         if len(pdu) != 4: return nrc(0x14, 0x13)

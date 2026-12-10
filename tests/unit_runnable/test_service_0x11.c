@@ -302,10 +302,11 @@ ZTEST(test_service_0x11, tc012_null_resp)
 }
 
 /**
- * TC-0x11-013: Oversized request (3 bytes) — extra bytes ignored, OK.
- * ISO 14229-1 does not require rejection of extra bytes for this service.
+ * TC-0x11-013: Oversized request (3 bytes) -> ERR_INVALID_PARAM (NRC 0x13).
+ * [EDS#722] ISO 14229-1:2026 Table 32: the request is exactly SID + resetType.
+ * A trailing byte must not start a reset.
  */
-ZTEST(test_service_0x11, tc013_oversized_request_ok)
+ZTEST(test_service_0x11, tc013_oversized_request_rejected)
 {
     setup();
     uds_msg_buf_t req;
@@ -318,8 +319,26 @@ ZTEST(test_service_0x11, tc013_oversized_request_ok)
 
     uds_status_t rc = uds_service_0x11_handler(&g_srv, &req, &resp);
 
-    zassert_equal(rc, UDS_STATUS_OK, "Oversized request must still succeed");
-    zassert_equal(resp.data[1], 0x01U, "Reset type must still be 0x01");
+    zassert_equal(rc, UDS_STATUS_ERR_INVALID_PARAM, "Oversized request must be NRC 0x13");
+    zassert_equal(g_srv.pending_reset_type, 0U, "no reset may be armed");
+}
+
+/**
+ * TC-0x11-014: unsupported sub-function with a trailing byte -> 0x12, not 0x13
+ * (ISO 14229-1:2026 Figure 6: the sub-function check comes first).
+ */
+ZTEST(test_service_0x11, tc014_unsupported_subfn_with_trailing_byte_is_0x12)
+{
+    setup();
+    uds_msg_buf_t req;
+    memset(&req, 0, sizeof(req));
+    req.data[0] = 0x11U;
+    req.data[1] = 0x3FU;
+    req.length  = 3U;
+    uds_msg_buf_t resp = {0};
+
+    zassert_equal(uds_service_0x11_handler(&g_srv, &req, &resp),
+                  UDS_STATUS_ERR_SUBFUNCTION_NOT_SUP, "0x12 before 0x13");
 }
 
 /* =========================================================================
@@ -338,7 +357,8 @@ extern void test_service_0x11__tc009_positive_sid_offset(void);
 extern void test_service_0x11__tc010_reset_type_echoed(void);
 extern void test_service_0x11__tc011_null_req(void);
 extern void test_service_0x11__tc012_null_resp(void);
-extern void test_service_0x11__tc013_oversized_request_ok(void);
+extern void test_service_0x11__tc013_oversized_request_rejected(void);
+extern void test_service_0x11__tc014_unsupported_subfn_with_trailing_byte_is_0x12(void);
 
 void run_all_tests(void)
 {
@@ -354,5 +374,6 @@ void run_all_tests(void)
     RUN_TEST(test_service_0x11__tc010_reset_type_echoed);
     RUN_TEST(test_service_0x11__tc011_null_req);
     RUN_TEST(test_service_0x11__tc012_null_resp);
-    RUN_TEST(test_service_0x11__tc013_oversized_request_ok);
+    RUN_TEST(test_service_0x11__tc013_oversized_request_rejected);
+    RUN_TEST(test_service_0x11__tc014_unsupported_subfn_with_trailing_byte_is_0x12);
 }

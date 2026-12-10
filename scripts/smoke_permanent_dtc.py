@@ -109,7 +109,7 @@ def start(exe, cwd):
 
 
 def wait_boot(sock):
-    """Wait for the ECU, then enter the extended session (0x14 needs it)."""
+    """Wait for the ECU, then enter the extended session (the smoke steps need it for other services)."""
     for _ in range(50):
         try:
             uds(sock, [0x3E, 0x00], timeout=0.2)

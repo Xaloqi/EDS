@@ -165,18 +165,18 @@ testcase TC_DTC_ClearAll_Extended()
 }
 
 /*
- * TC_DTC_ClearAll_DefaultSession_Denied
- * Verify ClearDiagnosticInformation in default session returns NRC 0x7F.
- * ISO 14229 requires extended or programming session for 0x14.
+ * TC_DTC_ClearAll_DefaultSession_Allowed
+ * Verify ClearDiagnosticInformation is accepted in the default session
+ * (ISO 14229-1:2026 Table 22; EDS#724).
  */
-testcase TC_DTC_ClearAll_DefaultSession_Denied()
+testcase TC_DTC_ClearAll_DefaultSession_Allowed()
 {
   int rc;
-  TestCaseDescription("0x14 ClearDTC in default session — expect NRC 0x7F");
+  TestCaseDescription("0x14 ClearDTC in default session — expect positive response");
 
   Uds_EnterSession(kSessDefault);
   rc = Uds_ClearDtcs();
-  AssertNegativeResponse(rc, kNrcSvcNotSuppInSess, "ClearDTC_DefaultSess_NRC0x7F");
+  AssertPositiveResponse(rc, 0x54, "ClearDTC_DefaultSess_Positive");
 }
 
 /*
@@ -894,7 +894,7 @@ testgroup TG_DTCTests()
   TestGroupDescription("DTC Tests — 19 registered DTCs, services 0x14 / 0x19");
 
   TC_DTC_ClearAll_Extended();
-  TC_DTC_ClearAll_DefaultSession_Denied();
+  TC_DTC_ClearAll_DefaultSession_Allowed();
   TC_DTC_RDTCI_ReportNumberOfDTC();
   TC_DTC_RDTCI_ReportByStatusMask_FF();
   TC_DTC_RDTCI_ReportSupportedDTC();
