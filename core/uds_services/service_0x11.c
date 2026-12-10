@@ -102,6 +102,13 @@ uds_status_t uds_service_0x11_handler(
             return UDS_STATUS_ERR_SUBFUNCTION_NOT_SUP;
     }
 
+    /* [EDS#722] Exact length, after the sub-function check (ISO 14229-1:2026
+     * Figure 6). The request carries no data parameters (Table 32); a
+     * trailing byte must not start a reset. */
+    if (req->length != (uint16_t)2U) {
+        return UDS_STATUS_ERR_INVALID_PARAM;
+    }
+
     /* Build positive response BEFORE initiating reset. */
     status = uds_service_write_pos_sid((uint8_t)UDS_SID_ECU_RESET, resp);
     if (status != UDS_STATUS_OK) {

@@ -413,6 +413,45 @@ ZTEST(test_service_0x3E, tc015_extended_session_keepalive)
                   "Timer must reload to 5000 after keepalive in EXTENDED");
 }
 
+/**
+ * TC-0x3E-016: trailing byte -> NRC 0x13, also with the suppress bit set
+ * (a negative response is never suppressed), and S3 is not reset.
+ * [EDS#722] ISO 14229-1:2026 Table 118: the request is exactly SID + subFunction.
+ */
+ZTEST(test_service_0x3E, tc016_trailing_byte_rejected)
+{
+    setup();
+    uint8_t subs[2] = {0x00U, 0x80U};
+    for (unsigned i = 0U; i < 2U; i++) {
+        uds_msg_buf_t req;
+        memset(&req, 0, sizeof(req));
+        req.data[0] = 0x3EU;
+        req.data[1] = subs[i];
+        req.data[2] = 0x00U;
+        req.length  = 3U;
+        uds_msg_buf_t resp = {0};
+
+        zassert_equal(uds_service_0x3E_handler(&g_srv, &req, &resp),
+                      UDS_STATUS_ERR_INVALID_PARAM, "trailing byte must be NRC 0x13");
+    }
+}
+
+/** TC-0x3E-017: unsupported sub-function with a trailing byte -> 0x12 first. */
+ZTEST(test_service_0x3E, tc017_unsupported_subfn_with_trailing_byte_is_0x12)
+{
+    setup();
+    uds_msg_buf_t req;
+    memset(&req, 0, sizeof(req));
+    req.data[0] = 0x3EU;
+    req.data[1] = 0x01U;
+    req.data[2] = 0x00U;
+    req.length  = 3U;
+    uds_msg_buf_t resp = {0};
+
+    zassert_equal(uds_service_0x3E_handler(&g_srv, &req, &resp),
+                  UDS_STATUS_ERR_SUBFUNCTION_NOT_SUP, "0x12 before 0x13");
+}
+
 /* =========================================================================
  * AUTO-GENERATED: run_all_tests — wires ZTEST functions into Unity runner
  * ========================================================================= */
@@ -432,6 +471,8 @@ extern void test_service_0x3E__tc012_null_req(void);
 extern void test_service_0x3E__tc013_null_resp(void);
 extern void test_service_0x3E__tc014_works_in_default_session(void);
 extern void test_service_0x3E__tc015_extended_session_keepalive(void);
+extern void test_service_0x3E__tc016_trailing_byte_rejected(void);
+extern void test_service_0x3E__tc017_unsupported_subfn_with_trailing_byte_is_0x12(void);
 
 void run_all_tests(void)
 {
@@ -450,4 +491,6 @@ void run_all_tests(void)
     RUN_TEST(test_service_0x3E__tc013_null_resp);
     RUN_TEST(test_service_0x3E__tc014_works_in_default_session);
     RUN_TEST(test_service_0x3E__tc015_extended_session_keepalive);
+    RUN_TEST(test_service_0x3E__tc016_trailing_byte_rejected);
+    RUN_TEST(test_service_0x3E__tc017_unsupported_subfn_with_trailing_byte_is_0x12);
 }

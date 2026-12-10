@@ -8,6 +8,21 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ---
 ## [Unreleased]
 
+### Fixed
+
+- **SID 0x10, 0x11 and 0x3E accepted a request with trailing bytes** (#722). Each request is exactly SID plus
+  sub-function (ISO 14229-1:2026 Tables 23, 32, 118), so `10 03 00`, `11 01 00`, `3E 00 00` and `3E 80 00` now answer
+  NRC 0x13 and do nothing: no session change, no reset, no S3 restart. The check comes after the sub-function check,
+  so `10 3F 00` is still NRC 0x12, and after the access-table gates (session, security). No other fixed-length
+  service had a minimum-only check.
+
+### Changed
+
+- **Behaviour change: SID 0x14 ClearDiagnosticInformation is accepted in the default session** (#724). The default
+  access table refused it there with NRC 0x7F; ISO 14229-1:2026 Table 22 allows it in every session, and the service
+  header already said so. A project that wants the stricter rule keeps it in its own access table
+  (`docs/INTEGRATION_GUIDE.md`, "SID 0x14 — session rule").
+
 ## [1.33.1] — 2026-12-06
 
 ### Security

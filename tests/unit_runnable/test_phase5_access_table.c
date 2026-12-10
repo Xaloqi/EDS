@@ -17,7 +17,7 @@
  *   TC-ACL-007  0x27 allowed in PROGRAMMING session (default table)
  *   TC-ACL-008  0x2E blocked in DEFAULT session (default table)
  *   TC-ACL-009  0x2E allowed in EXTENDED session but requires security unlock
- *   TC-ACL-010  0x14 blocked in DEFAULT session (default table)
+ *   TC-ACL-010  0x14 allowed in DEFAULT session (default table, EDS#724)
  *   TC-ACL-011  0x14 allowed in EXTENDED session (default table)
  *   TC-ACL-012  0x85 blocked in DEFAULT session (default table)
  *   TC-ACL-013  0x3E allowed in DEFAULT session (default table)
@@ -219,12 +219,13 @@ ZTEST(test_phase5_access_table, tc009_0x2e_requires_security)
 }
 
 /**
- * TC-ACL-010: 0x14 is NOT allowed in DEFAULT session.
+ * TC-ACL-010: 0x14 IS allowed in DEFAULT session (ISO 14229-1:2026 Table 22;
+ * EDS#724 changed the default table, a project may restrict it in its own).
  */
 ZTEST(test_phase5_access_table, tc010_0x14_blocked_default)
 {
-    zassert_false(default_table_allows(UDS_SID_CLEAR_DIAGNOSTIC_INFO, UDS_SESSION_DEFAULT),
-        "0x14 must be blocked in DEFAULT session");
+    zassert_true(default_table_allows(UDS_SID_CLEAR_DIAGNOSTIC_INFO, UDS_SESSION_DEFAULT),
+        "0x14 must be allowed in DEFAULT session");
 }
 
 /**

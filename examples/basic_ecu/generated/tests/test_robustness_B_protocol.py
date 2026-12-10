@@ -300,20 +300,16 @@ class TestMissingServicesImplementation:
 
 
 class TestClearDiagnosticInformationSession:
-    """ClearDiagnosticInformation (0x14) must enforce extended session requirement."""
+    """ClearDiagnosticInformation (0x14) is allowed in every session."""
 
-    def test_clear_dtc_in_default_session_rejected(self):
-        """ISO 14229-1: ClearDTC requires extended session. Default → NRC 0x7F."""
+    def test_clear_dtc_in_default_session_accepted(self):
+        """ISO 14229-1:2026 Table 22 allows 0x14 in the default session; EDS's
+        default access table does too since EDS#724 (it answered NRC 0x7F before)."""
         state = _sim()
         resp = _req(state, bytes([SID_CLEAR_DTC, 0xFF, 0xFF, 0xFF]))
         assert resp is not None
-        # Correct behavior: NRC 0x7F in default session
-        if resp[0] == SID_CLEAR_DTC + POSITIVE_RESPONSE_OFFSET:
-            pytest.fail(
-                "ClearDiagnosticInformation (0x14) accepted in default session — "
-                "ISO 14229-1 requires extended session. NRC 0x7F should be returned.")
-        assert resp[2] == NRC_SERVICE_NOT_SUPPORTED_IN_SESSION, (
-            f"Expected NRC 0x7F for ClearDTC in default session, got NRC 0x{resp[2]:02X}")
+        assert resp[0] == SID_CLEAR_DTC + POSITIVE_RESPONSE_OFFSET, (
+            f"Expected a positive response for ClearDTC in the default session, got {resp.hex(' ')}")
 
     def test_clear_dtc_in_extended_session_accepted(self):
         """After session upgrade to extended, ClearDTC must work."""

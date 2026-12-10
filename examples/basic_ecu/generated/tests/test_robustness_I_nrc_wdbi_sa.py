@@ -146,8 +146,8 @@ class TestNRCFormatAndSIDEcho:
         self._assert_nrc(resp, SID_READ_DTC_INFO, NRC_SUB_FUNCTION_NOT_SUPPORTED)
 
     def test_0x14_clear_dtc_nrc_echoes_sid(self):
-        resp = _req(_sim(), bytes([0x14]))  # default session → NRC 0x7F
-        self._assert_nrc(resp, 0x14, NRC_SERVICE_NOT_SUPPORTED_IN_SESSION)
+        resp = _req(_sim(), bytes([0x14]))  # too short → NRC 0x13 (0x14 is allowed in default, EDS#724)
+        self._assert_nrc(resp, 0x14, 0x13)
 
     def test_unknown_sid_nrc_echoes_that_sid(self):
         """For unsupported SIDs, resp[1] must echo the unknown SID, not a fixed value."""

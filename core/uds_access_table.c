@@ -110,10 +110,12 @@ static const uds_access_entry_t k_default_table[UDS_ACCESS_TABLE_DEFAULT_COUNT] 
         .require_unlocked  = false,
     },
 
-    /* [2] 0x14 ClearDiagnosticInformation — non-default sessions only */
+    /* [2] 0x14 ClearDiagnosticInformation — all sessions (ISO 14229-1:2026
+     * Table 22 allows it in the default session; EDS#724). A project that
+     * wants it restricted passes its own table (docs/INTEGRATION_GUIDE.md). */
     {
         .service_id        = UDS_SID_CLEAR_DIAGNOSTIC_INFO,
-        .session_mask      = UDS_ACL_SESSION_NON_DEFAULT,
+        .session_mask      = UDS_ACL_SESSION_ALL,
         .required_sec_level = (uint8_t)0U,
         .require_unlocked  = false,
     },

@@ -20,7 +20,7 @@
  *   TC-SRV-005  0x2E rejected in DEFAULT session → NRC 0x7F
  *   TC-SRV-006  0x2E rejected in EXTENDED session without security → NRC 0x33
  *   TC-SRV-007  0x2E accepted in EXTENDED session WITH Level-1 unlock
- *   TC-SRV-008  0x14 rejected in DEFAULT session → NRC 0x7F
+ *   TC-SRV-008  0x14 accepted in DEFAULT session (EDS#724)
  *   TC-SRV-009  0x14 accepted in EXTENDED session
  *   TC-SRV-010  0x28 rejected in DEFAULT session → NRC 0x7F
  *   TC-SRV-011  0x85 rejected in DEFAULT session → NRC 0x7F
@@ -287,7 +287,8 @@ ZTEST(test_phase5_server_access, tc007_0x2e_extended_with_security)
 }
 
 /**
- * TC-SRV-008: 0x14 rejected in DEFAULT session → NRC 0x7F.
+ * TC-SRV-008: 0x14 accepted in DEFAULT session (EDS#724; was NRC 0x7F).
+ * The function keeps its old name so the run list stays stable.
  */
 ZTEST(test_phase5_server_access, tc008_0x14_default_session_rejected)
 {
@@ -299,9 +300,10 @@ ZTEST(test_phase5_server_access, tc008_0x14_default_session_rejected)
     req.data[2] = 0xFFU;
     req.data[3] = 0xFFU;
     req.length  = 4U;
-    uds_server_process_request(&g_srv, &req, &resp);
-    zassert_true(is_nrc(&resp, 0x14U, 0x7FU),
-        "0x14 in DEFAULT session must return NRC 0x7F");
+    uds_status_t rc = uds_server_process_request(&g_srv, &req, &resp);
+    zassert_equal(rc, UDS_STATUS_OK, "0x14 must be accepted in DEFAULT session");
+    zassert_not_equal(resp.data[2], (uint8_t)0x7FU,
+        "0x14 in DEFAULT session must not return NRC 0x7F");
 }
 
 /**
@@ -478,6 +480,45 @@ ZTEST(test_phase5_server_access, tc015_session_gate_before_lockout)
         "session gate must fire before security lockout check (NRC 0x7F, not 0x22)");
 }
 
+/**
+ * TC-SRV-016 [EDS#722]: the access checks come before the exact-length check.
+ * ISO 14229-1:2026 Figure 6 puts the session, authentication and security
+ * gates before a service's own 0x13. With a custom table, `11 01 00` (one
+ * trailing byte) in a session the table refuses answers the gate's NRC, not
+ * 0x13, and arms no reset.
+ */
+ZTEST(test_phase5_server_access, tc016_access_gates_before_exact_length)
+{
+    setup_default();
+    static const uds_access_entry_t custom_acl[2U] = {
+        { .service_id = UDS_SID_ECU_RESET, .session_mask = UDS_ACL_SESSION_EXTENDED,
+          .required_sec_level = (uint8_t)0U, .require_unlocked = false },
+        { .service_id = UDS_SID_TESTER_PRESENT, .session_mask = UDS_ACL_SESSION_ALL,
+          .required_sec_level = (uint8_t)1U, .require_unlocked = true },
+    };
+    static const uds_server_cfg_t svc = {
+        .p2_server_max_ms = 25U, .p2_star_server_max_ms = 5000U,
+        .session_ctx = &g_sess, .security_ctx = &g_sec,
+        .service_table = g_uds_service_table,
+        .service_table_count = (uint8_t)UDS_SERVICE_TABLE_COUNT,
+        .access_table = custom_acl, .access_table_count = (uint8_t)2U,
+    };
+    memset(&g_srv, 0, sizeof(g_srv));
+    uds_server_init(&g_srv, &svc);
+
+    uds_msg_buf_t req = {0};
+    uds_msg_buf_t resp = {0};
+    req.data[0] = 0x11U; req.data[1] = 0x01U; req.data[2] = 0x00U; req.length = 3U;
+    uds_server_process_request(&g_srv, &req, &resp);
+    zassert_true(is_nrc(&resp, 0x11U, 0x7FU), "session gate first");
+    zassert_equal(g_srv.pending_reset_type, 0U, "no reset armed");
+
+    memset(&req, 0, sizeof(req)); memset(&resp, 0, sizeof(resp));
+    req.data[0] = 0x3EU; req.data[1] = 0x00U; req.data[2] = 0x00U; req.length = 3U;
+    uds_server_process_request(&g_srv, &req, &resp);
+    zassert_true(is_nrc(&resp, 0x3EU, 0x33U), "security gate first");
+}
+
 /* =========================================================================
  * run_all_tests
  * ========================================================================= */
@@ -497,6 +538,7 @@ extern void test_phase5_server_access__tc012_custom_table_in_cfg(void);
 extern void test_phase5_server_access__tc013_null_access_table_uses_default(void);
 extern void test_phase5_server_access__tc014_0x11_all_sessions(void);
 extern void test_phase5_server_access__tc015_session_gate_before_lockout(void);
+extern void test_phase5_server_access__tc016_access_gates_before_exact_length(void);
 
 void run_all_tests(void)
 {
@@ -515,4 +557,5 @@ void run_all_tests(void)
     RUN_TEST(test_phase5_server_access__tc013_null_access_table_uses_default);
     RUN_TEST(test_phase5_server_access__tc014_0x11_all_sessions);
     RUN_TEST(test_phase5_server_access__tc015_session_gate_before_lockout);
+    RUN_TEST(test_phase5_server_access__tc016_access_gates_before_exact_length);
 }
