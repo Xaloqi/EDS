@@ -35,14 +35,6 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   I/O-controllable, so every generated example answered 0x2F with NRC 0x31. `examples/robot_joint_controller_ecu` gets
   one: 0xA020 Axis0BrakeOutput.
 
-### Changed
-
-- `returnControlToECU` (0x00) for a DID the tester does not control is answered positively even if `io_control_cb`
-  refuses (ISO 14229-1:2026 clause 12.2.1); it was NRC 0x22. A refusal of a controlled DID is still NRC 0x22 and the
-  control stays, so the end of the session still hands it back. `docs/INTEGRATION_GUIDE.md` and `docs/Safety_Model.md`
-  describe the new division of work; the old advice to end control yourself with `uds_session_register_change_cb()` is
-  no longer needed for DIDs the stack tracks.
-
 ### Fixed
 
 - **SID 0x10, 0x11 and 0x3E accepted a request with trailing bytes** (#722). Each request is exactly SID plus
@@ -57,6 +49,12 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   access table refused it there with NRC 0x7F; ISO 14229-1:2026 Table 22 allows it in every session, and the service
   header already said so. A project that wants the stricter rule keeps it in its own access table
   (`docs/INTEGRATION_GUIDE.md`, "SID 0x14 — session rule").
+
+- `returnControlToECU` (0x00) for a DID the tester does not control is answered positively even if `io_control_cb`
+  refuses (ISO 14229-1:2026 clause 12.2.1); it was NRC 0x22. A refusal of a controlled DID is still NRC 0x22 and the
+  control stays, so the end of the session still hands it back. `docs/INTEGRATION_GUIDE.md` and `docs/Safety_Model.md`
+  describe the new division of work; the old advice to end control yourself with `uds_session_register_change_cb()` is
+  no longer needed for DIDs the stack tracks.
 
 ## [1.33.1] — 2026-12-06
 
