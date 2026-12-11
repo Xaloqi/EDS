@@ -1,10 +1,11 @@
 # BMS ECU Example — Xaloqi EDS
 
-**UDS diagnostics for a battery management system — 24 DIDs · 10 DTCs · 5 routines · Zephyr, `native_sim`**
+**UDS diagnostics for a battery management system — 24 DIDs · 10 DTCs with snapshot and extended data · 6 routines · Zephyr, `native_sim`**
 
 This example is the **main controller ECU of a passenger-car BMS** (96s Li-Ion pack, 8 groups of 12
 cells): pack voltage, current and power, four cell-group voltages, four temperatures, SoC/SoH,
-contactor and isolation state, two writable protection thresholds, ten DTCs and five routines, over
+contactor and isolation state, two writable protection thresholds, ten DTCs with freeze frames and five routines (plus one
+simulation hook), over
 ISO 14229 UDS on CAN. It runs on `native_sim` against a **simulated pack** and you can query it
 from the host with any UDS tester.
 
@@ -18,9 +19,9 @@ monitor, current sensor, contactor or isolation monitor has been connected.
 
 ```
 bms_ecu/
-├── diagnostics_config.yaml      24 DIDs, 10 DTCs, 5 routines
+├── diagnostics_config.yaml      24 DIDs, 10 DTCs (+ snapshot / extended-data records), 6 routines
 ├── src/main.c                   application entry point, diag task
-├── src/bms_sim.c                simulated pack behind the 20 live DIDs
+├── src/bms_sim.c                simulated pack behind the 20 live DIDs, cell-voltage monitor
 ├── boards/native_sim/           loopback overlay and config
 ├── CMakeLists.txt
 └── generated/                   committed codegen output (nothing edited by hand)
@@ -55,9 +56,16 @@ bms_ecu/
 **DTCs (10):** 0xD10100 cell group overvoltage, 0xD10200 undervoltage, 0xD10300 cell
 over-temperature on discharge, 0xD10400 on charge, 0xD10500 pack overcurrent, 0xD10600 isolation
 fault, 0xD10700 contactor weld, 0xD10800 current sensor fault, 0xD10900 BMS MCU fault, 0xC00100
-CAN communication loss. None is driven by the simulation.
+CAN communication loss. The two cell-voltage DTCs are driven by a 100 ms monitor in `src/bms_sim.c` (each cell
+group's per-cell voltage against the OV/UV thresholds); the other eight are not driven by the simulation.
 
-**Routines (5):**
+**DTC records (EDS#388):** every DTC has snapshot 0x01 `pack` (most recent failure: 0xDB00, 0xDB01, 0xDD00, 0xDE00)
+and extended-data 0x01 (occurrence counter); 0xD10100 and 0xD10200 also have snapshot 0x02 `cells` (first failure
+since the last clear: 0xDC01-0xDC04) and extended-data 0x10 (the cell group that tripped, from
+`dtc_extdata_app_read()` in `src/bms_sim.c`). The records are captured in the monitor's thread when testFailed
+rises and kept in NVM with the DTC status (see [DTC records](#dtc-records)).
+
+**Routines (6):**
 
 | Routine | Name | Session | Security | Sub-functions |
 |---|---|---|---|---|
@@ -66,8 +74,10 @@ CAN communication loss. None is driven by the simulation.
 | 0xBB02 | BMS_ContactorFunctionalTest | extended | level 1 | start, results |
 | 0xBB10 | BMS_ResetSoCToFullCharge | programming | level 1 | start |
 | 0xBB11 | BMS_ClearFaultHistory | programming | level 1 | start |
+| 0xBBF0 | BMS_SimCellOvervoltage | extended | none | start, stop |
 
-These are the generated stubs.
+The first five are generated stubs. 0xBBF0 is a simulation hook in `src/bms_sim.c`: start lifts cell group 1 to
+4.30 V per cell, so the monitor sets 0xD10100; stop puts it back at 3.72 V. Remove it with `bms_sim.c`.
 
 **Timing:** P2 server 50 ms, P2* 5 000 ms, S3 5 000 ms (the ECU answers `10 03` with
 `50 03 00 32 01 F4`). Addressing: 0x7E0 physical request (0x7DF functional), response 0x7E8.
@@ -148,6 +158,31 @@ unshare -rn bash -c 'ip link add zcan0 type vcan && ip link set zcan0 up &&
   python3 scripts/smoke_bms_ecu.py build/zephyr/zephyr.exe zcan0'
 ```
 
+### DTC records
+
+Build with NVS on the flash simulator (`native_sim_nvs.conf`) to keep DTCs and records across a restart (the
+default build uses a RAM mock):
+
+```bash
+west build -b native_sim $EDS/examples/bms_ecu \
+  -- -DDIAG_SKIP_CODEGEN=ON \
+     "-DEXTRA_CONF_FILE=$EDS/boards/native_sim/native_sim.conf;$EDS/boards/native_sim/native_sim_realcan.conf;$EDS/examples/bms_ecu/boards/native_sim/native_sim_nvs.conf" \
+     "-DDTC_OVERLAY_FILE=$EDS/boards/native_sim/native_sim.overlay;$EDS/boards/native_sim/native_sim_realcan.overlay"
+```
+
+| Request | What you see |
+|---|---|
+| `19 04 D1 01 00 FF` before a fault | `59 04 D1 01 00 50`: the DTC and its status, no record yet |
+| `10 03`, `31 01 BB F0` | `71 01 BB F0`; within 100 ms the monitor sets 0xD10100 |
+| `19 03` | `59 03 D1 01 00 01 D1 01 00 02`: two snapshot records |
+| `19 04 D1 01 00 FF` | `59 04 D1 01 00 7F` + `01 04 DB00 00057300 DB01 0000 DD00 41 DE00 7D` + `02 04 DC01 C990 DC02 AE60 DC03 AE60 DC04 AE60` (group 1 at 12 × 4 300 mV) |
+| `19 06 D1 01 00 FF` | `59 06 D1 01 00 7F 01 01 10 01`: occurrence 1, group 1 |
+| `14 FF FF FF` | `54`; the records are gone with the status |
+
+`scripts/e2e_dtc_records.py` runs these, a second occurrence (counter 2), and a power cut (SIGKILL, restart in the
+same directory: `./flash.bin` keeps NVM) after which the same records are read back. CI runs it in
+`example-bms-runtime`.
+
 ## Regenerating
 
 `generated/` is committed. If you change `diagnostics_config.yaml`, regenerate with the Developer
@@ -159,8 +194,8 @@ python3 tools/codegen.py --config examples/bms_ecu/diagnostics_config.yaml \
                          --safety-wrappers --asil-level B --test-gen --no-manifest
 ```
 
-`src/bms_sim.c` is not touched by codegen. `generated/tests/` is a pytest suite of 31 files (one
-per DID and routine, plus services and firmware services; 334 tests collected). It runs against the
+`src/bms_sim.c` is not touched by codegen. `generated/tests/` is a pytest suite of 32 files (one
+per DID and routine, plus services and firmware services; 352 tests collected). It runs against the
 bundled simulator by default.
 
 ---
@@ -169,10 +204,11 @@ bundled simulator by default.
 
 - **Verified:** builds on `native_sim` (loopback and SocketCAN variants); over `vcan` the 20 live
   DIDs and the identity DIDs return the `bms_sim.c` values above (`scripts/smoke_bms_ecu.py`, CI job
-  `example-bms-runtime`).
+  `example-bms-runtime`); the DTC records are captured, survive a kill and restart and are cleared by
+  `14 FF FF FF` (`scripts/e2e_dtc_records.py`, same job).
 - **Not verified:** any hardware. No cell monitor, current sensor, NTC, contactor or isolation
   monitor has been connected and no MCU board has run this example. The values are a model, not
-  measurements. The routines and the ten DTCs are generated stubs and are not exercised by the
+  measurements. The five generated routines and eight of the DTCs are not exercised by the
   smoke; the `0x2E` rows above were run by hand, not in CI.
 
 ---

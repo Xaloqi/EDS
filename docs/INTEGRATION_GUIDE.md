@@ -130,8 +130,38 @@ The following table covers every service defined in ISO 14229-1:2020. "Implement
   snapshot records (DIDs read at the fault) and extended-data records (an occurrence counter, or bytes your application
   supplies). The store is off by default and costs nothing: set `CONFIG_EDS_DTC_SNAPSHOT_POOL_BYTES` /
   `CONFIG_EDS_DTC_EXTDATA_POOL_BYTES` (or `-DEDS_DTC_..._POOL_BYTES=`) and register a `dtc_data_store_layout_t` with
-  `dtc_data_store_set_layout()` after the DTCs and DIDs are registered and before `dtc_mirror_load()`. Codegen will write
-  the layout from YAML in a later release; until then it is written by hand (see `tests/unit_runnable/test_dtc_data_store.c`).
+  `dtc_data_store_set_layout()` after the DTCs and DIDs are registered and before `dtc_mirror_load()`. With codegen
+  (EDS#388 D3) the YAML declares it and the generated `uds_init.c` registers it (Step 5.4):
+
+  ```yaml
+  dtc_snapshots:                 # snapshot records, shared by name
+    - name: pack
+      record_number: "0x01"      # 0x01-0xEF or 0xF1-0xFE
+      update: latest             # or first: required, the standard leaves it to you
+      dids: ["0xDB00", "0xDB01"] # readable YAML DIDs; their data back to back
+  dtc_extended_data:             # extended-data records, by number
+    - record_number: "0x01"      # 0x01-0x8F
+      content: occurrence_counter
+    - record_number: "0x10"
+      content: app               # your dtc_extdata_app_read() (uds_init.h) fills it
+      length: 1
+  dtc_data_persist:              # optional; both default true (one NVM record each, at most 499 bytes)
+    snapshots: true
+    extended_data: true
+  dtcs:
+    - code: "0xD10100"
+      snapshots: [pack]
+      extended_data: ["0x01", "0x10"]
+  ```
+
+  Codegen refuses, with the reason, what `dtc_data_store_set_layout()` would refuse at boot (record numbers out of
+  range or repeated on a DTC, more than 16 records or `CONFIG_EDS_DTC_CAPTURE_MAX_BYTES` of capture on one DTC, a
+  persisted pool over one NVM record, a pool over 4096 bytes, a 0x19 response over 4095 bytes) and the YAML mistakes
+  it cannot see (an unknown, unreadable or stack-served DID, an unknown name or record, an unknown key, no `update`).
+  It prints the three Kconfig values the layout needs; the generated `uds_init.c` stops the build with `#error` if
+  `CONFIG_EDS_DTC_SNAPSHOT_POOL_BYTES`, `CONFIG_EDS_DTC_EXTDATA_POOL_BYTES` or `CONFIG_EDS_DTC_CAPTURE_MAX_BYTES` is
+  smaller. `examples/bms_ecu` has a layout; `scripts/e2e_dtc_records.py` drives it on native_sim. Without codegen, write
+  the layout by hand (see `tests/unit_runnable/test_dtc_data_store.c`).
   Records are captured when `dtc_database_set_status()` raises testFailed from 0 to 1, cleared by 0x14 with their DTC (a
   permanent DTC keeps them, as it keeps its status), and persisted with the DTC mirror (`NVM_KEY_DTC_SNAPSHOTS`,
   `NVM_KEY_DTC_EXTDATA`, at most 499 bytes each; `snapshots_persist = false` keeps a pool in RAM). Record numbers:

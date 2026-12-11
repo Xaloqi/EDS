@@ -406,6 +406,43 @@ dids:
     # OEM default: 2800 mV (NMC chemistry). Range: 2500–3200 mV.
 
 # =============================================================================
+# DTC records — snapshot (0x19 0x03/0x04) and extended data (0x19 0x06/0x16/0x1A)
+#
+# [EDS#388] Captured when a DTC's testFailed rises, in the thread that calls
+# dtc_database_set_status() (here the diag task's 100 ms monitor,
+# src/bms_sim.c), and kept in NVM with the DTC status (dtc_data_persist below,
+# default true). Each DTC lists the records it has, under dtcs:.
+#
+#   pack  (0x01, latest) the pack at the most recent failure: voltage,
+#                        current, hottest cell, SoC (8 bytes)
+#   cells (0x02, first)  the four cell-group voltages at the FIRST failure
+#                        since the last 0x14 (8 bytes), cell-voltage DTCs only
+#   0x01  occurrence counter: testFailed 0->1 since the last clear (1 byte)
+#   0x10  the cell group (1-4) that tripped, from dtc_extdata_app_read()
+#
+# Record numbers: snapshot 0x01-0xEF / 0xF1-0xFE (ISO 14229-1:2026 Table 318),
+# extended data 0x01-0x8F (Annex D.8). Codegen prints the Kconfig pool sizes
+# this needs (prj.conf: CONFIG_EDS_DTC_*).
+# =============================================================================
+
+dtc_snapshots:
+  - name: pack
+    record_number: "0x01"
+    update: latest
+    dids: ["0xDB00", "0xDB01", "0xDD00", "0xDE00"]
+  - name: cells
+    record_number: "0x02"
+    update: first
+    dids: ["0xDC01", "0xDC02", "0xDC03", "0xDC04"]
+
+dtc_extended_data:
+  - record_number: "0x01"
+    content: occurrence_counter
+  - record_number: "0x10"
+    content: app
+    length: 1
+
+# =============================================================================
 # DTCs — Diagnostic Trouble Codes
 #
 # BMS DTC code range:
@@ -429,12 +466,16 @@ dtcs:
   - code:        "0xD10100"
     description: "Cell group overvoltage — at least one cell group exceeded OV threshold"
     severity:    "check_at_next_halt"
+    snapshots:   [pack, cells]
+    extended_data: ["0x01", "0x10"]
     # Protective action: contactor open. Inhibit charge.
     # Root cause: charger current limit not enforced; balancing failure.
 
   - code:        "0xD10200"
     description: "Cell group undervoltage — at least one cell group dropped below UV threshold"
     severity:    "check_at_next_halt"
+    snapshots:   [pack, cells]
+    extended_data: ["0x01", "0x10"]
     # Protective action: contactor open. Inhibit discharge.
     # Root cause: over-discharge; aged cells with high internal resistance.
 
@@ -443,12 +484,16 @@ dtcs:
   - code:        "0xD10300"
     description: "Cell overtemperature during discharge — cell NTC exceeded OT_discharge threshold"
     severity:    "check_at_next_halt"
+    snapshots:   [pack]
+    extended_data: ["0x01"]
     # Protective action: derate discharge current; contactor open at 75 °C.
     # Root cause: cooling system failure; extreme ambient temperature.
 
   - code:        "0xD10400"
     description: "Cell overtemperature during charge — cell NTC exceeded OT_charge threshold"
     severity:    "check_at_next_halt"
+    snapshots:   [pack]
+    extended_data: ["0x01"]
     # Protective action: inhibit charging. OT_charge threshold is lower than
     # discharge because exothermic reactions during charge are additive.
 
@@ -457,12 +502,16 @@ dtcs:
   - code:        "0xD10500"
     description: "Pack overcurrent — pack current exceeded continuous current limit"
     severity:    "check_at_next_halt"
+    snapshots:   [pack]
+    extended_data: ["0x01"]
     # Protective action: contactor open after 10 ms debounce.
     # Root cause: inverter fault; external short circuit.
 
   - code:        "0xD10600"
     description: "Isolation fault — pack-to-chassis isolation resistance below 100 Ohm/V"
     severity:    "check_at_next_halt"
+    snapshots:   [pack]
+    extended_data: ["0x01"]
     # ISO 6469-1 compliance: isolation monitoring mandatory at HV > 60 VDC.
     # Protective action: hazard lamp; inhibit HV enable on next ignition cycle.
     # Root cause: coolant contamination; wiring chafe; connector ingress.
@@ -472,6 +521,8 @@ dtcs:
   - code:        "0xD10700"
     description: "Contactor weld detected — contactor failed to open on command"
     severity:    "check_at_next_halt"
+    snapshots:   [pack]
+    extended_data: ["0x01"]
     # Detected by back-EMF diagnostic: contactor coil de-energized but
     # auxiliary contact still closed, or HV persists after open command.
     # Protective action: disable pre-charge; set HV inhibit flag in NVM.
@@ -481,6 +532,8 @@ dtcs:
   - code:        "0xD10800"
     description: "Current sensor fault — sensor output out of plausibility range or open circuit"
     severity:    "check_at_next_halt"
+    snapshots:   [pack]
+    extended_data: ["0x01"]
     # Root cause: shunt wiring break; Hall-effect sensor supply fault.
     # SoC estimation degrades to voltage-only mode (lower accuracy).
 
@@ -489,6 +542,8 @@ dtcs:
   - code:        "0xC00100"
     description: "CAN communication loss — no frames received from VSC/BCM for > 500 ms"
     severity:    "check_at_next_halt"
+    snapshots:   [pack]
+    extended_data: ["0x01"]
     # Protective action: inhibit HV enable; enter fail-safe SoC hold mode.
     # Root cause: CAN bus termination failure; gateway ECU reset.
 
@@ -497,6 +552,8 @@ dtcs:
   - code:        "0xD10900"
     description: "BMS internal MCU fault — watchdog reset or RAM check failure on startup"
     severity:    "check_at_next_halt"
+    snapshots:   [pack]
+    extended_data: ["0x01"]
     # Detected at ECU startup: watchdog reset counter in NVM, RAM march test.
     # Protective action: inhibit HV enable until cleared by service tool.
 
@@ -565,3 +622,18 @@ routines:
     min_session:    "programming"
     security_level: 1
     support:        ["start"]
+
+  # ── Simulation hook (src/bms_sim.c) ────────────────────────────────────────
+
+  - id:   "0xBBF0"
+    name: "BMS_SimCellOvervoltage"
+    description: >
+      Simulation only (there is no cell monitor behind this example): start
+      raises cell group 1 to 4.30 V per cell, above the OV threshold, so the
+      100 ms monitor sets DTC 0xD10100 and its records are captured; stop
+      restores 3.72 V and the monitor clears testFailed. Remove it with
+      bms_sim.c when a measurement layer replaces the simulated pack.
+    min_session:    "extended"
+    security_level: 0
+    support:        ["start", "stop"]
+    source: app                      # body in src/bms_sim.c (EDS#613)

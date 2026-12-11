@@ -1,6 +1,6 @@
 // File: generated/routine_handlers.c
 // GENERATED — do NOT edit manually.
-// ECU: BMS_MainController  v1.0.0  Generated: 2026-08-30T13:15:22Z
+// ECU: BMS_MainController  v1.0.0  Generated: 2026-12-11T09:31:38Z
 
 #include "routine_handlers.h"
 #include "routine_database.h"
@@ -10,6 +10,10 @@
  * Routine callback stubs
  * Replace each stub body with your ECU application logic.
  * ============================================================= */
+
+/* Defined by the application (source: app), not here:
+ *   RID 0xBBF0 — BMS_SimCellOvervoltage: routine_start_bms_simcellovervoltage(), routine_stop_bms_simcellovervoltage()
+ */
 
 /* RID 0xBB00 — BMS_SelfTest : startRoutine stub */
 uds_status_t routine_start_bms_selftest(
@@ -176,6 +180,18 @@ uds_status_t routine_handlers_register_all(void)
     entry.stop_cb        = NULL;
     entry.results_cb     = NULL;
     entry.description    = "BMS_ClearFaultHistory";
+    status = routine_database_register(&entry);
+    if (status != UDS_STATUS_OK) { return status; }
+
+    /* RID 0xBBF0 — BMS_SimCellOvervoltage */
+    entry.rid            = (uint16_t)48112U;
+    entry.support_flags  = (uint8_t)(ROUTINE_SUPPORT_START | ROUTINE_SUPPORT_STOP);
+    entry.min_session    = (uint8_t)UDS_SESSION_EXTENDED;
+    entry.security_level = (uint8_t)0U;
+    entry.start_cb       = routine_start_bms_simcellovervoltage;
+    entry.stop_cb        = routine_stop_bms_simcellovervoltage;
+    entry.results_cb     = NULL;
+    entry.description    = "BMS_SimCellOvervoltage";
     status = routine_database_register(&entry);
     if (status != UDS_STATUS_OK) { return status; }
 

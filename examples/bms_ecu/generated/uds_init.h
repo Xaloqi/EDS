@@ -5,7 +5,7 @@
  *
  * ECU       : BMS_MainController
  * Version   : 1.0.0
- * Generated : 2026-08-30T13:15:22Z
+ * Generated : 2026-12-11T09:31:38Z
  *
  * PURPOSE: Public interface for the generated UDS stack initialisation module.
  *
@@ -145,6 +145,30 @@ bool app_security_key_validate(
     uint8_t        seed_len,
     const uint8_t *key,
     uint8_t        key_len
+);
+
+/**
+ * @brief [Xaloqi/EDS#388] Application extended-data bytes of a DTC record
+ *        declared "content: app" in diagnostics_config.yaml.
+ *
+ * This function MUST be implemented by the application (a missing one is a
+ * link error). uds_init.c registers it with dtc_data_store_set_extdata_cb().
+ * Called when the DTC's testFailed rises, in the thread that calls
+ * dtc_database_set_status() (the application's monitor), with no EDS lock
+ * held: it must not block and must not call any dtc_database_* function.
+ *
+ * @param[in]  dtc_code       The DTC whose testFailed rose.
+ * @param[in]  record_number  DTCExtDataRecordNumber (0x01-0x8F).
+ * @param[out] buf            Exactly @p len bytes to fill.
+ * @param[in]  len            The record's YAML length.
+ *
+ * @return UDS_STATUS_OK, or any error: the record then keeps its old bytes.
+ */
+uds_status_t dtc_extdata_app_read(
+    uint32_t  dtc_code,
+    uint8_t   record_number,
+    uint8_t  *buf,
+    uint16_t  len
 );
 
 #ifdef __cplusplus

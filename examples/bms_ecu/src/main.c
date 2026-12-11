@@ -51,7 +51,7 @@
  *
  * STACK BUDGET:
  *   CONFIG_DIAG_TASK_STACK_SIZE = 6144 bytes.
- *   BMS has 24 DIDs + 5 routines; increased vs. basic_ecu (4096) to
+ *   BMS has 24 DIDs + 6 routines; increased vs. basic_ecu (4096) to
  *   accommodate the larger handler dispatch table and SoC estimation callbacks.
  *
  * BUILDING (simulation, no hardware needed):
@@ -120,6 +120,9 @@ LOG_MODULE_REGISTER(bms_ecu, LOG_LEVEL_INF);
 
 /* Log a warning once every N overrun events, not every tick. */
 #define DIAG_OVERRUN_LOG_THRESHOLD    (3U)
+
+/** [EDS#388] bms_sim_monitor() period, in 1 ms loop iterations. */
+#define BMS_MONITOR_PERIOD_MS         (100U)
 
 /* =============================================================================
  * Diagnostics Infrastructure
@@ -335,6 +338,7 @@ static void diag_task_entry(void *p1, void *p2, void *p3)
     bool            frame_ready;
     uint32_t        overrun_count;
     uint32_t        prev_overrun = 0U;
+    uint32_t        monitor_ms   = 0U;
 
     tick_ctx_t tick_ctx = { .srv = srv, .tp = tp };
 
@@ -395,6 +399,14 @@ static void diag_task_entry(void *p1, void *p2, void *p3)
 
         /* ── [3] 1 ms tick processing (ISO-TP + UDS + periodic timers) ─── */
         on_tick(&tick_ctx);
+
+        /* ── [3b] Cell-voltage monitor, every 100 ms [EDS#388] ─────────── */
+        /* Between requests, in this thread: a DTC it sets captures its
+         * snapshot and extended-data records here (bms_sim.c). */
+        if (++monitor_ms >= BMS_MONITOR_PERIOD_MS) {
+            monitor_ms = 0U;
+            bms_sim_monitor();
+        }
 
         /* ── [3a] Drain periodic push frames due this tick ───────────────── */
         {
@@ -462,7 +474,7 @@ static int example_start(void)
     zephyr_port_cfg_t port_cfg;
 
     LOG_INF("=== BMS ECU — Xaloqi EDS v1.0.0 ===");
-    LOG_INF("    24 DIDs | 10 DTCs | 5 Routines | ASIL-B");
+    LOG_INF("    24 DIDs | 10 DTCs | 6 Routines | ASIL-B");
 
     /* --- 1. Initialise BMS application state ----------------------------- */
     bms_sim_init();
