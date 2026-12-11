@@ -220,6 +220,15 @@ pytest tests/test_doip_integration.py -v --timeout=60
 
 ---
 
+## Periodic messages (SID 0x2A) over DoIP
+
+EDS sends no periodic messages over DoIP. This example declares its DoIP producer with `periodic_tx = false`
+(`src/main.c`), so a `0x2A` subscription is answered NRC 0x22. How periodic messages map onto DoIP is defined in
+ISO 14229-5, which EDS has not been checked against
+([EDS#546](https://github.com/Xaloqi/EDS/issues/546)). Over CAN, `0x2A` sends one frame per message on its own CAN ID.
+
+---
+
 ## Thread model
 
 ```
