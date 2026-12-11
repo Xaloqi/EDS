@@ -227,13 +227,13 @@ ASIL_B_REQUIRE_EXPLICIT_CAN_IDS: bool = True  # [#226 FIX] Hard error, not advis
 
 _DID_PATTERN = re.compile(r"^0[xX][0-9A-Fa-f]{4}$")
 
-# [EDS#651] Identification DIDs the stack serves itself, or has reserved to
-# serve (core/uds_core_dids.c). A YAML entry would be shadowed or, worse,
+# [EDS#651] Identification DIDs the stack serves itself
+# (core/uds_core_dids.c). A YAML entry would be shadowed or, worse,
 # mis-sourced (EDS#636: a stub F186 always read 0x00), so codegen refuses it.
 _CORE_SERVED_DIDS = {
-    0xF186: ("ActiveDiagnosticSession", True),
-    0xF184: ("ApplicationSoftwareFingerprint", True),   # with programming.fingerprint
-    0xFF00: ("UDSVersionDataIdentifier", False),
+    0xF186: "ActiveDiagnosticSession",
+    0xF184: "ApplicationSoftwareFingerprint",   # with programming.fingerprint
+    0xFF00: "UDSVersionDataIdentifier",
 }
 
 # [EDS#651] Date identification DIDs: year-month-day, as unsigned numeric, ASCII
@@ -791,10 +791,10 @@ def validate_config(cfg: Dict[str, Any]) -> None:
 
         # [EDS#651] DIDs the stack serves itself, or has reserved to serve.
         if did_val in _CORE_SERVED_DIDS:
-            core_name, served_now = _CORE_SERVED_DIDS[did_val]
+            core_name = _CORE_SERVED_DIDS[did_val]
             _fatal(
                 f"{pfx}: DID {key} ({core_name}) is served by core "
-                f"(core/uds_core_dids.c){'' if served_now else ', from a later release; the number is reserved now'}, "
+                "(core/uds_core_dids.c), "
                 "so a YAML entry for it is refused: it would be shadowed, or "
                 "answer with a value that is not the stack's. "
                 "FIX: remove the entry from 'dids'."

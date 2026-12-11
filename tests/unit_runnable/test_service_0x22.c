@@ -555,6 +555,19 @@ ZTEST(test_service_0x22, tc021_f186_cannot_be_overridden)
     zassert_equal(resp.data[3], 0x01U, "the session, not the registered callback's 0x5A");
 }
 
+/** TC-0x22-022 [EDS#651]: 0xFF00 UDSVersionDataIdentifier is 3.0.0.0 in every
+ *  session: the ISO 14229-1 edition EDS implements. */
+ZTEST(test_service_0x22, tc022_ff00_uds_version)
+{
+    setup();
+    static const uint8_t expected[7] = { 0x62U, 0xFFU, 0x00U, 0x03U, 0x00U, 0x00U, 0x00U };
+    uds_msg_buf_t req = make_req(0xFF00U);
+    static uds_msg_buf_t resp;
+    zassert_equal(uds_service_0x22_handler(&g_srv, &req, &resp), UDS_STATUS_OK, "served by core");
+    zassert_equal(resp.length, 7U, "62 FF 00 + 4 bytes");
+    zassert_equal(memcmp(resp.data, expected, sizeof(expected)), 0, "3.0.0.0");
+}
+
 /* =========================================================================
  * AUTO-GENERATED: run_all_tests — wires ZTEST functions into Unity runner
  * ========================================================================= */
@@ -580,6 +593,7 @@ extern void test_service_0x22__tc018_response_too_long(void);
 extern void test_service_0x22__tc019_f186_reports_the_active_session(void);
 extern void test_service_0x22__tc020_f186_in_a_multi_did_read(void);
 extern void test_service_0x22__tc021_f186_cannot_be_overridden(void);
+extern void test_service_0x22__tc022_ff00_uds_version(void);
 
 void run_all_tests(void)
 {
@@ -604,4 +618,5 @@ void run_all_tests(void)
     RUN_TEST(test_service_0x22__tc019_f186_reports_the_active_session);
     RUN_TEST(test_service_0x22__tc020_f186_in_a_multi_did_read);
     RUN_TEST(test_service_0x22__tc021_f186_cannot_be_overridden);
+    RUN_TEST(test_service_0x22__tc022_ff00_uds_version);
 }
