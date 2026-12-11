@@ -42,8 +42,11 @@ for src in "$ROOT"/tests/concurrency/tsan_*.c; do
     name=$(basename "$src" .c)
     kind=pass
     grep -q 'TSAN_EXPECT: XFAIL' "$src" && kind=xfail
+    # A test may add compile flags for the whole build (stack included) with
+    # a "TSAN_CFLAGS: <flags>" line in its header (EDS#388: store pools).
+    extra=$(sed -n 's/^.*TSAN_CFLAGS: //p' "$src" | head -1)
     # shellcheck disable=SC2086
-    if ! gcc $CFLAGS $INC "$src" $SRCS -o "$OUT/$name" -lpthread 2> "$OUT/$name.build.log"; then
+    if ! gcc $CFLAGS $extra $INC "$src" $SRCS -o "$OUT/$name" -lpthread 2> "$OUT/$name.build.log"; then
         echo "BUILD FAIL $name"; cat "$OUT/$name.build.log"; fail=$((fail + 1)); continue
     fi
     ran=$((ran + 1))

@@ -301,6 +301,29 @@ int main(void)
         }
     }
 
+    /* [EDS#388] ...and the snapshot and extended-data records. */
+    {
+        static const uint16_t keys[] = { NVM_KEY_DTC_SNAPSHOTS, NVM_KEY_DTC_EXTDATA };
+        uint8_t data[4] = { 1U, 2U, 3U, 4U };
+        size_t  k;
+
+        for (k = 0U; k < (sizeof(keys) / sizeof(keys[0])); k++) {
+            rc = nvm_store_write(keys[k], data, sizeof(data));
+            assert(rc == UDS_STATUS_OK);
+        }
+        rc = nvm_store_erase_all();
+        assert(rc == UDS_STATUS_OK);
+        for (k = 0U; k < (sizeof(keys) / sizeof(keys[0])); k++) {
+            rc = nvm_store_read(keys[k], data, sizeof(data), &out_len);
+            if ((rc == UDS_STATUS_OK) && (out_len == sizeof(data))) {
+                (void)fprintf(stderr,
+                    "[PROBE FAIL] NVM key 0x%04X survived nvm_store_erase_all() "
+                    "on the FreeRTOS backend\n", (unsigned)keys[k]);
+                return 1;
+            }
+        }
+    }
+
 #ifdef PROBE_TEST_NATIVE_REMOVE
     (void)printf("freertos_nvm probe (native remove): all checks passed "
                  "(#280 erase_all exclusion, #287 native-delete dispatch)\n");

@@ -417,6 +417,26 @@ ZTEST(nvm_store_zephyr_ops, test_erase_all_clears_dtc_records)
                   "erase_all left NVM_KEY_DTC_RECORDS readable");
 }
 
+/* TC-010b [EDS#388]: so are the snapshot and extended-data records. */
+ZTEST(nvm_store_zephyr_ops, test_erase_all_clears_dtc_data_store)
+{
+    static const uint16_t keys[] = { NVM_KEY_DTC_SNAPSHOTS, NVM_KEY_DTC_EXTDATA };
+    uint8_t data[4] = { 1U, 2U, 3U, 4U };
+    size_t  read_len = 0U;
+    size_t  k;
+
+    fake_ops_register(true);
+    zassert_equal(UDS_STATUS_OK, nvm_store_init(NULL), "");
+    for (k = 0U; k < (sizeof(keys) / sizeof(keys[0])); k++) {
+        zassert_equal(UDS_STATUS_OK, nvm_store_write(keys[k], data, sizeof(data)), "");
+    }
+    zassert_equal(UDS_STATUS_OK, nvm_store_erase_all(), "");
+    for (k = 0U; k < (sizeof(keys) / sizeof(keys[0])); k++) {
+        zassert_equal(UDS_STATUS_OK, nvm_store_read(keys[k], data, sizeof(data), &read_len), "");
+        zassert_equal(NVM_STORE_DELETE_SENTINEL_LEN, read_len, "erase_all left a store key readable");
+    }
+}
+
 /* TC-009 — registering NULL after ops were set, but BEFORE init (which is
  * one-shot: a second nvm_store_init() call would just return
  * UDS_STATUS_ERR_ALREADY_INITIALIZED without re-examining the ops table,
@@ -449,4 +469,5 @@ void run_all_tests(void)
     RUN_TEST(nvm_store_zephyr_ops__test_erase_all_preserves_sec_state_only);
     RUN_TEST(nvm_store_zephyr_ops__test_register_null_clears_ops);
     RUN_TEST(nvm_store_zephyr_ops__test_erase_all_clears_dtc_records);
+    RUN_TEST(nvm_store_zephyr_ops__test_erase_all_clears_dtc_data_store);
 }

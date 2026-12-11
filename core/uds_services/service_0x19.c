@@ -24,21 +24,24 @@
  *     Response: [0x59, 0x02, availabilityMask, {dtc3B, statusByte}...]
  *     Returns a list of all matching DTCs with their current status bytes.
  *
- *   0x03 — reportDTCSnapshotIdentification (not required per core profile —
- *           returns no records; ISO 14229-1:2026 §11.3.3.1 Table 321: records present only if stored)
+ *   0x03 — reportDTCSnapshotIdentification [EDS#388]
+ *     Request : [0x19, 0x03]
+ *     Response: [0x59, 0x03, {dtc3B, snapshotRecordNumber}...]
  *
- *   0x04 — reportDTCSnapshotRecordByDTCNumber
+ *   0x04 — reportDTCSnapshotRecordByDTCNumber [EDS#388]
  *     Request : [0x19, 0x04, dtcHB, dtcMB, dtcLB, snapshotRecordNumber]
- *     Response: [0x59, 0x04, dtcHB, dtcMB, dtcLB, statusByte] for record 0xFF;
- *               any other record number → NRC 0x31 (no snapshots stored) [EDS#451]
- *     Minimal snapshot: no freeze-frame data stored in this implementation.
- *     Returns the DTC + status only (no snapshot records exist).
+ *     Response: [0x59, 0x04, dtc3B, statusByte,
+ *                {recordNumber, numberOfIdentifiers, {DID, data}...}...]
  *
- *   0x06 — reportDTCExtDataRecordByDTCNumber
+ *   0x06 — reportDTCExtDataRecordByDTCNumber [EDS#388]
  *     Request : [0x19, 0x06, dtcHB, dtcMB, dtcLB, extDataRecordNumber]
- *     Response: [0x59, 0x06, dtcHB, dtcMB, dtcLB, statusByte] for record 0xFF;
- *               any other record number → NRC 0x31 (no extended data) [EDS#451]
- *     Minimal extended data: no extended data stored in this implementation.
+ *     Response: [0x59, 0x06, dtc3B, statusByte, {recordNumber, data}...]
+ *
+ *     The records come from config/dtc_data_store.c: captured at testFailed
+ *     0 -> 1, cleared by 0x14, persisted with the DTC mirror. Without a
+ *     layout (the default: no pool) 0x03 lists nothing and 0x04/0x06 answer
+ *     record 0xFF with the DTCAndStatusRecord alone and any other number
+ *     with NRC 0x31, as before.
  *
  *   0x07 — reportNumberOfDTCBySeverityMaskRecord [EDS#145]
  *     Request : [0x19, 0x07, DTCSeverityMask, DTCStatusMask]
@@ -113,6 +116,8 @@
 #include "uds_types.h"
 #include "uds_server.h"
 #include "dtc_database.h"
+#include "dtc_data_store.h"   /* [EDS#388] snapshot / extended-data records */
+#include "did_database.h"     /* [EDS#388] DID lengths for 0x04 */
 
 #include <string.h>
 
@@ -344,21 +349,79 @@ static uds_status_t handle_report_dtc_by_status_mask(
     return UDS_STATUS_OK;
 }
 
+/* [EDS#388] Append bytes, or fail if they do not fit. The layout check
+ * (dtc_data_store_set_layout()) already bounds every response to
+ * UDS_MAX_PAYLOAD_LEN, so this never fails with a registered layout. */
+static uds_status_t append_bytes(uds_msg_buf_t *resp, const uint8_t *src, uint16_t len)
+{
+    if (((uint32_t)resp->length + (uint32_t)len) > (uint32_t)UDS_MAX_PAYLOAD_LEN) {
+        return UDS_STATUS_ERR_BUFFER_OVERFLOW;
+    }
+    (void)memcpy(&resp->data[resp->length], src, len);
+    resp->length = (uint16_t)(resp->length + len);
+    return UDS_STATUS_OK;
+}
+
+static uds_status_t append_dtc3(uds_msg_buf_t *resp, uint32_t dtc_code)
+{
+    uint8_t b[3];
+
+    b[0] = (uint8_t)((dtc_code >> 16U) & 0xFFU);
+    b[1] = (uint8_t)((dtc_code >>  8U) & 0xFFU);
+    b[2] = (uint8_t)( dtc_code         & 0xFFU);
+    return append_bytes(resp, b, 3U);
+}
+
+/* [EDS#388] Shared start of 0x04 and 0x06: exact length, DTC, and the
+ * positive header [59 sf DTC(3) status]. The status is one locked copy
+ * (EDS#637). An unknown DTC is NRC 0x31 (Table 336). */
+static uds_status_t begin_by_dtc(const uds_msg_buf_t *req, uds_msg_buf_t *resp,
+                                 uint8_t sub_function, uint32_t *out_dtc)
+{
+    uds_status_t status;
+    dtc_entry_t  entry;
+
+    status = s_exact_len(req, (uint16_t)6U);
+    if (status != UDS_STATUS_OK) { return status; }
+
+    *out_dtc = ((uint32_t)req->data[2] << 16U)
+             | ((uint32_t)req->data[3] <<  8U)
+             |  (uint32_t)req->data[4];
+    if (dtc_database_get_entry(*out_dtc, &entry) != UDS_STATUS_OK) {
+        return UDS_STATUS_ERR_REQUEST_OUT_OF_RANGE;
+    }
+
+    status = uds_service_write_pos_sid((uint8_t)UDS_SID_READ_DTC_INFO, resp);
+    if (status != UDS_STATUS_OK) { return status; }
+
+    resp->data[1] = sub_function;
+    resp->data[2] = (uint8_t)((*out_dtc >> 16U) & 0xFFU);
+    resp->data[3] = (uint8_t)((*out_dtc >>  8U) & 0xFFU);
+    resp->data[4] = (uint8_t)( *out_dtc         & 0xFFU);
+    resp->data[5] = entry.status_byte;
+    resp->length  = (uint16_t)6U;
+    return UDS_STATUS_OK;
+}
+
 /**
  * 0x03 — reportDTCSnapshotIdentification
  *
- * Request : [0x19, 0x03]
- * Response: [0x59, 0x03]  (empty list — no freeze-frame data stored)
+ * Request : [0x19, 0x03]                                 (ISO 14229-1:2026 Table 303)
+ * Response: [0x59, 0x03, {dtcHB, dtcMB, dtcLB, snapshotRecordNumber}...]
+ *                                                        (Table 321)
  *
- * ISO 14229-1:2026 §11.3.1.4 / Table 321: DTCRecord and DTCSnapshotRecordNumber are
- * present only if a snapshot record is stored, so an ECU with none returns
- * the positive response without records.
+ * [EDS#388] One entry per stored snapshot record (§11.3.1.4): a DTC with
+ * several records appears once per record. Nothing stored (or no layout):
+ * the positive response alone.
  */
 static uds_status_t handle_report_dtc_snapshot_id(
     const uds_msg_buf_t *req,
     uds_msg_buf_t       *resp)
 {
     uds_status_t status;
+    uint16_t     i;
+    uint16_t     count;
+    uint8_t      data[EDS_DTC_CAPTURE_MAX_BYTES];
 
     status = s_exact_len(req, (uint16_t)2U);
     if (status != UDS_STATUS_OK) { return status; }
@@ -368,120 +431,169 @@ static uds_status_t handle_report_dtc_snapshot_id(
 
     resp->data[1] = (uint8_t)SVC_0x19_SUBFN_REPORT_DTC_SNAPSHOT_ID;
     resp->length  = (uint16_t)2U;
-    /* No snapshot records appended — empty list is ISO-compliant. */
+
+    count = dtc_data_store_snapshot_count();
+    for (i = 0U; i < count; i++) {
+        const dtc_snapshot_layout_t *l = dtc_data_store_snapshot_at(i);
+        bool stored = false;
+
+        if ((l == NULL)
+                || (dtc_data_store_read_snapshot(i, data, (uint16_t)sizeof(data), &stored)
+                    != UDS_STATUS_OK)
+                || !stored) {
+            continue;
+        }
+        status = append_dtc3(resp, l->dtc_code);
+        if (status == UDS_STATUS_OK) {
+            status = append_bytes(resp, &l->record_number, 1U);
+        }
+        if (status != UDS_STATUS_OK) { return status; }
+    }
 
     return UDS_STATUS_OK;
+}
+
+/* [EDS#388] Append one stored snapshot record of 0x04:
+ * [recNo, numberOfIdentifiers, {DID(2), data}...] (Table 322). */
+static uds_status_t append_snapshot_record(uds_msg_buf_t *resp,
+                                           const dtc_snapshot_layout_t *l,
+                                           const uint8_t *data)
+{
+    uds_status_t status;
+    uint8_t      hdr[2];
+    uint16_t     pos = 0U;
+    uint8_t      d;
+
+    hdr[0] = l->record_number;
+    hdr[1] = l->did_count;
+    status = append_bytes(resp, hdr, 2U);
+    for (d = 0U; (d < l->did_count) && (status == UDS_STATUS_OK); d++) {
+        const did_entry_t *e = did_database_find(l->dids[d]);
+        uint8_t did[2];
+
+        if (e == NULL) {
+            return UDS_STATUS_ERR_CONDITIONS_NOT_MET;   /* checked at set_layout */
+        }
+        did[0] = (uint8_t)((l->dids[d] >> 8U) & 0xFFU);
+        did[1] = (uint8_t)( l->dids[d]        & 0xFFU);
+        status = append_bytes(resp, did, 2U);
+        if (status == UDS_STATUS_OK) {
+            status = append_bytes(resp, &data[pos], e->data_length);
+        }
+        pos = (uint16_t)(pos + e->data_length);
+    }
+    return status;
 }
 
 /**
  * 0x04 — reportDTCSnapshotRecordByDTCNumber
  *
- * Request : [0x19, 0x04, dtcHB, dtcMB, dtcLB, snapshotRecordNumber]
- * Response: [0x59, 0x04, dtcHB, dtcMB, dtcLB, statusByte]   (record 0xFF only)
+ * Request : [0x19, 0x04, dtcHB, dtcMB, dtcLB, snapshotRecordNumber] (Table 304)
+ * Response: [0x59, 0x04, dtcHB, dtcMB, dtcLB, statusByte,
+ *            {recordNumber, numberOfIdentifiers, {DID, data}...}...] (Table 322)
  *
- * No snapshot records are stored, so record 0xFF ("all") returns the
- * DTCAndStatusRecord alone and any specific record number is unsupported
- * (NRC 0x31), per ISO 14229-1:2026 §11.3.1.5 [EDS#451].
+ * [EDS#388] ISO 14229-1:2026 §11.3.1.5. The record numbers a DTC supports are
+ * the ones its layout gives it; 0xFF means all of them. A supported record
+ * with nothing stored yet answers the DTCAndStatusRecord alone; a record
+ * number the DTC does not support, or an unknown DTC, is NRC 0x31 (Table
+ * 336). A DTC without snapshot records answers 0xFF as before EDS#388.
  */
 static uds_status_t handle_report_dtc_snapshot_by_dtc(
     const uds_msg_buf_t *req,
     uds_msg_buf_t       *resp)
 {
-    uds_status_t  status;
-    uint32_t      dtc_code;
-    uint8_t       snapshot_record_num;
-    dtc_entry_t  *entry;
+    uds_status_t status;
+    uint32_t     dtc_code = 0U;
+    uint8_t      rec;
+    uint16_t     i;
+    uint16_t     count;
+    bool         supported;
+    uint8_t      data[EDS_DTC_CAPTURE_MAX_BYTES];
 
-    /* [SID, subFn, dtcHB, dtcMB, dtcLB, recordNumber] = 6 bytes */
-    status = s_exact_len(req, (uint16_t)6U);
+    status = begin_by_dtc(req, resp, (uint8_t)SVC_0x19_SUBFN_REPORT_DTC_SNAPSHOT_BY_DTC,
+                          &dtc_code);
     if (status != UDS_STATUS_OK) { return status; }
 
-    dtc_code            = ((uint32_t)req->data[2] << 16U)
-                        | ((uint32_t)req->data[3] <<  8U)
-                        |  (uint32_t)req->data[4];
-    snapshot_record_num = req->data[5];
+    rec       = req->data[5];
+    supported = (rec == (uint8_t)SVC_0x19_RECORD_ALL);
+    count     = dtc_data_store_snapshot_count();
+    for (i = 0U; i < count; i++) {
+        const dtc_snapshot_layout_t *l = dtc_data_store_snapshot_at(i);
+        bool stored = false;
 
-    /* Validate that the requested DTC is registered */
-    entry = dtc_database_find(dtc_code);
-    if (entry == NULL) {
-        return UDS_STATUS_ERR_REQUEST_OUT_OF_RANGE;
+        if ((l == NULL) || (l->dtc_code != dtc_code)
+                || ((rec != (uint8_t)SVC_0x19_RECORD_ALL) && (l->record_number != rec))) {
+            continue;
+        }
+        supported = true;
+        if ((dtc_data_store_read_snapshot(i, data, (uint16_t)sizeof(data), &stored)
+                == UDS_STATUS_OK) && stored) {
+            status = append_snapshot_record(resp, l, data);
+            if (status != UDS_STATUS_OK) { return status; }
+        }
     }
 
-    /* [EDS#451] ISO 14229-1:2026 §11.3.1.5: an unsupported
-     * DTCSnapshotRecordNumber is a negative response. EDS stores no snapshot
-     * records, so only 0xFF ("all records") is valid, and with none stored the
-     * answer is the DTCAndStatusRecord alone (Table 322: record fields are
-     * present only if a record is available). It used to accept any number
-     * and append a fabricated empty record. */
-    if (snapshot_record_num != (uint8_t)SVC_0x19_RECORD_ALL) {
+    if (!supported) {
+        resp->length = 0U;
         return UDS_STATUS_ERR_REQUEST_OUT_OF_RANGE;
     }
-
-    status = uds_service_write_pos_sid((uint8_t)UDS_SID_READ_DTC_INFO, resp);
-    if (status != UDS_STATUS_OK) { return status; }
-
-    resp->data[1] = (uint8_t)SVC_0x19_SUBFN_REPORT_DTC_SNAPSHOT_BY_DTC;
-    resp->data[2] = (uint8_t)((dtc_code >> 16U) & 0xFFU);
-    resp->data[3] = (uint8_t)((dtc_code >>  8U) & 0xFFU);
-    resp->data[4] = (uint8_t)( dtc_code         & 0xFFU);
-    resp->data[5] = entry->status_byte;
-    resp->length  = (uint16_t)6U;
-
     return UDS_STATUS_OK;
 }
 
 /**
  * 0x06 — reportDTCExtDataRecordByDTCNumber
  *
- * Request : [0x19, 0x06, dtcHB, dtcMB, dtcLB, extDataRecordNumber]
- * Response: [0x59, 0x06, dtcHB, dtcMB, dtcLB, statusByte]   (record 0xFF only)
+ * Request : [0x19, 0x06, dtcHB, dtcMB, dtcLB, extDataRecordNumber] (Table 304)
+ * Response: [0x59, 0x06, dtcHB, dtcMB, dtcLB, statusByte,
+ *            {recordNumber, data}...]                              (Table 324)
  *
- * Extended data (e.g. OccurrenceCounter, AgingCounter) is not stored, so
- * record 0xFF ("all") returns the DTCAndStatusRecord alone and any other
- * record number, 0xFE included, is NRC 0x31 (§11.3.1.7) [EDS#451].
+ * [EDS#388] ISO 14229-1:2026 §11.3.1.7. As 0x04: 0xFF = every record the
+ * DTC supports, a supported record not stored yet answers the
+ * DTCAndStatusRecord alone, an unsupported one is NRC 0x31. 0xFE (all OBD
+ * records) is always NRC 0x31: EDS has no OBD extended data (Annex D.8).
  */
 static uds_status_t handle_report_dtc_ext_data_by_dtc(
     const uds_msg_buf_t *req,
     uds_msg_buf_t       *resp)
 {
-    uds_status_t  status;
-    uint32_t      dtc_code;
-    uint8_t       ext_data_record_num;
-    dtc_entry_t  *entry;
+    uds_status_t status;
+    uint32_t     dtc_code = 0U;
+    uint8_t      rec;
+    uint16_t     i;
+    uint16_t     count;
+    bool         supported;
+    uint8_t      data[EDS_DTC_CAPTURE_MAX_BYTES];
 
-    /* [SID, subFn, dtcHB, dtcMB, dtcLB, recordNumber] = 6 bytes */
-    status = s_exact_len(req, (uint16_t)6U);
+    status = begin_by_dtc(req, resp, (uint8_t)SVC_0x19_SUBFN_REPORT_DTC_EXT_DATA_BY_DTC,
+                          &dtc_code);
     if (status != UDS_STATUS_OK) { return status; }
 
-    dtc_code           = ((uint32_t)req->data[2] << 16U)
-                       | ((uint32_t)req->data[3] <<  8U)
-                       |  (uint32_t)req->data[4];
-    ext_data_record_num = req->data[5];
+    rec       = req->data[5];
+    supported = (rec == (uint8_t)SVC_0x19_RECORD_ALL);
+    count     = dtc_data_store_extdata_count();
+    for (i = 0U; i < count; i++) {
+        const dtc_extdata_layout_t *l = dtc_data_store_extdata_at(i);
+        bool stored = false;
 
-    entry = dtc_database_find(dtc_code);
-    if (entry == NULL) {
-        return UDS_STATUS_ERR_REQUEST_OUT_OF_RANGE;
+        if ((l == NULL) || (l->dtc_code != dtc_code)
+                || ((rec != (uint8_t)SVC_0x19_RECORD_ALL) && (l->record_number != rec))) {
+            continue;
+        }
+        supported = true;
+        if ((dtc_data_store_read_extdata(i, data, (uint16_t)sizeof(data), &stored)
+                == UDS_STATUS_OK) && stored) {
+            status = append_bytes(resp, &l->record_number, 1U);
+            if (status == UDS_STATUS_OK) {
+                status = append_bytes(resp, data, l->length);
+            }
+            if (status != UDS_STATUS_OK) { return status; }
+        }
     }
 
-    /* [EDS#451] ISO 14229-1:2026 §11.3.1.7: an unsupported
-     * UserDefDTCExtDataRecordNumber is a negative response, including 0xFE
-     * when no OBD extended data records are supported. EDS stores none, so
-     * only 0xFF ("all records") is valid, answered with the DTCAndStatusRecord
-     * alone (Table 324). It used to append a fabricated "recordLength = 0". */
-    if (ext_data_record_num != (uint8_t)SVC_0x19_RECORD_ALL) {
+    if (!supported) {
+        resp->length = 0U;
         return UDS_STATUS_ERR_REQUEST_OUT_OF_RANGE;
     }
-
-    status = uds_service_write_pos_sid((uint8_t)UDS_SID_READ_DTC_INFO, resp);
-    if (status != UDS_STATUS_OK) { return status; }
-
-    resp->data[1] = (uint8_t)SVC_0x19_SUBFN_REPORT_DTC_EXT_DATA_BY_DTC;
-    resp->data[2] = (uint8_t)((dtc_code >> 16U) & 0xFFU);
-    resp->data[3] = (uint8_t)((dtc_code >>  8U) & 0xFFU);
-    resp->data[4] = (uint8_t)( dtc_code         & 0xFFU);
-    resp->data[5] = entry->status_byte;
-    resp->length  = (uint16_t)6U;
-
     return UDS_STATUS_OK;
 }
 

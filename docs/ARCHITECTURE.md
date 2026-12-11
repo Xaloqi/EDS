@@ -147,7 +147,8 @@ embedded-diagnostics-suite/
 ├── config/
 │   ├── did_database.c/h        # DID registration and lookup
 │   ├── dtc_database.c/h        # DTC registration and status
-│   └── dtc_mirror.c/h          # NVM DTC mirror (fault history across resets)
+│   ├── dtc_mirror.c/h          # NVM DTC mirror (fault history across resets)
+│   └── dtc_data_store.c/h      # DTC snapshot / extended-data records (EDS#388)
 │
 ├── platform/
 │   ├── platform_api.h              # Platform-neutral interface (both HALs implement this)
@@ -218,14 +219,14 @@ embedded-diagnostics-suite/
 │   └── ...                     # + 8 more (DoIP, FreeRTOS, SafeBoot, sensor, robot variants)
 │
 ├── tests/
-│   ├── unit_runnable/          # Canonical Unity unit tests (74 modules)
+│   ├── unit_runnable/          # Canonical Unity unit tests (76 modules)
 │   ├── runner/                 # Shared Unity test-main scaffolding — build_tests.sh
 │   │                           # and tests/CMakeLists.txt each link one module's
 │   │                           # object against libeds_testable.a (built once) + this
 │   ├── mocks/                  # Zephyr port mock + NVM mock for host builds
 │   └── CMakeLists.txt          # CTest path — mirrors build_tests.sh's source list
 │
-├── build_tests.sh              # Runs all 74 unit test modules (repo root, not scripts/)
+├── build_tests.sh              # Runs all 76 unit test modules (repo root, not scripts/)
 ├── build_harness.sh            # Runs all 68 harness tests (repo root, not scripts/;
 │                                # Professional tier — harness/ sources are gitignored)
 └── run_python_tests.sh         # Canonical entrypoint for the whole Python suite —
@@ -311,6 +312,23 @@ four; clearing one DTC empties those that name it. They are persisted with the
 status mirror (`NVM_KEY_DTC_RECORDS`, 19 bytes, CRC-32), so they survive a power
 cycle exactly as far as the status bytes do: both are written by
 `dtc_mirror_flush_all()`, and a status change not yet flushed is lost for both.
+
+**Snapshot and extended-data records (0x03, 0x04, 0x06; EDS#388).**
+`config/dtc_data_store.c` holds two byte pools sized at build time
+(`EDS_DTC_SNAPSHOT_POOL_BYTES`, `EDS_DTC_EXTDATA_POOL_BYTES`, default 0: the
+module compiles out) and a const layout the application registers: per DTC,
+its records, their pool offsets and, for a snapshot, its DIDs. `dtc_entry_t`
+does not change. At testFailed 0 to 1, `dtc_database_set_status()` reads the
+DTC's snapshot DIDs and application extended data into a stack buffer in the
+caller's thread without the DTC lock, then writes the status and copies the
+buffer under the lock in one critical section (only if the edge still holds).
+0x14 clears a DTC's records with its status; a permanent DTC keeps them. Both
+pools are persisted by `dtc_mirror_flush_all()` before the status mirror, each
+as one CRC-checked record (`NVM_KEY_DTC_SNAPSHOTS`, `NVM_KEY_DTC_EXTDATA`)
+carrying a CRC of the layout, so a record written for another layout is
+dropped at load. That order means a power loss between the keys never leaves
+a cleared status with old records. No schema bump: new keys, as
+`NVM_KEY_DTC_RECORDS`.
 
 ### Session Manager (`core/uds_session.c`)
 

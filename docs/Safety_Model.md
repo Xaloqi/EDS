@@ -315,6 +315,13 @@ uds_status_t mirror_rc = dtc_mirror_load();
 
 The NVM mirror (`config/dtc_mirror.c`) serialises all registered DTC status bytes into a single Zephyr NVS record. On boot, `dtc_mirror_load()` restores those bytes into the live DTC database before any diagnostic communication begins. `dtc_mirror_flush_all()` is called from `zephyr_port_nvm_flush()` before every ECU reset (SID 0x11). [EDS#632] Between resets, a change of ConfirmedDTC or TestFailedSinceLastClear made by a monitor (`dtc_database_set_status()`) is written by `uds_server_tick_1ms()` within `DTC_MIRROR_FLUSH_INTERVAL_MS` (default 1000 ms), so a power loss, watchdog reset or reset pin loses at most the changes of that window. `config/dtc_mirror.h` ("WHAT IS GUARANTEED") states the exact terms.
 
+[EDS#388] Snapshot and extended-data records (`config/dtc_data_store.c`) are written by the same flush, before the
+status mirror, so they survive exactly as far as the status does, and a power loss between the two keys never shows
+a cleared status with old records. They are diagnostic data: the capture runs in the application monitor's thread
+after the monitor has decided, reads the snapshot DIDs without the DTC lock, and stores nothing for a DID whose
+`read_cb` fails. testFailed (and so a snapshot) must not drive a failsafe reaction (ISO 14229-1:2026 Annex D.2); the
+application keeps its failsafe on its own monitor status.
+
 ### Boot-time soft-degrade (first boot / flash erase)
 
 If NVM is not ready at boot (e.g. first boot after flash erase), `dtc_mirror_load()` returns `UDS_STATUS_ERR_NOT_INITIALIZED`. This is treated as non-fatal — the ECU starts with all DTC status bytes cleared, which is the correct and expected behaviour after a full flash cycle. No safety-relevant fault history existed before the flash; none is lost.

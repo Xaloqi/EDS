@@ -458,6 +458,36 @@ config UDS_DTC_STATUS_AVAILABILITY_MASK
 	  status masks are processed using only these bits. Default 0xFF (all
 	  eight). Clear the bits your application does not maintain. [EDS#451]
 
+config EDS_DTC_SNAPSHOT_POOL_BYTES
+	int "DTC snapshot record pool (bytes)"
+	default 0
+	range 0 4096
+	help
+	  RAM for DTC snapshot records (ReadDTCInformation 0x03/0x04), one
+	  byte plus the data per record of the layout the application
+	  registers with dtc_data_store_set_layout(). 0 (the default) builds no
+	  store: no RAM, no code, and 0x19 answers as before. A persisted pool
+	  holds at most 499 bytes (one NVM record). [EDS#388]
+
+config EDS_DTC_EXTDATA_POOL_BYTES
+	int "DTC extended-data record pool (bytes)"
+	default 0
+	range 0 4096
+	help
+	  As EDS_DTC_SNAPSHOT_POOL_BYTES, for extended-data records
+	  (ReadDTCInformation 0x06). [EDS#388]
+
+config EDS_DTC_CAPTURE_MAX_BYTES
+	int "DTC capture buffer on the monitor's stack (bytes)"
+	default 64
+	range 1 1024
+	help
+	  Bytes of the stack buffer dtc_database_set_status() fills, in the
+	  caller's thread, with one DTC's snapshot DIDs and application
+	  extended data when its testFailed rises. Size the monitor thread's
+	  stack for it. A layout that needs more for one DTC is refused.
+	  Used only when a pool is configured. [EDS#388]
+
 config UDS_ACL_ALLOW_UNLISTED_SERVICES
 	bool "Permit UDS services with no access-table entry (NOT RECOMMENDED)"
 	default n

@@ -404,6 +404,7 @@ set(DIAG_STACK_SRCS
     "${DIAG_CONFIG}/did_database.c"
     "${DIAG_CONFIG}/dtc_database.c"
     "${DIAG_CONFIG}/dtc_mirror.c"
+    "${DIAG_CONFIG}/dtc_data_store.c"   # [EDS#388] snapshot / extended data
     "${DIAG_CONFIG}/routine_database.c"
     # Generated sources (pre-committed under examples/basic_ecu/generated/;
     # run tools/codegen.py to regenerate — see build_tests.sh header)
@@ -456,6 +457,20 @@ add_diag_test(test_dtc_database
 add_diag_test(test_dtc_mirror
     SOURCES
         "${TEST_UNIT_DIR}/test_dtc_mirror.c"
+)
+
+# [EDS#388] The store compiles out without pools (every other target); these
+# targets build it with pools, as build_tests.sh's extra_flags_for_test().
+set(EDS_DTC_STORE_TEST_DEFINES
+    EDS_DTC_SNAPSHOT_POOL_BYTES=600
+    EDS_DTC_EXTDATA_POOL_BYTES=64
+)
+
+add_diag_test(test_dtc_data_store
+    SOURCES
+        "${TEST_UNIT_DIR}/test_dtc_data_store.c"
+    DEFINES
+        ${EDS_DTC_STORE_TEST_DEFINES}
 )
 
 add_diag_test(test_routine_database
@@ -513,6 +528,8 @@ add_diag_test(test_service_0x14
 add_diag_test(test_service_0x19
     SOURCES
         "${TEST_UNIT_DIR}/test_service_0x19.c"
+    DEFINES
+        ${EDS_DTC_STORE_TEST_DEFINES}
 )
 
 add_diag_test(test_service_0x22
@@ -945,6 +962,51 @@ target_link_libraries(test_nvm_store_append PRIVATE unity)
 add_test(NAME test_nvm_store_append COMMAND test_nvm_store_append)
 
 set_tests_properties(test_nvm_store_append PROPERTIES
+    PASS_REGULAR_EXPRESSION "PASS"
+    FAIL_REGULAR_EXPRESSION "FAIL;ERROR;Segmentation fault"
+    TIMEOUT 30
+)
+
+# ---------------------------------------------------------------------------
+# test_dtc_data_store_power  [EDS#388]
+#
+# The store's persistence over the append NVM backend, with its host mock's
+# power-cut injection (EDS#709). Standalone for the reason given at
+# test_nvm_store_append: nvm_store_append.c and nvm_store_mock.c define the
+# same symbols.
+# ---------------------------------------------------------------------------
+add_executable(test_dtc_data_store_power
+    "${TEST_RUNNER_DIR}/test_main.c"
+    "${TEST_UNIT_DIR}/test_dtc_data_store_power.c"
+    "${DIAG_PLATFORM_ZEPHYR}/nvm_store_append.c"
+    "${DIAG_CORE}/uds_transfer_ctx.c"
+    "${DIAG_CORE}/uds_comm_control.c"
+    "${DIAG_CONFIG}/did_database.c"
+    "${DIAG_CONFIG}/dtc_database.c"
+    "${DIAG_CONFIG}/dtc_mirror.c"
+    "${DIAG_CONFIG}/dtc_data_store.c"
+)
+
+target_include_directories(test_dtc_data_store_power PRIVATE
+    ${DIAG_INCLUDE_DIRS}
+)
+
+target_compile_options(test_dtc_data_store_power PRIVATE
+    ${DIAG_TEST_COMPILE_OPTIONS}
+)
+
+target_compile_definitions(test_dtc_data_store_power PRIVATE
+    UNIT_TEST=1
+    NVM_STORE_HOST_MOCK=1
+    EDS_MSG_BUF_MAX_STACK_BYTES=8192
+    ${EDS_DTC_STORE_TEST_DEFINES}
+)
+
+target_link_libraries(test_dtc_data_store_power PRIVATE unity)
+
+add_test(NAME test_dtc_data_store_power COMMAND test_dtc_data_store_power)
+
+set_tests_properties(test_dtc_data_store_power PROPERTIES
     PASS_REGULAR_EXPRESSION "PASS"
     FAIL_REGULAR_EXPRESSION "FAIL;ERROR;Segmentation fault"
     TIMEOUT 30

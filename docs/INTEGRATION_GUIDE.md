@@ -39,7 +39,7 @@ The following table covers every service defined in ISO 14229-1:2020. "Implement
 | 0x10 | DiagnosticSessionControl | **Implemented** | Sub-fn 0x01 Default, 0x02 Programming, 0x03 Extended, 0x04 SafetySystem (opt-in: `ecu.sessions.safety_system: true` or `uds_session_set_safety_system_enabled()`; NRC 0x12 otherwise, #494). suppressPosRspMsgIndicationBit (bit 7) honoured. P2/P2\* timing encoded per ISO §7.2 (P2\* field = ms/10). Optional strict gate (v1.7.2): `uds_session_set_strict_programming(ctx, true)` rejects Default→Programming directly (OEM toolchain compliance). |
 | 0x11 | ECUReset | **Implemented** | Sub-fn 0x01 hardReset, 0x02 keyOffOnReset, 0x03 softReset. All three map to `sys_reboot()` on Zephyr. suppressPosRspMsgIndicationBit honoured. |
 | 0x14 | ClearDiagnosticInformation | **Implemented** | groupOfDTC 0xFFFFFF (all groups) and any 3-byte DTC group code. NVM-backed status cleared via `dtc_mirror_clear_all()`. |
-| 0x19 | ReadDTCInformation | **Implemented** | Sub-fn 0x01 reportNumberOfDTCByStatusMask, 0x02 reportDTCByStatusMask, 0x03 reportDTCSnapshotIdentification (returns empty identifier list — no freeze-frame data stored), 0x04 reportDTCSnapshotRecordByDTCNumber (returns empty record — no snapshot data stored), 0x06 reportDTCExtDataRecordByDTCNumber (returns empty record), 0x0A reportSupportedDTCs, 0x14 reportDTCFaultDetectionCounter, 0x15 reportDTCWithPermanentStatus, 0x55 reportWWHOBDDTCWithPermanentStatus (when `wwh_obd.functional_group` is declared, EDS#602). All 8 DTC status bits supported (availability mask 0xFF). ISO 14229-1 DTC format (format ID 0x01), or SAE J2012-DA format 04 (0x04) once a WWH-OBD functional group is declared. |
+| 0x19 | ReadDTCInformation | **Implemented** | Sub-fn 0x01 reportNumberOfDTCByStatusMask, 0x02 reportDTCByStatusMask, 0x03 reportDTCSnapshotIdentification, 0x04 reportDTCSnapshotRecordByDTCNumber, 0x06 reportDTCExtDataRecordByDTCNumber (records from the snapshot / extended-data store when a layout is registered, EDS#388, see §1.4; without one, no records), 0x0A reportSupportedDTCs, 0x14 reportDTCFaultDetectionCounter, 0x15 reportDTCWithPermanentStatus, 0x55 reportWWHOBDDTCWithPermanentStatus (when `wwh_obd.functional_group` is declared, EDS#602). All 8 DTC status bits supported (availability mask 0xFF). ISO 14229-1 DTC format (format ID 0x01), or SAE J2012-DA format 04 (0x04) once a WWH-OBD functional group is declared. |
 | 0x22 | ReadDataByIdentifier | **Implemented** | Multi-DID requests (multiple DID pairs in one request) fully supported. ASIL-B-oriented 5-step safety wrapper enforced per DID. Max 64 DIDs configurable. |
 | 0x23 | ReadMemoryByAddress | **Implemented** | Programming session + Level 1 security required (enforced by ACL table). Parses `addressAndLengthFormatIdentifier` (1–4 byte address and size fields), validates the address range against the registered readable memory map (`uds_flash_ops_t`) before invoking `read_cb`. Request length is validated exactly against the address+size fields (no request-side data payload). |
 | 0x27 | SecurityAccess | **Implemented** | Odd sub-function = requestSeed, even = sendKey. Levels 1 and 2 active (0x01/0x02 and 0x03/0x04 sub-functions). AES-128-CMAC key derivation (RFC 4493). 8-byte seed with embedded sequence counter (replay protection). Lockout after configurable failed attempts: one counter and one delay for all levels. An undefined level is NRC 0x12, and a key for a level with no pending seed is 0x24. suppressPosRspMsgIndicationBit (bit 7) honoured (#486). Key injection via `uds_security_algo_set_level_key()`. |
@@ -126,6 +126,33 @@ The following table covers every service defined in ISO 14229-1:2020. "Implement
 - **SID 0x19/0x14 — reportDTCFaultDetectionCounter: application-managed counters.** The fault detection counter for each DTC is initialised to `0x00` and must be driven by your application via `dtc_database_set_fault_counter(dtc_code, counter)`. The counter range is `0x00`–`0xFE`; `0xFF` is reserved (confirmed, excluded from the response per ISO 14229-1 §11.3.11). Only DTCs with `testFailed == 0` and `counter < 0xFF` appear in the 0x14 response. If your debouncing logic does not populate counters, the response will be an empty list (2-byte header — valid per spec).
 - **SID 0x14 — session rule (EDS#724).** The default access table allows ClearDiagnosticInformation in every session, as ISO 14229-1:2026 Table 22 does; before this change it answered NRC 0x7F in the default session. A project that wants the stricter rule passes its own table in `uds_server_cfg_t` (`access_table`, `access_table_count`) with a `UDS_SID_CLEAR_DIAGNOSTIC_INFO` entry whose `session_mask` is `UDS_ACL_SESSION_NON_DEFAULT`. The table replaces the default one, so list every service the project serves.
 - **SID 0x19/0x15 — reportDTCWithPermanentStatus: application-managed permanent flag.** A DTC is marked permanent via `dtc_database_set_permanent(dtc_code, true)`. Permanent DTCs are not cleared by SID 0x14 (`ClearDiagnosticInformation`); they survive until the application calls `dtc_database_set_permanent(dtc_code, false)` after a successful drive-cycle healing sequence. The `is_permanent` flag is not persisted to NVM — it is transient and must be re-evaluated by the application on each boot, before diagnostic requests are served: until it is set again, a `14 FF FF FF` clears that DTC. The DTC's status byte is persisted, and a clear-all leaves it unchanged in NVM as well as in RAM (EDS#534), so it is available to re-derive the flag from.
+- **SID 0x19/0x03, 0x04, 0x06 — snapshot and extended-data records (EDS#388).** `config/dtc_data_store.h` keeps, per DTC,
+  snapshot records (DIDs read at the fault) and extended-data records (an occurrence counter, or bytes your application
+  supplies). The store is off by default and costs nothing: set `CONFIG_EDS_DTC_SNAPSHOT_POOL_BYTES` /
+  `CONFIG_EDS_DTC_EXTDATA_POOL_BYTES` (or `-DEDS_DTC_..._POOL_BYTES=`) and register a `dtc_data_store_layout_t` with
+  `dtc_data_store_set_layout()` after the DTCs and DIDs are registered and before `dtc_mirror_load()`. Codegen will write
+  the layout from YAML in a later release; until then it is written by hand (see `tests/unit_runnable/test_dtc_data_store.c`).
+  Records are captured when `dtc_database_set_status()` raises testFailed from 0 to 1, cleared by 0x14 with their DTC (a
+  permanent DTC keeps them, as it keeps its status), and persisted with the DTC mirror (`NVM_KEY_DTC_SNAPSHOTS`,
+  `NVM_KEY_DTC_EXTDATA`, at most 499 bytes each; `snapshots_persist = false` keeps a pool in RAM). Record numbers:
+  snapshot 0x01-0xEF and 0xF1-0xFE, extended data 0x01-0x8F. A supported record not yet captured answers the
+  DTCAndStatusRecord alone; any other number is NRC 0x31. No aging counter: EDS has no operation cycle.
+  - **Snapshot `read_cb` thread contract.** The capture runs in **the thread that calls `dtc_database_set_status()`**
+    (your monitor), not in the UDS thread: the DIDs a snapshot names are read through their `read_cb`, and the
+    extended-data callback (`dtc_data_store_set_extdata_cb()`) is called, in that thread, before the DTC lock is
+    taken, so the values are the ones at the fault and no application code runs under the lock. Such a `read_cb` (and
+    the extended-data callback) must therefore be safe to call from the monitor's thread **while the UDS thread may be
+    calling the same `read_cb` for SID 0x22**; must not block (it delays your monitor); must not call any
+    `dtc_database_*` function; and must return exactly the DID's `data_length` bytes (otherwise that record is not
+    stored, and the previous capture stays). With a monitor thread, register the DTC lock callbacks
+    (`dtc_database_set_lock_callbacks()`): the pools are read and written under them. The monitor's stack needs
+    `CONFIG_EDS_DTC_CAPTURE_MAX_BYTES` (default 64) more bytes.
+  - **Flash wear.** A DTC with records also writes NVM on every testFailed 0 to 1 (its occurrence counter or a `latest`
+    snapshot changes), at most once per `DTC_MIRROR_FLUSH_INTERVAL_MS`. An intermittent fault reaches that cap sooner
+    than a confirmed one; size the NVM partition or raise the interval.
+  - **Not a safety reaction.** testFailed is diagnostic status (ISO 14229-1:2026 Annex D.2); it must not drive a
+    failsafe reaction, and neither must a snapshot. The capture runs after your monitor has decided; keep the failsafe
+    path on its own monitor status.
 - **SID 0x19/0x55 — reportWWHOBDDTCWithPermanentStatus (EDS#602).** Declare the ECU's FunctionalGroupIdentifier in `diagnostics_config.yaml` with `wwh_obd: { functional_group: "0x33" }` (a byte, `0x00`-`0xFE`; the values are defined in ISO 14229-1 Annex D.5). `uds_generated_init()` passes it to `dtc_database_set_functional_group()`. `19 55 <group>` then reports the same permanent DTCs as 0x15, with the group, the availability mask and DTCFormatIdentifier 0x04; any other group is NRC 0x31. Without the key, 0x55 is NRC 0x12. A declared group also makes 0x01 and 0x07 report DTCFormatIdentifier 0x04, because a server reports one format. One group per ECU; per-DTC groups are not supported.
 
 ---
@@ -354,6 +381,7 @@ target_sources(app PRIVATE
     ${EDS_ROOT}/config/did_database.c
     ${EDS_ROOT}/config/dtc_database.c
     ${EDS_ROOT}/config/dtc_mirror.c
+    ${EDS_ROOT}/config/dtc_data_store.c                   # snapshot / extended data (0x19, EDS#388)
     ${EDS_ROOT}/config/routine_database.c
 
     # DFU / firmware download support

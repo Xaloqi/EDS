@@ -27,7 +27,8 @@
  *
  * WHAT IS GUARANTEED [EDS#632]:
  *   - A dtc_database_set_status() call that changes ConfirmedDTC or
- *     TestFailedSinceLastClear (DTC_PERSIST_TRIGGER_MASK) is written to NVM
+ *     TestFailedSinceLastClear (DTC_PERSIST_TRIGGER_MASK), or that captures
+ *     snapshot or extended data [EDS#388], is written to NVM
  *     by uds_server_tick_1ms() at most DTC_MIRROR_FLUSH_INTERVAL_MS after
  *     the change, plus the time of one NVM write, provided the server is
  *     ticked, the mirror is initialised and the NVM write succeeds. A power
@@ -41,13 +42,17 @@
  *     write, but do not cause one. The permanent flag is not persisted, by
  *     decision (EDS#580): the application marks a restored DTC permanent
  *     again.
- *   - Flash wear: at most one mirror write (the mirror record, then the
- *     first/most recent records) per DTC_MIRROR_FLUSH_INTERVAL_MS, however
- *     often the bits change. A conforming monitor sets ConfirmedDTC once
+ *   - Flash wear: at most one mirror write (the snapshot and extended-data
+ *     records if a layout persists them [EDS#388], the mirror record, then
+ *     the first/most recent records) per DTC_MIRROR_FLUSH_INTERVAL_MS,
+ *     however often the bits change. A conforming monitor sets ConfirmedDTC once
  *     per fault and only 0x14 (or aging) clears it, so the real rate is
  *     about one write per new fault. An application that clears and sets
  *     the bits on every debounce cycle reaches the cap: size the NVM
- *     partition for it or raise the interval.
+ *     partition for it or raise the interval. [EDS#388] A DTC with
+ *     records also writes on every testFailed 0 -> 1 (each one updates its
+ *     occurrence counter or a "latest" snapshot), so an intermittent fault
+ *     reaches the cap more easily than a confirmed one: same remedy.
  *   - Time: the write runs in the thread that ticks the server, under the
  *     integration's UDS locks, never in the caller of
  *     dtc_database_set_status() (that only sets a flag under the DTC
@@ -246,15 +251,21 @@ uds_status_t dtc_mirror_init(void);
  * UDS_STATUS_ERR_NVM_DATA_CORRUPT, with the status bytes already restored.
  * The records are not restored without a valid status mirror: a record
  * naming a DTC whose status was lost would contradict 0x19 0x02.
+ * [EDS#388] Then the snapshot and extended-data pools
+ * (dtc_data_store_load(), NVM_KEY_DTC_SNAPSHOTS / NVM_KEY_DTC_EXTDATA), on
+ * the same condition. Register the layout (dtc_data_store_set_layout())
+ * before calling this.
  */
 uds_status_t dtc_mirror_load(void);
 
 /**
  * @brief Persist all current DTC status bytes to NVM.
  *
- * Serializes the entire dtc_database status array and writes it as a
- * single atomic record to NVM_KEY_DTC_MIRROR, then the first/most recent
- * records to NVM_KEY_DTC_RECORDS [EDS#145]. Returns the first failure.
+ * Writes the persisted snapshot and extended-data pools [EDS#388] (none
+ * without a layout), then serializes the entire dtc_database status array
+ * and writes it as a single atomic record to NVM_KEY_DTC_MIRROR, then the
+ * first/most recent records to NVM_KEY_DTC_RECORDS [EDS#145]. Stops at and
+ * returns the first failure.
  *
  * Called from:
  *   - zephyr_port_nvm_flush() (before ECU reset)

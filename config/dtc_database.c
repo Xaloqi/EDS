@@ -32,6 +32,7 @@
 #include "dtc_database.h"
 #include "uds_types.h"
 #include "uds_comm_control.h"   /* uds_comm_control_dtc_setting_is_on() [EDS#448] */
+#include "dtc_data_store.h"     /* [EDS#388] snapshot / extended-data capture */
 
 #include <string.h>
 #include <stddef.h>
@@ -83,6 +84,17 @@ static void dtc_db_unlock(void)
     if (s_dtc_unlock_cb != NULL) {
         s_dtc_unlock_cb();
     }
+}
+
+/* [EDS#388] The same lock, for config/dtc_data_store.c's pools. */
+void dtc_database_lock(void)
+{
+    dtc_db_lock();
+}
+
+void dtc_database_unlock(void)
+{
+    dtc_db_unlock();
 }
 
 /**
@@ -273,12 +285,65 @@ static uds_status_t dtc_set_status_internal(uint32_t dtc_code, uint8_t status_by
         if (clear_fdc) {
             entry->fault_detection_counter = (uint8_t)0U;
             records_forget(dtc_code);
+            dtc_data_store_clear_locked(dtc_code);   /* [EDS#388] §11.2.1 */
         }
     }
     dtc_db_unlock();
 
     return (entry != NULL) ? UDS_STATUS_OK : UDS_STATUS_ERR_DID_NOT_FOUND;
 }
+
+#if EDS_DTC_DATA_STORE_ENABLED
+/* [EDS#388] true if setting status_byte would raise testFailed 0 -> 1 on a
+ * DTC that has snapshot or extended-data records. Reads one status byte
+ * under the lock; runs no application code. */
+static bool capture_due(uint32_t dtc_code, uint8_t status_byte)
+{
+    const dtc_entry_t *entry;
+    bool due = false;
+
+    if (((status_byte & (uint8_t)DTC_STATUS_TEST_FAILED) == 0U)
+            || !dtc_data_store_has_records(dtc_code)) {
+        return false;
+    }
+    dtc_db_lock();
+    entry = dtc_find_internal(dtc_code);
+    if (entry != NULL) {
+        due = ((entry->status_byte & (uint8_t)DTC_STATUS_TEST_FAILED) == 0U);
+    }
+    dtc_db_unlock();
+    return due;
+}
+
+/* [EDS#388] Monitor path with a capture: cap was filled without the lock;
+ * status and records are written in one critical section, and only if the
+ * 0 -> 1 edge still holds (another thread may have set testFailed since). */
+static uds_status_t set_status_with_capture(uint32_t dtc_code, uint8_t status_byte,
+                                            const dtc_data_capture_t *cap)
+{
+    dtc_entry_t *entry;
+
+    dtc_db_lock();
+    entry = dtc_find_internal(dtc_code);
+    if (entry != NULL) {
+        bool edge = ((entry->status_byte & (uint8_t)DTC_STATUS_TEST_FAILED) == 0U);
+
+        records_note_transition(dtc_code, entry->status_byte, status_byte);
+        if (((uint8_t)(entry->status_byte ^ status_byte) &
+             (uint8_t)DTC_PERSIST_TRIGGER_MASK) != (uint8_t)0U) {
+            s_unsaved = true;
+        }
+        entry->status_byte = status_byte;
+        if (edge) {
+            dtc_data_store_commit_locked(dtc_code, cap);
+            s_unsaved = true;   /* the records are written with the mirror */
+        }
+    }
+    dtc_db_unlock();
+
+    return (entry != NULL) ? UDS_STATUS_OK : UDS_STATUS_ERR_DID_NOT_FOUND;
+}
+#endif /* EDS_DTC_DATA_STORE_ENABLED */
 
 uds_status_t dtc_database_set_status(uint32_t dtc_code, uint8_t status_byte)
 {
@@ -288,6 +353,17 @@ uds_status_t dtc_database_set_status(uint32_t dtc_code, uint8_t status_byte)
     if (!uds_comm_control_dtc_setting_is_on()) {
         return UDS_STATUS_ERR_CONDITIONS_NOT_MET;
     }
+#if EDS_DTC_DATA_STORE_ENABLED
+    /* [EDS#388] Capture at testFailed 0 -> 1, in this (the monitor's) thread:
+     * the DIDs are read into a stack buffer before the lock is taken, so no
+     * application callback runs under it. */
+    if (s_initialized && capture_due(dtc_code, status_byte)) {
+        dtc_data_capture_t cap;
+
+        dtc_data_store_capture(dtc_code, &cap);
+        return set_status_with_capture(dtc_code, status_byte, &cap);
+    }
+#endif
     return dtc_set_status_internal(dtc_code, status_byte, false, true);
 }
 
@@ -313,6 +389,7 @@ uds_status_t dtc_database_clear_all(void)
     for (i = (uint16_t)0U; i < s_dtc_count; i++) {
         s_dtc_table[i].status_byte             = (uint8_t)DTC_STATUS_INIT_AND_CLEARED; /* [EDS#448] */
         s_dtc_table[i].fault_detection_counter = (uint8_t)0U;                          /* [EDS#451] */
+        dtc_data_store_clear_locked(s_dtc_table[i].dtc_code);                          /* [EDS#388] */
     }
     (void)memset(s_records, 0, sizeof(s_records));   /* [EDS#145] §11.3.1.12/13 */
     dtc_db_unlock();
@@ -423,6 +500,11 @@ uds_status_t dtc_database_clear_non_permanent(void)
         if (!s_dtc_table[i].is_permanent) {
             s_dtc_table[i].status_byte             = (uint8_t)DTC_STATUS_INIT_AND_CLEARED; /* [EDS#448] */
             s_dtc_table[i].fault_detection_counter = (uint8_t)0U;                          /* [EDS#451] */
+            /* [EDS#388] Its snapshot and extended data go with it (§11.2.1).
+             * A permanent DTC keeps its records with its status: §5.1 A4 of
+             * the January scoping note, until Annex D's permanent-DTC rules
+             * are read. */
+            dtc_data_store_clear_locked(s_dtc_table[i].dtc_code);
         }
     }
     /* [EDS#145] A successful ClearDiagnosticInformation empties all four
@@ -572,6 +654,9 @@ void dtc_database_test_reset(void)
     s_functional_group_set = false;
     s_unsaved     = false;
     s_initialized = false;
+#if EDS_DTC_DATA_STORE_ENABLED
+    dtc_data_store_test_reset();   /* [EDS#388] its layout names these DTCs */
+#endif
 }
 #endif /* UNIT_TEST */
 
