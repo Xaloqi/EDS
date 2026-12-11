@@ -215,6 +215,7 @@ STACK_SRCS=(
     "$ROOT/config/did_database.c"
     "$ROOT/config/dtc_database.c"
     "$ROOT/config/dtc_mirror.c"
+    "$ROOT/config/dtc_data_store.c"    # [EDS#388] snapshot / extended data
     "$ROOT/config/routine_database.c"
     "$ROOT/examples/${EXAMPLE}/generated/did_handlers.c"
     "$ROOT/examples/${EXAMPLE}/generated/did_safety_wrappers.c"

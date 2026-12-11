@@ -31,7 +31,7 @@
  *             not call eds_platform_init() — it is only called from there.
  *
  *          NVM KEY SPACE:
- *             Keys are uint16_t. The EDS stack uses keys 0x0001–0x0007
+ *             Keys are uint16_t. The EDS stack uses keys 0x0001–0x0009
  *             (see NVM_KEY_* in nvm_store.h; 0x0002 is retired, 0x0007
  *             added by EDS#145). The customer's NVM backend must support
  *             these keys with up to 512 bytes
@@ -341,6 +341,8 @@ uds_status_t nvm_store_erase_all(void)
         (uint16_t)NVM_KEY_SESSION_STATS,
         (uint16_t)NVM_KEY_LIFECYCLE_CNT,
         (uint16_t)NVM_KEY_DTC_RECORDS,
+        (uint16_t)NVM_KEY_DTC_SNAPSHOTS,   /* [EDS#388] */
+        (uint16_t)NVM_KEY_DTC_EXTDATA,
         (uint16_t)NVM_KEY_SCHEMA_VERSION,
     };
     uint8_t      i;

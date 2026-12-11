@@ -212,6 +212,10 @@ SHIM_INCLUDE="-include ${ROOT}/tests/runner/ztest_shim.h"
 # is the single source of truth for both the driver's flags and its archive's
 # flags, so the two can never skew apart.
 # ---------------------------------------------------------------------------
+# [EDS#388] Pools for the store tests: the snapshot pool is above one NVM
+# record (499 B) so the persistence budget can be checked against it.
+EDS_DTC_STORE_TEST_FLAGS="-DEDS_DTC_SNAPSHOT_POOL_BYTES=600 -DEDS_DTC_EXTDATA_POOL_BYTES=64"
+
 extra_flags_for_test() {
     case "$1" in
         test_nvm_store_nvs)
@@ -229,6 +233,12 @@ extra_flags_for_test() {
             # so the production lock-callback requirement is exercised on a
             # host build. Same mechanism as test_trng_fail_closed above.
             echo "-DCONFIG_DIAG_PLACEHOLDER_KEYS_ONLY=0"
+            ;;
+        test_dtc_data_store|test_dtc_data_store_power|test_service_0x19)
+            # [EDS#388] The snapshot / extended-data store compiles out with
+            # no pool (the default, proven by every other module here and by
+            # the example builds); these two modules exercise it with pools.
+            echo "${EDS_DTC_STORE_TEST_FLAGS}"
             ;;
         test_uds_acl_permissive_opt_in)
             # [#113] Forces the pre-#113 permissive-by-default ACL behaviour
@@ -345,6 +355,7 @@ STACK_SRCS=(
     "${ROOT}/config/did_database.c"
     "${ROOT}/config/dtc_database.c"
     "${ROOT}/config/dtc_mirror.c"
+    "${ROOT}/config/dtc_data_store.c"             # [EDS#388] snapshot / extended data
     "${ROOT}/config/routine_database.c"
     # Generated sources (must have run codegen first)
     "${ROOT}/examples/basic_ecu/generated/did_handlers.c"
@@ -371,6 +382,10 @@ TESTS=(
     test_did_database
     test_dtc_database
     test_dtc_mirror
+    # [EDS#388] Snapshot / extended-data store, built with pools (see
+    # extra_flags_for_test()); its power-cut cases link the append backend.
+    test_dtc_data_store
+    test_dtc_data_store_power
     test_routine_database
     test_did_handlers
     test_did_safety_wrappers
@@ -553,6 +568,20 @@ direct_link_srcs_for_test() {
             echo "${ROOT}/tests/runner/test_main.c"
             echo "${ROOT}/project/unity/unity.c"
             echo "${ROOT}/platform/zephyr/nvm_store.c"
+            ;;
+        test_dtc_data_store_power)
+            # [EDS#388] The store over the append NVM backend and its host
+            # mock's power-cut injection (EDS#709 / GHSA fix), not over
+            # nvm_store_mock.c: same duplicate-symbol reason as above.
+            echo "${ROOT}/tests/runner/test_main.c"
+            echo "${ROOT}/project/unity/unity.c"
+            echo "${ROOT}/platform/zephyr/nvm_store_append.c"
+            echo "${ROOT}/core/uds_transfer_ctx.c"
+            echo "${ROOT}/core/uds_comm_control.c"
+            echo "${ROOT}/config/did_database.c"
+            echo "${ROOT}/config/dtc_database.c"
+            echo "${ROOT}/config/dtc_mirror.c"
+            echo "${ROOT}/config/dtc_data_store.c"
             ;;
         test_nvm_store_nvs)
             echo "${ROOT}/tests/runner/test_main.c"

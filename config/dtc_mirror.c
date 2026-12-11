@@ -14,6 +14,7 @@
 
 #include "dtc_mirror.h"
 #include "dtc_database.h"
+#include "dtc_data_store.h"   /* [EDS#388] snapshot / extended-data keys */
 #include "nvm_store.h"
 #include "uds_types.h"
 #include "uds_transfer_ctx.h" /* uds_transfer_crc32_update/finalise — shared CRC-32
@@ -387,7 +388,16 @@ uds_status_t dtc_mirror_load(void)
         (void)dtc_database_restore_status(dtc_code, status_byte);   /* [EDS#448] ungated restore */
     }
 
-    return records_load();   /* [EDS#145] */
+    rc = records_load();   /* [EDS#145] */
+    {
+        /* [EDS#388] Restored even if the first/most recent record is
+         * corrupt: they are separate keys. The first error is returned. */
+        uds_status_t rc_data = dtc_data_store_load();
+        if (rc == UDS_STATUS_OK) {
+            rc = rc_data;
+        }
+    }
+    return rc;
 }
 
 uds_status_t dtc_mirror_flush_all(void)
@@ -408,7 +418,15 @@ uds_status_t dtc_mirror_flush_all(void)
     (void)dtc_database_take_unsaved();
     s_since_write_ms = 0U;
 
-    rc = mirror_serialize(&serial_len);
+    /* [EDS#388] Snapshot and extended-data records first, then the status.
+     * A power loss between the two keys then leaves, after a capture, a
+     * record whose DTC status is the previous one, and, after a 0x14 (which
+     * has not answered yet), records cleared under a status that was not:
+     * never a cleared status with the old records still shown. */
+    rc = dtc_data_store_save();
+    if (rc == UDS_STATUS_OK) {
+        rc = mirror_serialize(&serial_len);
+    }
     if (rc == UDS_STATUS_OK) {
         rc = nvm_store_write((uint16_t)NVM_KEY_DTC_MIRROR, s_mirror_buf, serial_len);
     }

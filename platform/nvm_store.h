@@ -20,6 +20,8 @@
  *            0x0005  NVM_KEY_LIFECYCLE_CNT     ECU lifecycle (reset) counter
  *            0x0006  NVM_KEY_SCHEMA_VERSION    NVM schema version (migration)
  *            0x0007  NVM_KEY_DTC_RECORDS       First/most recent DTC records (EDS#145)
+ *            0x0008  NVM_KEY_DTC_SNAPSHOTS     DTC snapshot records (EDS#388)
+ *            0x0009  NVM_KEY_DTC_EXTDATA       DTC extended-data records (EDS#388)
  *
  *          [EDS#211] 0x0002 (formerly NVM_KEY_SEC_LOCKOUT_MS) is
  *          deliberately retired, not reused: the failed-attempt counter
@@ -95,6 +97,16 @@ extern "C" {
  *  it treats a missing record as "no records", so NVM_SCHEMA_VERSION is not
  *  bumped (a bump erases the whole store, DTC history included). */
 #define NVM_KEY_DTC_RECORDS        ((uint16_t)0x0007U)
+
+/** [EDS#388] DTC snapshot and extended-data pools (config/dtc_data_store.h;
+ *  each one CRC-32-checked record of at most NVM_MAX_RECORD_BYTES, written
+ *  only when a layout persists that pool). New keys, not a layout change, as
+ *  NVM_KEY_DTC_RECORDS: older firmware ignores them, and a missing record
+ *  means "no records", so NVM_SCHEMA_VERSION is not bumped (a bump erases
+ *  the whole store, DTC history included). A record written for another
+ *  layout is not applied (the layout's CRC is in its header). */
+#define NVM_KEY_DTC_SNAPSHOTS      ((uint16_t)0x0008U)
+#define NVM_KEY_DTC_EXTDATA        ((uint16_t)0x0009U)
 
 /** Current NVM schema version. Increment when layout changes.
  *  [EDS#211] Bumped 0x0003 -> 0x0004: NVM_KEY_SEC_ATTEMPT_CTR/
@@ -311,10 +323,10 @@ uds_status_t nvm_store_delete(uint16_t key);
  * NVM_KEY_SEC_STATE and the schema version; the dropped bytes stay in flash,
  * unreachable, until its next rewrite erases that bank. The built-in Zephyr
  * NVS backend deletes the EDS keys NVM_KEY_DTC_MIRROR,
- * NVM_KEY_SESSION_STATS, NVM_KEY_LIFECYCLE_CNT and NVM_KEY_DTC_RECORDS, not
- * keys an application adds. The customer-ops paths (Zephyr and FreeRTOS)
- * overwrite NVM_KEY_DTC_MIRROR, NVM_KEY_SESSION_STATS,
- * NVM_KEY_LIFECYCLE_CNT and NVM_KEY_DTC_RECORDS, rewrite the schema version,
+ * NVM_KEY_SESSION_STATS, NVM_KEY_LIFECYCLE_CNT, NVM_KEY_DTC_RECORDS,
+ * NVM_KEY_DTC_SNAPSHOTS and NVM_KEY_DTC_EXTDATA, not keys an application
+ * adds. The customer-ops paths (Zephyr and FreeRTOS) overwrite the same six
+ * keys, rewrite the schema version,
  * and likewise leave an application's own keys.
  *
  * An integrator who keeps keys of their own in the built-in NVS or a

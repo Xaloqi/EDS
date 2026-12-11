@@ -127,6 +127,11 @@ DEFINES: List[str] = [
     # [EDS#52 A3] Analyse SID 0x29 too: service_0x29.c and its hooks in
     # uds_server.c / uds_security.c are compiled only with EDS_AUTH_ENABLED.
     "EDS_AUTH_ENABLED=1",
+    # [EDS#388] Analyse the snapshot / extended-data store too: without pools
+    # (the default) config/dtc_data_store.c compiles out and only its inline
+    # stubs remain.
+    "EDS_DTC_SNAPSHOT_POOL_BYTES=256",
+    "EDS_DTC_EXTDATA_POOL_BYTES=64",
     # EDS#572: cppcheck error lines now FAIL the gate. These stand in for
     # platform headers that are not on the analysis include path, so the DoIP
     # transports are analysed completely instead of "misra checking is
@@ -371,6 +376,7 @@ MISRA_DEVIATIONS: List[Dict[str, Any]] = [
             "config/did_database.c",
             "config/dtc_database.c",
             "config/dtc_mirror.c",
+            "config/dtc_data_store.c",   # [EDS#388]
             "config/routine_database.c",
             # Generated modules (new)
             "generated/routine_handlers.c",
@@ -771,6 +777,7 @@ MISRA_DEVIATIONS: List[Dict[str, Any]] = [
             "config/did_database.c",
             "config/dtc_database.c",
             "config/dtc_mirror.c",
+            "config/dtc_data_store.c",   # [EDS#388]
             "config/routine_database.c",
             "core/uds_services/service_registration.c",
             "core/uds_periodic.c",

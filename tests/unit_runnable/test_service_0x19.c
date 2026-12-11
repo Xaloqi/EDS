@@ -51,6 +51,17 @@
  *   TC-0x19-038..042  severity count/list/info, lengths (0x13), 0x31, 0x12
  *   TC-0x19-043..049  record transitions, aging, clears, restore, suppress
  *
+ *   [EDS#388] Snapshot and extended-data records (store built with pools)
+ *   TC-0x19-060  0x04 stored record → recNo, nIds, {DID, data}
+ *   TC-0x19-061  0x04 supported record, nothing stored → DTCAndStatusRecord alone
+ *   TC-0x19-062  0x04 record the DTC does not have → NRC 0x31
+ *   TC-0x19-063  0x04 0xFF → every stored record, in record order
+ *   TC-0x19-064  0x04/0x06 DTC without records: 0xFF status only, others 0x31
+ *   TC-0x19-065  0x03 → one {DTC, recNo} per stored snapshot record
+ *   TC-0x19-066  0x06 record and 0xFF → {recNo, data}
+ *   TC-0x19-067  0x06 0xFE (no OBD records) and an unsupported number → 0x31
+ *   TC-0x19-068  0x14 clears records: 0x03 empty, 0x04/0x06 status only
+ *   TC-0x19-069  0x14 of one DTC: the other DTC keeps its records
  *   General
  *   TC-0x19-022  Unsupported sub-function 0x05 → ERR_SUBFUNCTION_NOT_SUP
  *   TC-0x19-023  suppressPosRspMsgIndicationBit (bit 7) stripped correctly
@@ -72,6 +83,8 @@
 #include "uds_security.h"
 #include "uds_types.h"
 #include "dtc_database.h"
+#include "dtc_data_store.h"
+#include "did_database.h"
 
 extern uds_status_t uds_service_0x14_handler(uds_server_ctx_t *ctx,
                                               const uds_msg_buf_t *req,
@@ -1289,6 +1302,218 @@ ZTEST(test_service_0x19, tc049_suppress_bit_new_subfns)
     zassert_equal(resp.data[1], 0x0EU, "0x8E handled as 0x0E");
 }
 
+/* ---- [EDS#388] Snapshot and extended-data records --------------------- */
+
+#define DID_SPEED (0x0100U)  /* 2 bytes: 0x1234 */
+#define DID_TEMP  (0x0101U)  /* 1 byte:  0x56   */
+
+static uds_status_t rd_speed(uint8_t *b, uint16_t n, uint16_t *o)
+{
+    (void)n; b[0] = 0x12U; b[1] = 0x34U; *o = 2U; return UDS_STATUS_OK;
+}
+
+static uds_status_t rd_temp(uint8_t *b, uint16_t n, uint16_t *o)
+{
+    (void)n; b[0] = 0x56U; *o = 1U; return UDS_STATUS_OK;
+}
+
+static uds_status_t app_ext(uint32_t dtc, uint8_t rec, uint8_t *buf, uint16_t len)
+{
+    (void)dtc; (void)rec; (void)len;
+    buf[0] = 0xAAU; buf[1] = 0xBBU;
+    return UDS_STATUS_OK;
+}
+
+static const uint16_t k_env[]  = { DID_SPEED, DID_TEMP };
+static const uint16_t k_temp[] = { DID_TEMP };
+
+/* DTC_A: snapshots 0x01 {speed, temp}, 0x02 {temp}; ext 0x01 counter, 0x10 app.
+ * DTC_B: snapshot 0x01 {temp}; ext 0x01 counter. DTC_C: no records. */
+static const dtc_snapshot_layout_t k_snaps[] = {
+    { DTC_A, 0x01U, DTC_SNAPSHOT_UPDATE_LATEST, 2U, k_env,  0U, 3U },
+    { DTC_A, 0x02U, DTC_SNAPSHOT_UPDATE_FIRST,  1U, k_temp, 4U, 1U },
+    { DTC_B, 0x01U, DTC_SNAPSHOT_UPDATE_LATEST, 1U, k_temp, 6U, 1U },
+};
+static const dtc_extdata_layout_t k_ext[] = {
+    { DTC_A, 0x01U, DTC_EXTDATA_OCCURRENCE_COUNTER, 0U, 1U },
+    { DTC_A, 0x10U, DTC_EXTDATA_APP,                2U, 2U },
+    { DTC_B, 0x01U, DTC_EXTDATA_OCCURRENCE_COUNTER, 5U, 1U },
+};
+static const dtc_data_store_layout_t k_layout = { k_snaps, 3U, false, k_ext, 3U, false };
+
+/* setup(), plus the layout; then DTC_A fails again (0x08 -> 0x09): its
+ * records are captured. DTC_B stays pending (0x04): nothing stored. */
+static void setup_records(void)
+{
+    static bool dids = false;
+
+    setup();
+    if (!dids) {
+        did_entry_t e;
+        (void)did_database_init();
+        (void)memset(&e, 0, sizeof(e));
+        e.access_flags = (uint8_t)DID_ACCESS_READ; e.description = "t";
+        e.did_id = DID_SPEED; e.data_length = 2U; e.read_cb = rd_speed;
+        (void)did_database_register(&e);
+        e.did_id = DID_TEMP;  e.data_length = 1U; e.read_cb = rd_temp;
+        (void)did_database_register(&e);
+        dids = true;
+    }
+    zassert_equal(UDS_STATUS_OK, dtc_data_store_set_layout(&k_layout), "layout");
+    dtc_data_store_set_extdata_cb(app_ext);
+    (void)dtc_database_set_status(DTC_A, 0x08U);
+    (void)dtc_database_set_status(DTC_A, 0x09U);
+}
+
+static uds_status_t ask(uint8_t sf, uint32_t dtc, uint8_t rec, uds_msg_buf_t *resp)
+{
+    uds_msg_buf_t req = make_req_dtc(sf, dtc, rec);
+    memset(resp, 0, sizeof(*resp));
+    return uds_service_0x19_handler(&g_srv, &req, resp);
+}
+
+static void expect_bytes(const uds_msg_buf_t *resp, const uint8_t *exp, uint16_t n)
+{
+    zassert_equal(n, resp->length, "length");
+    zassert_mem_equal(exp, resp->data, n, "bytes");
+}
+
+/** TC-0x19-060 */
+ZTEST(test_service_0x19, tc060_snapshot_stored_record)
+{
+    static const uint8_t exp[] = { 0x59, 0x04, 0xC0, 0x01, 0x00, 0x09,
+                                   0x01, 0x02, 0x01, 0x00, 0x12, 0x34, 0x01, 0x01, 0x56 };
+    uds_msg_buf_t resp;
+
+    setup_records();
+    zassert_equal(UDS_STATUS_OK, ask(0x04U, DTC_A, 0x01U, &resp), "");
+    expect_bytes(&resp, exp, sizeof(exp));
+}
+
+/** TC-0x19-061 */
+ZTEST(test_service_0x19, tc061_snapshot_supported_not_stored)
+{
+    static const uint8_t exp[] = { 0x59, 0x04, 0xC0, 0x02, 0x00, 0x04 };
+    uds_msg_buf_t resp;
+
+    setup_records();
+    zassert_equal(UDS_STATUS_OK, ask(0x04U, DTC_B, 0x01U, &resp), "");
+    expect_bytes(&resp, exp, sizeof(exp));
+}
+
+/** TC-0x19-062 */
+ZTEST(test_service_0x19, tc062_snapshot_unsupported_record)
+{
+    uds_msg_buf_t resp;
+
+    setup_records();
+    zassert_equal(UDS_STATUS_ERR_REQUEST_OUT_OF_RANGE, ask(0x04U, DTC_A, 0x03U, &resp), "");
+    zassert_equal(UDS_STATUS_ERR_REQUEST_OUT_OF_RANGE, ask(0x04U, DTC_B, 0x02U, &resp), "");
+    zassert_equal(UDS_STATUS_ERR_REQUEST_OUT_OF_RANGE, ask(0x04U, 0xC0FF00UL, 0x01U, &resp), "");
+}
+
+/** TC-0x19-063 */
+ZTEST(test_service_0x19, tc063_snapshot_all_records)
+{
+    static const uint8_t exp[] = { 0x59, 0x04, 0xC0, 0x01, 0x00, 0x09,
+                                   0x01, 0x02, 0x01, 0x00, 0x12, 0x34, 0x01, 0x01, 0x56,
+                                   0x02, 0x01, 0x01, 0x01, 0x56 };
+    uds_msg_buf_t resp;
+
+    setup_records();
+    zassert_equal(UDS_STATUS_OK, ask(0x04U, DTC_A, 0xFFU, &resp), "");
+    expect_bytes(&resp, exp, sizeof(exp));
+}
+
+/** TC-0x19-064 */
+ZTEST(test_service_0x19, tc064_dtc_without_records)
+{
+    static const uint8_t exp4[] = { 0x59, 0x04, 0xC0, 0x03, 0x00, 0x08 };
+    static const uint8_t exp6[] = { 0x59, 0x06, 0xC0, 0x03, 0x00, 0x08 };
+    uds_msg_buf_t resp;
+
+    setup_records();
+    zassert_equal(UDS_STATUS_OK, ask(0x04U, DTC_C, 0xFFU, &resp), "");
+    expect_bytes(&resp, exp4, sizeof(exp4));
+    zassert_equal(UDS_STATUS_OK, ask(0x06U, DTC_C, 0xFFU, &resp), "");
+    expect_bytes(&resp, exp6, sizeof(exp6));
+    zassert_equal(UDS_STATUS_ERR_REQUEST_OUT_OF_RANGE, ask(0x04U, DTC_C, 0x01U, &resp), "");
+    zassert_equal(UDS_STATUS_ERR_REQUEST_OUT_OF_RANGE, ask(0x06U, DTC_C, 0x01U, &resp), "");
+}
+
+/** TC-0x19-065 */
+ZTEST(test_service_0x19, tc065_snapshot_identification)
+{
+    static const uint8_t exp[] = { 0x59, 0x03, 0xC0, 0x01, 0x00, 0x01, 0xC0, 0x01, 0x00, 0x02 };
+    uds_msg_buf_t req = make_req_1(0x03U);
+    uds_msg_buf_t resp = { 0 };
+
+    setup_records();
+    zassert_equal(UDS_STATUS_OK, uds_service_0x19_handler(&g_srv, &req, &resp), "");
+    expect_bytes(&resp, exp, sizeof(exp));
+}
+
+/** TC-0x19-066 */
+ZTEST(test_service_0x19, tc066_extdata_records)
+{
+    static const uint8_t exp1[] = { 0x59, 0x06, 0xC0, 0x01, 0x00, 0x09, 0x01, 0x01 };
+    static const uint8_t expf[] = { 0x59, 0x06, 0xC0, 0x01, 0x00, 0x09,
+                                    0x01, 0x01, 0x10, 0xAA, 0xBB };
+    static const uint8_t expb[] = { 0x59, 0x06, 0xC0, 0x02, 0x00, 0x04 };
+    uds_msg_buf_t resp;
+
+    setup_records();
+    zassert_equal(UDS_STATUS_OK, ask(0x06U, DTC_A, 0x01U, &resp), "");
+    expect_bytes(&resp, exp1, sizeof(exp1));
+    zassert_equal(UDS_STATUS_OK, ask(0x06U, DTC_A, 0xFFU, &resp), "");
+    expect_bytes(&resp, expf, sizeof(expf));
+    zassert_equal(UDS_STATUS_OK, ask(0x06U, DTC_B, 0x01U, &resp), "supported, not stored");
+    expect_bytes(&resp, expb, sizeof(expb));
+}
+
+/** TC-0x19-067 */
+ZTEST(test_service_0x19, tc067_extdata_obd_and_unsupported)
+{
+    uds_msg_buf_t resp;
+
+    setup_records();
+    zassert_equal(UDS_STATUS_ERR_REQUEST_OUT_OF_RANGE, ask(0x06U, DTC_A, 0xFEU, &resp), "0xFE");
+    zassert_equal(UDS_STATUS_ERR_REQUEST_OUT_OF_RANGE, ask(0x06U, DTC_A, 0x90U, &resp), "0x90");
+    zassert_equal(UDS_STATUS_ERR_REQUEST_OUT_OF_RANGE, ask(0x06U, DTC_A, 0x02U, &resp), "0x02");
+}
+
+/** TC-0x19-068 */
+ZTEST(test_service_0x19, tc068_clear_all_empties_records)
+{
+    static const uint8_t exp4[] = { 0x59, 0x04, 0xC0, 0x01, 0x00, 0x50 };
+    static const uint8_t exp6[] = { 0x59, 0x06, 0xC0, 0x01, 0x00, 0x50 };
+    uds_msg_buf_t req = make_req_1(0x03U);
+    uds_msg_buf_t resp = { 0 };
+
+    setup_records();
+    zassert_equal(UDS_STATUS_OK, clear_dtc(0xFFFFFFUL), "");
+    zassert_equal(UDS_STATUS_OK, uds_service_0x19_handler(&g_srv, &req, &resp), "");
+    zassert_equal(2U, resp.length, "0x03: nothing stored after 0x14");
+    zassert_equal(UDS_STATUS_OK, ask(0x04U, DTC_A, 0x01U, &resp), "");
+    expect_bytes(&resp, exp4, sizeof(exp4));
+    zassert_equal(UDS_STATUS_OK, ask(0x06U, DTC_A, 0xFFU, &resp), "");
+    expect_bytes(&resp, exp6, sizeof(exp6));
+}
+
+/** TC-0x19-069 */
+ZTEST(test_service_0x19, tc069_clear_one_dtc)
+{
+    uds_msg_buf_t resp;
+
+    setup_records();
+    (void)dtc_database_set_status(DTC_B, 0x05U);   /* B fails: captured */
+    zassert_equal(UDS_STATUS_OK, clear_dtc(DTC_A), "");
+    zassert_equal(UDS_STATUS_OK, ask(0x04U, DTC_A, 0xFFU, &resp), "");
+    zassert_equal(6U, resp.length, "A cleared");
+    zassert_equal(UDS_STATUS_OK, ask(0x04U, DTC_B, 0x01U, &resp), "");
+    zassert_equal(11U, resp.length, "B kept: 6 + recNo + nIds + DID(2) + 1 data byte");
+}
+
 /* =========================================================================
  * run_all_tests — wires ZTEST functions into Unity runner
  * ========================================================================= */
@@ -1474,6 +1699,16 @@ extern void test_service_0x19__tc056_functional_group_api(void);
 
 void run_all_tests(void)
 {
+    RUN_TEST(test_service_0x19__tc060_snapshot_stored_record);
+    RUN_TEST(test_service_0x19__tc061_snapshot_supported_not_stored);
+    RUN_TEST(test_service_0x19__tc062_snapshot_unsupported_record);
+    RUN_TEST(test_service_0x19__tc063_snapshot_all_records);
+    RUN_TEST(test_service_0x19__tc064_dtc_without_records);
+    RUN_TEST(test_service_0x19__tc065_snapshot_identification);
+    RUN_TEST(test_service_0x19__tc066_extdata_records);
+    RUN_TEST(test_service_0x19__tc067_extdata_obd_and_unsupported);
+    RUN_TEST(test_service_0x19__tc068_clear_all_empties_records);
+    RUN_TEST(test_service_0x19__tc069_clear_one_dtc);
     RUN_TEST(test_service_0x19__tc001_count_by_mask_09);
     RUN_TEST(test_service_0x19__tc002_count_by_mask_ff_all_match);
     RUN_TEST(test_service_0x19__tc003_count_by_mask_01_one_match);

@@ -30,6 +30,21 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   `uds_io_control_set_end_notify()` callback, because there is no request to answer. At most `EDS_IO_CONTROL_MAX_DIDS`
   (default 16) DIDs are tracked; a request that would exceed it is NRC 0x22 before your callback runs. Your callback must
   put the output back into a state the application keeps safe: bringing the actual output back is still yours.
+- **DTC snapshot and extended-data records** (#388; ReadDTCInformation 0x03, 0x04 and 0x06 now carry data, #145).
+  New `config/dtc_data_store.c` / `.h` (**add it to your build** if you list the stack's sources yourself;
+  `cmake/eds_service_sources.cmake` and INTEGRATION_GUIDE have it). Off by default, with no RAM and no code: set
+  `CONFIG_EDS_DTC_SNAPSHOT_POOL_BYTES` / `CONFIG_EDS_DTC_EXTDATA_POOL_BYTES` and register a layout with
+  `dtc_data_store_set_layout()` (by hand for now; codegen from YAML follows). On testFailed 0→1,
+  `dtc_database_set_status()` reads the DTC's snapshot DIDs and the extended-data callback **in the calling (monitor)
+  thread, before the DTC lock**, then stores them with the status in one critical section: a snapshot DID's
+  `read_cb` must be safe to call from that thread (INTEGRATION_GUIDE §1.4). Snapshots update `latest` or `first`;
+  extended data is an occurrence counter (1 byte, saturating) or application bytes. 0x14 clears a DTC's records; a
+  permanent DTC keeps them. Both pools are persisted with the DTC mirror under two new NVM keys,
+  `NVM_KEY_DTC_SNAPSHOTS` (0x0008) and `NVM_KEY_DTC_EXTDATA` (0x0009), at most 499 bytes each, CRC-checked, with the
+  layout's CRC so a changed layout starts empty; no NVM schema bump. `nvm_store_erase_all()` clears both keys on every
+  backend. 0x04/0x06: a supported record not yet captured answers the DTCAndStatusRecord alone, any other record
+  number is NRC 0x31, 0x06 `0xFE` is NRC 0x31 (no OBD records); responses are bounded when the layout is registered,
+  so there is no NRC 0x14. Without a layout, 0x19 answers exactly as before.
 - **`io_control: true` on a YAML DID** (`source: app`, non-default session, write level 0 or 1, explicit `data_length`)
   generates `DID_ACCESS_IO_CONTROL` and the prototype `did_io_control_<name>()`. Until now a YAML DID could not be
   I/O-controllable, so every generated example answered 0x2F with NRC 0x31. `examples/robot_joint_controller_ecu` gets

@@ -160,6 +160,10 @@ uds_status_t dtc_database_get_entry(uint32_t dtc_code, dtc_entry_t *out);
  *
  * [EDS#145] The only producer of the first/most recent records: a 0->1 edge
  * of testFailed or confirmedDTC here updates them (see dtc_record_t).
+ * [EDS#388] A 0->1 edge of testFailed on a DTC with snapshot or extended-data
+ * records also captures them (config/dtc_data_store.h): the snapshot DIDs'
+ * read_cb and the extended-data callback run in the caller's thread, before
+ * the DTC lock is taken.
  *
  * @param[in] dtc_code    24-bit DTC code to update.
  * @param[in] status_byte New status byte value (ISO 14229-1:2026 Annex D.2).
@@ -399,6 +403,14 @@ bool dtc_database_take_unsaved(void);
 
 /** @brief [EDS#632] Set the flag again (a mirror write failed). */
 void dtc_database_mark_unsaved(void);
+
+/**
+ * @brief [EDS#388] Take / release the registered DTC lock (no-op without one).
+ * For config/dtc_data_store.c, whose pools share the DTC lock. Not for
+ * application code: never call another dtc_database_* function between them.
+ */
+void dtc_database_lock(void);
+void dtc_database_unlock(void);
 
 /**
  * @brief Register lock/unlock callbacks for dtc_database's internal state.
