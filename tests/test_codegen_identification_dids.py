@@ -165,3 +165,80 @@ def test_rxswin_shorter_than_one_entry_is_refused(tmp_path):
 
 def test_app_sourced_rxswin_only_needs_a_length(tmp_path):
     _ok(tmp_path, _did("0xF18F", 24, source="app"))
+
+
+# --- programming.fingerprint (EDS#651 I2) -----------------------------------
+# Before I2 codegen ignored 'programming:' entirely, so every refusal below
+# passed through and F184 was never served.
+
+def _fp(body: str) -> str:
+    # 'programming' is a top-level key; the {extra} slot sits under dids:, so
+    # close that list first with a dedented block.
+    return "\nprogramming:\n  fingerprint:\n" + textwrap.indent(textwrap.dedent(body), "    ")
+
+
+_FP_OK = """\
+    write_did: "0xF15A"
+    length: 9
+    security_level: 1
+"""
+
+
+def _run_top(tmp_path, top: str) -> subprocess.CompletedProcess:
+    cfg = tmp_path / "diagnostics_config.yaml"
+    cfg.write_text(_BASE.format(extra="") + top, encoding="utf-8")
+    env = dict(os.environ, XALOQI_LICENSE_SKIP="1")
+    return subprocess.run(
+        [sys.executable, str(_CODEGEN), "--config", str(cfg),
+         "--out", str(tmp_path / "out"), "--dry-run", "--no-manifest"],
+        capture_output=True, text=True, cwd=str(_REPO_ROOT), timeout=120, env=env,
+    )
+
+
+def _fp_refused(tmp_path, body, *needles):
+    r = _run_top(tmp_path, _fp(body))
+    out = r.stdout + r.stderr
+    assert r.returncode == 1, out
+    for n in needles:
+        assert n in out, f"{n!r} not in: {out}"
+
+
+def test_fingerprint_is_accepted(tmp_path):
+    r = _run_top(tmp_path, _fp(_FP_OK))
+    assert r.returncode == 0, r.stdout + r.stderr
+
+
+def test_fingerprint_context(tmp_path):
+    sys.path.insert(0, str(_REPO_ROOT / "tools"))
+    import codegen
+    cfg = tmp_path / "c.yaml"
+    cfg.write_text(_BASE.format(extra="") + _fp(_FP_OK), encoding="utf-8")
+    loaded = codegen.load_config(cfg)
+    codegen.validate_config(loaded)
+    assert codegen._programming_fingerprint(loaded) == \
+        {"write_did": 0xF15A, "length": 9, "security_level": 1}
+    assert codegen.build_uds_init_context(loaded)["fingerprint"]["write_did"] == 0xF15A
+
+
+@pytest.mark.parametrize("did", ["0xF184", "0xF186", "0xFF00"])
+def test_fingerprint_write_did_cannot_be_a_core_did(tmp_path, did):
+    _fp_refused(tmp_path, _FP_OK.replace("0xF15A", did), "write_did", did[2:].upper())
+
+
+def test_fingerprint_write_did_cannot_also_be_a_yaml_did(tmp_path):
+    _fp_refused(tmp_path, _FP_OK.replace("0xF15A", "0x4200"), "write_did", "dids[0]")
+
+
+@pytest.mark.parametrize("length", [0, 256, '"9"'])
+def test_fingerprint_length_is_checked(tmp_path, length):
+    _fp_refused(tmp_path, _FP_OK.replace("length: 9", f"length: {length}"), "length")
+
+
+def test_fingerprint_security_level_above_one_is_refused(tmp_path):
+    _fp_refused(tmp_path, _FP_OK.replace("security_level: 1", "security_level: 3"),
+                "security_level", "level 1")
+
+
+def test_fingerprint_unknown_key_and_missing_did_are_refused(tmp_path):
+    _fp_refused(tmp_path, _FP_OK + "    lenght: 9\n", "unknown key", "lenght")
+    _fp_refused(tmp_path, _FP_OK.replace("    write_did: \"0xF15A\"\n", ""), "write_did", "no default")

@@ -22,6 +22,7 @@
  *            0x0007  NVM_KEY_DTC_RECORDS       First/most recent DTC records (EDS#145)
  *            0x0008  NVM_KEY_DTC_SNAPSHOTS     DTC snapshot records (EDS#388)
  *            0x0009  NVM_KEY_DTC_EXTDATA       DTC extended-data records (EDS#388)
+ *            0x000A  NVM_KEY_SW_FINGERPRINT    Programming fingerprint, F184 (EDS#651)
  *
  *          [EDS#211] 0x0002 (formerly NVM_KEY_SEC_LOCKOUT_MS) is
  *          deliberately retired, not reused: the failed-attempt counter
@@ -107,6 +108,12 @@ extern "C" {
  *  layout is not applied (the layout's CRC is in its header). */
 #define NVM_KEY_DTC_SNAPSHOTS      ((uint16_t)0x0008U)
 #define NVM_KEY_DTC_EXTDATA        ((uint16_t)0x0009U)
+
+/** [EDS#651] The programming fingerprint of the last completed download
+ *  (core/uds_core_dids.h, served as DID 0xF184). Written only when 0x37
+ *  accepts a download. A new key, as above: NVM_SCHEMA_VERSION is not bumped,
+ *  and a missing record reads as zeros. */
+#define NVM_KEY_SW_FINGERPRINT     ((uint16_t)0x000AU)
 
 /** Current NVM schema version. Increment when layout changes.
  *  [EDS#211] Bumped 0x0003 -> 0x0004: NVM_KEY_SEC_ATTEMPT_CTR/

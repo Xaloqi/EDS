@@ -232,7 +232,7 @@ _DID_PATTERN = re.compile(r"^0[xX][0-9A-Fa-f]{4}$")
 # mis-sourced (EDS#636: a stub F186 always read 0x00), so codegen refuses it.
 _CORE_SERVED_DIDS = {
     0xF186: ("ActiveDiagnosticSession", True),
-    0xF184: ("ApplicationSoftwareFingerprint", False),
+    0xF184: ("ApplicationSoftwareFingerprint", True),   # with programming.fingerprint
     0xFF00: ("UDSVersionDataIdentifier", False),
 }
 
@@ -1258,6 +1258,9 @@ def validate_config(cfg: Dict[str, Any]) -> None:
     # ── dtc_snapshots / dtc_extended_data (optional) — 0x19 records [EDS#388] ──
     _dtc_data_layout(cfg, warn=True)
 
+    # ── programming.fingerprint (optional) — 0x2E latch, F184 [EDS#651] ──
+    _programming_fingerprint(cfg)
+
     # ── authentication (optional) — SID 0x29 configuration [EDS#52 A4] ──
     _authentication(cfg)
 
@@ -2000,6 +2003,58 @@ def _dtc_data_layout(cfg: Dict[str, Any], warn: bool = False) -> Optional[Dict[s
     }
 
 
+_FINGERPRINT_KEYS = ("write_did", "length", "security_level")
+
+
+def _programming_fingerprint(cfg: Dict[str, Any]) -> Optional[Dict[str, int]]:
+    """programming.fingerprint as {write_did, length, security_level} [EDS#651].
+
+    The DID the tester writes the application software fingerprint to with
+    0x2E in the programming session; the stack latches it and commits it when
+    0x37 accepts the download, and serves it as 0xF184 (core/uds_core_dids.h).
+    None when not declared (F184 is then not served).
+    """
+    prog = cfg.get("programming")
+    if prog is None:
+        return None
+    if not isinstance(prog, dict) or set(prog) - {"fingerprint"}:
+        _fatal("VALIDATION: 'programming' must be {fingerprint: {write_did, length, "
+               f"security_level}}}}, got keys: {sorted(prog) if isinstance(prog, dict) else prog!r}")
+    fp = prog.get("fingerprint")
+    if fp is None:
+        return None
+    where = "VALIDATION: programming.fingerprint"
+    if not isinstance(fp, dict):
+        _fatal(f"{where} must be a mapping {{write_did, length, security_level}}.")
+    unknown = set(fp) - set(_FINGERPRINT_KEYS)
+    if unknown:
+        _fatal(f"{where}: unknown key(s) {sorted(unknown)}. Keys: {', '.join(_FINGERPRINT_KEYS)}.")
+    did_raw = fp.get("write_did")
+    if not isinstance(did_raw, str) or not _DID_PATTERN.match(did_raw):
+        _fatal(f"{where}.write_did must be a 4-digit hex string such as \"0xF15A\" "
+               f"(no default: the number is the vehicle manufacturer's), got: {did_raw!r}")
+    did = int(did_raw, 16)
+    if did in _CORE_SERVED_DIDS:
+        _fatal(f"{where}.write_did 0x{did:04X} is a DID the stack serves itself "
+               f"({_CORE_SERVED_DIDS[did][0]}); the tester reads the fingerprint as 0xF184 "
+               "and writes it to another DID.")
+    for idx, d in enumerate(cfg.get("dids") or []):
+        if isinstance(d, dict) and isinstance(d.get("id"), str) \
+                and _DID_PATTERN.match(d["id"]) and int(d["id"], 16) == did:
+            _fatal(f"{where}.write_did 0x{did:04X} is also dids[{idx}]: the stack owns the "
+                   "fingerprint write DID (0x2E latches it for the download), so a YAML "
+                   "entry would never be reached. FIX: remove dids[{idx}].".replace("{idx}", str(idx)))
+    length = fp.get("length")
+    if not isinstance(length, int) or isinstance(length, bool) or not 1 <= length <= 255:
+        _fatal(f"{where}.length must be 1 to 255 bytes (the layout is the vehicle "
+               f"manufacturer's; EDS stores the bytes as written), got: {length!r}")
+    level = fp.get("security_level", 1)
+    if level not in (0, 1) or isinstance(level, bool):
+        _fatal(f"{where}.security_level must be 0 or 1, got: {level!r}. WriteDataByIdentifier "
+               "(0x2E) is accepted only at SecurityAccess level 1 (core/uds_access_table.c).")
+    return {"write_did": did, "length": length, "security_level": level}
+
+
 def _wwh_obd_functional_group(cfg: Dict[str, Any]) -> Optional[int]:
     """wwh_obd.functional_group as an int, or None when not declared [EDS#602].
 
@@ -2267,6 +2322,8 @@ def build_uds_init_context(cfg: Dict[str, Any]) -> Dict[str, Any]:
         "wwh_obd_functional_group": _wwh_obd_functional_group(cfg),
         # [EDS#388] None unless a DTC references a snapshot or extended-data record.
         "dtc_data":              _dtc_data_layout(cfg),
+        # [EDS#651] None unless the YAML declares programming.fingerprint.
+        "fingerprint":           _programming_fingerprint(cfg),
         # [EDS#52 A4] None unless the YAML enables 'authentication:' (SID 0x29).
         "authentication":        _authentication(cfg),
     }

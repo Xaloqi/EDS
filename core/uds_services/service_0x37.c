@@ -81,6 +81,7 @@
 #include "uds_transfer_ctx.h"
 #include "uds_flash_ops.h"
 #include "uds_image_policy.h"
+#include "uds_core_dids.h"     /* [EDS#651] fingerprint commit */
 
 #include <stddef.h>
 #include <string.h>
@@ -168,7 +169,7 @@ static uds_status_t s_verdict_to_status(uds_image_verdict_t verdict)
  * checks the read-back CRC-32 (or invokes flash_verify_cb), resets the
  * transfer state machine, and returns a positive response.
  */
-uds_status_t uds_service_0x37_handler(
+static uds_status_t s_transfer_exit(
     uds_server_ctx_t    *ctx,
     const uds_msg_buf_t *req,
     uds_msg_buf_t       *resp)
@@ -480,4 +481,35 @@ uds_status_t uds_service_0x37_handler(
     resp->length = (uint16_t)1U;
 
     return UDS_STATUS_OK;
+}
+
+/* [EDS#651] RequestTransferExit, then the programming fingerprint: a download
+ * the exit accepted (per-block verify, image policy and commit hook passed)
+ * commits the fingerprint latched by 0x2E; a download the exit ended without
+ * accepting drops it, so the previous record stays (identification-DIDs note
+ * §4.2: only a completed download commits). A failed NVM write does not
+ * change the answer: the image is in place and verified; F184 keeps the
+ * previous value and uds_fingerprint_commit_failures() counts it. An exit
+ * refused while the transfer stays active (e.g. a malformed request) keeps
+ * the latch for the retry. */
+uds_status_t uds_service_0x37_handler(
+    uds_server_ctx_t    *ctx,
+    const uds_msg_buf_t *req,
+    uds_msg_buf_t       *resp)
+{
+    const uds_transfer_ctx_t *tctx = uds_transfer_ctx_get();
+    const bool download = (tctx->state == UDS_TRANSFER_ACTIVE)
+                       && (tctx->direction == UDS_TRANSFER_DIR_DOWNLOAD);
+    uds_status_t status = s_transfer_exit(ctx, req, resp);
+
+    if (download) {
+        if (status == UDS_STATUS_OK) {
+            (void)uds_fingerprint_commit();
+        } else if (tctx->state != UDS_TRANSFER_ACTIVE) {
+            uds_fingerprint_drop();
+        } else {
+            /* still active: the tester may send 0x37 again */
+        }
+    }
+    return status;
 }

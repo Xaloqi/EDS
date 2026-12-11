@@ -488,6 +488,17 @@ config EDS_DTC_CAPTURE_MAX_BYTES
 	  stack for it. A layout that needs more for one DTC is refused.
 	  Used only when a pool is configured. [EDS#388]
 
+config EDS_FINGERPRINT_MAX_BYTES
+	int "Largest programming fingerprint (bytes)"
+	default 32
+	range 1 255
+	help
+	  RAM for the programming fingerprint (DID 0xF184): a latch for the
+	  bytes 0x2E writes during a download and a copy of the committed
+	  record, each this many bytes. The length a project uses is
+	  programming.fingerprint.length in its YAML (at most this).
+	  [EDS#651]
+
 config UDS_ACL_ALLOW_UNLISTED_SERVICES
 	bool "Permit UDS services with no access-table entry (NOT RECOMMENDED)"
 	default n
