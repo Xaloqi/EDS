@@ -23,7 +23,6 @@
  */
 
 #include "services.h"
-#include "uds_io_control.h"   /* [EDS#654] */
 #include "uds_types.h"
 #include "uds_server.h"
 #include "uds_session.h"
@@ -133,9 +132,10 @@ uds_status_t uds_service_0x10_handler(
         (void)uds_security_reset(ctx->cfg.security_ctx);
 
         /* [EDS#654] ISO 14229-1:2026 clause 9.2.1: the security re-lock ends
-         * the I/O control that depended on the unlock; control that needs no
-         * security level continues. */
-        uds_io_control_end(true);
+         * the I/O control that depended on the unlock. [EDS#731] So does a
+         * new session that no longer allows 0x2F on the DID; other control
+         * continues. */
+        uds_server_end_disallowed_io_control(ctx, true);
 
         /* [EDS#442] The session is re-initialised: abort any transfer. */
         uds_service_0x34_abort_transfer();

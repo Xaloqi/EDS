@@ -27,6 +27,7 @@
 #include "uds_session.h"
 #include "uds_security.h"
 #include "uds_access_table.h"
+#include "uds_safety.h"
 #if EDS_AUTH_ENABLED
 #include "eds_auth.h"       /* [EDS#52 A3] */
 #endif
@@ -1069,6 +1070,82 @@ static uds_nrc_t srv_auth_nrc(uds_status_t status)
  *   covered by your custom table is now DENIED rather than silently
  *   allowed — audit your table's SID coverage.
  */
+/* [EDS#731] What srv_io_control_still_allowed() needs. */
+struct uds_io_control_check {
+    uds_server_ctx_t   *ctx;
+    uds_session_type_t  active;
+    bool                relocked;
+};
+
+/*
+ * [EDS#731] Would a 0x2F still be allowed to hold this DID? The session half is
+ * always asked: the access table's session mask for 0x2F and the DID's minimum
+ * session. The security half depends on the event. After a session change
+ * (relocked) everything has just been locked, so only control of a DID with a
+ * security level of its own ends (ISO 14229-1:2026 clause 9.2.1). After an
+ * unlock, the table's level for 0x2F and the DID's level are both asked.
+ */
+static bool srv_io_control_still_allowed(const did_entry_t                 *entry,
+                                         const struct uds_io_control_check *check)
+{
+    const uds_server_ctx_t   *ctx   = check->ctx;
+    const uds_access_entry_t *table;
+    const uds_access_entry_t *rule = NULL;
+    uint8_t                   count;
+    uint8_t                   session_bit;
+
+    if ((ctx->cfg.access_table != NULL) && (ctx->cfg.access_table_count > (uint8_t)0U)) {
+        table = ctx->cfg.access_table;
+        count = ctx->cfg.access_table_count;
+    } else {
+        table = uds_access_table_get_default();
+        count = (uint8_t)UDS_ACCESS_TABLE_DEFAULT_COUNT;
+    }
+    if (uds_access_table_lookup(table, count, (uint8_t)UDS_SID_INPUT_OUTPUT_CONTROL,
+                                check->active, &rule) != UDS_STATUS_OK) {
+        return false;
+    }
+    session_bit = (uint8_t)((uint8_t)1U << ((uint8_t)check->active - (uint8_t)1U));
+    if ((rule != NULL) && ((rule->session_mask & session_bit) == (uint8_t)0U)) {
+        return false;
+    }
+    if (!uds_safety_session_satisfies(check->active,
+                                      (uds_session_type_t)entry->min_session)) {
+        return false;
+    }
+    if (check->relocked) {
+        return (entry->write_access_level == (uint8_t)0U);
+    }
+    if (uds_access_table_enforce(rule, ctx->cfg.security_ctx) != UDS_STATUS_OK) {
+        return false;
+    }
+#if UDS_SAFETY_ENABLE_SECURITY_CHECKS
+    if (entry->write_access_level > (uint8_t)0U) {
+        bool unlocked = false;
+
+        if ((uds_security_is_unlocked(ctx->cfg.security_ctx,
+                                      entry->write_access_level,
+                                      &unlocked) != UDS_STATUS_OK) || !unlocked) {
+            return false;
+        }
+    }
+#endif
+    return true;
+}
+
+void uds_server_end_disallowed_io_control(uds_server_ctx_t *ctx, bool relocked)
+{
+    struct uds_io_control_check check;
+
+    check.ctx      = ctx;
+    check.relocked = relocked;
+    if (uds_session_get_active(ctx->cfg.session_ctx, &check.active) != UDS_STATUS_OK) {
+        uds_io_control_end(false);
+        return;
+    }
+    uds_io_control_end_unless(srv_io_control_still_allowed, &check);
+}
+
 static uds_status_t srv_check_access_rights(
     uds_server_ctx_t          *ctx,
     const uds_service_entry_t *entry,

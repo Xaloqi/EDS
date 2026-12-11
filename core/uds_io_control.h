@@ -49,6 +49,7 @@
 #define UDS_IO_CONTROL_H
 
 #include "uds_types.h"
+#include "did_database.h"
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -97,6 +98,19 @@ uint8_t uds_io_control_count(void);
  *                      session change); the others stay under control.
  */
 void uds_io_control_end(bool secured_only);
+
+/** @brief True if control of @p entry may continue. */
+struct uds_io_control_check;   /* what the caller's rule reads; opaque here */
+typedef bool (*uds_io_control_keep_fn)(const did_entry_t                 *entry,
+                                       const struct uds_io_control_check *check);
+
+/**
+ * @brief [EDS#731] End control of every DID for which @p keep returns false,
+ *        and of any DID no longer in the database. Same hand-back as
+ *        uds_io_control_end().
+ */
+void uds_io_control_end_unless(uds_io_control_keep_fn           keep,
+                               const struct uds_io_control_check *check);
 
 /** @brief Callbacks that refused (or a DID that vanished from the database) since init. */
 uint32_t uds_io_control_end_refusals(void);

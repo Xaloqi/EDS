@@ -262,6 +262,13 @@ uds_safety_result_t uds_safety_check_null_ptr(
  * ============================================================================= */
 
 /**
+ * @brief [EDS#731] The rule of uds_safety_validate_session() as a question:
+ *        true if @p active satisfies a minimum session of @p required. Records
+ *        no violation. Always true with UDS_SAFETY_ENABLE_SESSION_CHECKS 0.
+ */
+bool uds_safety_session_satisfies(uds_session_type_t active, uds_session_type_t required);
+
+/**
  * @brief Validate that the active session satisfies the minimum requirement.
  *
  * Session ordinal mapping (ISO 14229-1:2026 §9.2):

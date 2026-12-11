@@ -146,6 +146,10 @@ uds_status_t uds_service_0x27_handler(
             return status;
         }
 
+        /* [EDS#731] Unlocking one level locks the one before it: end the
+         * I/O control the new level does not allow. */
+        uds_server_end_disallowed_io_control(ctx, false);
+
         resp->length = (uint16_t)2U;
     }
 
