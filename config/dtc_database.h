@@ -74,7 +74,7 @@ extern "C" {
 typedef struct dtc_entry {
     uint32_t    dtc_code;                 /**< 3-byte DTC code (e.g. 0xC00100). */
     uint8_t     status_byte;              /**< Current DTC status byte (ISO 14229-1 Table D.1). */
-    uint8_t     severity;                 /**< DTCSeverity byte, ISO 14229-1:2013 Annex D.3 (bits 7-5 severity, 4-0 class). */
+    uint8_t     severity;                 /**< DTCSeverity byte, ISO 14229-1:2026 Annex D.3 (bits 7-5 severity, 4-0 class). */
     uint8_t     fault_detection_counter;  /**< Debounce counter 0x00–0xFE; 0xFF = confirmed (excluded from 0x14). */
     bool        is_permanent;             /**< true = SID 0x19/0x15-eligible, NOT clearable by SID 0x14. */
     const char *description;              /**< Human-readable description (tooling/logging only). */
@@ -334,7 +334,7 @@ uds_status_t dtc_database_get_functional_group(uint8_t *out_group);
 /**
  * @brief The four records ReadDTCInformation 0x0B-0x0E report.
  *
- * ISO 14229-1:2013 §11.3.1.12 (0x0B/0x0D) and §11.3.1.13 (0x0C/0x0E). A
+ * ISO 14229-1:2026 §11.3.1.12 (0x0B/0x0D) and §11.3.1.13 (0x0C/0x0E). A
  * record is set when dtc_database_set_status() raises a DTC's testFailed
  * (bit 0) or confirmedDTC (bit 3) from 0 to 1; "first" is set only while
  * empty, "most recent" every time. Records do not age: they keep naming the

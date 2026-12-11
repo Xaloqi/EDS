@@ -177,7 +177,8 @@ typedef uds_status_t (*dtc_extdata_cb_t)(uint32_t dtc_code, uint8_t record_numbe
  * its content; a DTC has more than DTC_DATA_STORE_MAX_RECORDS_PER_DTC records
  * or captures more than EDS_DTC_CAPTURE_MAX_BYTES; a persisted pool is over
  * NVM_MAX_RECORD_BYTES - DTC_DATA_STORE_NVM_OVERHEAD; or the largest 0x19
- * response it allows is over UDS_MAX_PAYLOAD_LEN (no NRC 0x14 at run time,
+ * response it allows (0x03, 0x04 and 0x06 per DTC, 0x16 and 0x1A
+ * across DTCs) is over UDS_MAX_PAYLOAD_LEN (no NRC 0x14 at run time,
  * ISO 14229-1:2026 Table 336).
  * @param[in] layout  The layout, or NULL to remove it. Must stay valid.
  * @return UDS_STATUS_OK, UDS_STATUS_ERR_NOT_INITIALIZED (DTC database) or

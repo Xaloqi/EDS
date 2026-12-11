@@ -62,8 +62,15 @@
  *   TC-0x19-067  0x06 0xFE (no OBD records) and an unsupported number → 0x31
  *   TC-0x19-068  0x14 clears records: 0x03 empty, 0x04/0x06 status only
  *   TC-0x19-069  0x14 of one DTC: the other DTC keeps its records
+ *   [EDS#145] 0x16, 0x1A (with the same layout); 0x05 not served
+ *   TC-0x19-072  0x05 with a layout is still NRC 0x12 (no stored-data records)
+ *   TC-0x19-073  0x16 one record number across DTCs; 0x31 outside 0x00-0xEF
+ *                and for a number no DTC has; nothing stored → number alone
+ *   TC-0x19-074  0x1A DTCs supporting a record, stored or not; none → mask
+ *                alone; 0x00/0xFE/0xFF → NRC 0x31
+ *   TC-0x19-075  0x16/0x1A exact request length (NRC 0x13)
  *   General
- *   TC-0x19-022  Unsupported sub-function 0x05 → ERR_SUBFUNCTION_NOT_SUP
+ *   TC-0x19-022  0x05 → NRC 0x12 (not served)
  *   TC-0x19-023  suppressPosRspMsgIndicationBit (bit 7) stripped correctly
  *   TC-0x19-024  Request length 1 (SID only) → ERR_INVALID_PARAM (NRC 0x13)
  *   TC-0x19-025  NULL req  → ERR_NULL_PTR
@@ -691,7 +698,8 @@ ZTEST(test_service_0x19, tc021_supported_dtcs_empty_database)
 /* ---- General ---------------------------------------------------------- */
 
 /**
- * TC-0x19-022: Unsupported sub-function 0x05 → ERR_SUBFUNCTION_NOT_SUP.
+ * TC-0x19-022: 0x05 is not served (NRC 0x12): EDS keeps no stored-data
+ * records separate from its snapshot records. TC-0x19-072: also with a layout.
  */
 ZTEST(test_service_0x19, tc022_unsupported_subfunction)
 {
@@ -1073,7 +1081,7 @@ ZTEST(test_service_0x19, tc037_exact_length_enforced)
 }
 
 
-/* ---- [EDS#145] 0x07 / 0x08 / 0x09: severity (ISO 14229-1:2013 §11.3.1.8-10) */
+/* ---- [EDS#145] 0x07 / 0x08 / 0x09: severity (ISO 14229-1:2026 §11.3.1.8-10) */
 
 /** TC-0x19-038: 0x07 counts DTCs matching severity AND status masks. */
 ZTEST(test_service_0x19, tc038_count_by_severity_mask)
@@ -1084,7 +1092,7 @@ ZTEST(test_service_0x19, tc038_count_by_severity_mask)
     /* checkAtNextHalt, any status: A only. */
     uds_msg_buf_t req = make_req_3(0x07U, 0x40U, 0xFFU);
     zassert_equal(uds_service_0x19_handler(&g_srv, &req, &resp), UDS_STATUS_OK, "0x07 OK");
-    zassert_equal(resp.length, 6U, "0x07 response is 6 bytes (Table 271)");
+    zassert_equal(resp.length, 6U, "0x07 response is 6 bytes (Table 319)");
     zassert_equal(resp.data[0], 0x59U, NULL);
     zassert_equal(resp.data[1], 0x07U, NULL);
     zassert_equal(resp.data[2], 0xFFU, "DTCStatusAvailabilityMask");
@@ -1116,7 +1124,7 @@ ZTEST(test_service_0x19, tc039_list_by_severity_mask)
     /* checkAtNextHalt|checkImmediately, confirmed: A (0x09) and C (0x08). */
     uds_msg_buf_t req = make_req_3(0x08U, 0xC0U, 0x08U);
     zassert_equal(uds_service_0x19_handler(&g_srv, &req, &resp), UDS_STATUS_OK, "0x08 OK");
-    zassert_equal(resp.length, 15U, "3 + 2 x 6 bytes (Table 277)");
+    zassert_equal(resp.length, 15U, "3 + 2 x 6 bytes (Table 325)");
     {
         static const uint8_t exp[15] = {
             0x59U, 0x08U, 0xFFU,
@@ -1152,7 +1160,7 @@ ZTEST(test_service_0x19, tc040_severity_info_of_dtc)
     req = make_req_dtc(0x09U, 0xC0FF00UL, 0x00U);
     req.length = 5U;
     zassert_equal(uds_service_0x19_handler(&g_srv, &req, &resp),
-        UDS_STATUS_ERR_REQUEST_OUT_OF_RANGE, "unknown DTC must be NRC 0x31 (Table 286)");
+        UDS_STATUS_ERR_REQUEST_OUT_OF_RANGE, "unknown DTC must be NRC 0x31 (Table 336)");
 }
 
 /** TC-0x19-041: exact request length for 0x07/0x08/0x09/0x0B-0x0E (NRC 0x13). */
@@ -1183,7 +1191,9 @@ ZTEST(test_service_0x19, tc041_new_subfns_exact_length)
     }
 }
 
-/** TC-0x19-042: what stays unsupported is still NRC 0x12. */
+/** TC-0x19-042: what stays unsupported is still NRC 0x12. 0x16 and 0x1A are
+ *  served only with a store layout (TC-0x19-073..075); without one they are
+ *  0x12 as before. 0x05 is never served. */
 ZTEST(test_service_0x19, tc042_remaining_subfns_unsupported)
 {
     static const uint8_t unsupported[] = {
@@ -1201,7 +1211,7 @@ ZTEST(test_service_0x19, tc042_remaining_subfns_unsupported)
     }
 }
 
-/* ---- [EDS#145] 0x0B-0x0E: first / most recent (ISO 14229-1:2013 §11.3.1.12-13) */
+/* ---- [EDS#145] 0x0B-0x0E: first / most recent (ISO 14229-1:2026 §11.3.1.12-13) */
 
 /**
  * TC-0x19-043: setup() raises A to 0x09 (failed + confirmed), B to 0x04,
@@ -1514,6 +1524,88 @@ ZTEST(test_service_0x19, tc069_clear_one_dtc)
     zassert_equal(11U, resp.length, "B kept: 6 + recNo + nIds + DID(2) + 1 data byte");
 }
 
+/* ---- [EDS#145] 0x05, 0x16, 0x1A --------------------------------------- */
+
+static uds_status_t ask_rec(uint8_t sf, uint8_t rec, uds_msg_buf_t *resp)
+{
+    uds_msg_buf_t req = make_req_2(sf, rec);
+    memset(resp, 0, sizeof(*resp));
+    return uds_service_0x19_handler(&g_srv, &req, resp);
+}
+
+/** TC-0x19-072 */
+ZTEST(test_service_0x19, tc072_stored_data_not_served)
+{
+    static const uint8_t recs[] = { 0x00U, 0x01U, 0x02U, 0xFFU };
+    uds_msg_buf_t resp;
+    uint32_t i;
+
+    setup_records();   /* a layout with snapshot records: still not 0x05 data */
+    for (i = 0U; i < sizeof(recs); i++) {
+        zassert_equal(UDS_STATUS_ERR_SUBFUNCTION_NOT_SUP, ask_rec(0x05U, recs[i], &resp), "");
+    }
+}
+
+/** TC-0x19-073 */
+ZTEST(test_service_0x19, tc073_ext_data_by_record)
+{
+    static const uint8_t exp1[]  = { 0x59, 0x16, 0x01, 0xC0, 0x01, 0x00, 0x09, 0x01 };
+    static const uint8_t exp10[] = { 0x59, 0x16, 0x10, 0xC0, 0x01, 0x00, 0x09, 0xAA, 0xBB };
+    static const uint8_t empty[] = { 0x59, 0x16, 0x01 };
+    uds_msg_buf_t resp;
+
+    setup_records();
+    zassert_equal(UDS_STATUS_OK, ask_rec(0x16U, 0x01U, &resp), "");
+    expect_bytes(&resp, exp1, sizeof(exp1));   /* DTC_B has 0x01, nothing stored */
+    zassert_equal(UDS_STATUS_OK, ask_rec(0x16U, 0x10U, &resp), "");
+    expect_bytes(&resp, exp10, sizeof(exp10));
+    zassert_equal(UDS_STATUS_ERR_REQUEST_OUT_OF_RANGE, ask_rec(0x16U, 0x02U, &resp), "no DTC has it");
+    zassert_equal(UDS_STATUS_ERR_REQUEST_OUT_OF_RANGE, ask_rec(0x16U, 0xF0U, &resp), "above 0xEF");
+    zassert_equal(UDS_STATUS_ERR_REQUEST_OUT_OF_RANGE, ask_rec(0x16U, 0xFFU, &resp), "above 0xEF");
+    zassert_equal(UDS_STATUS_OK, clear_dtc(0xFFFFFFUL), "");
+    zassert_equal(UDS_STATUS_OK, ask_rec(0x16U, 0x01U, &resp), "");
+    expect_bytes(&resp, empty, sizeof(empty));
+}
+
+/** TC-0x19-074 */
+ZTEST(test_service_0x19, tc074_supported_ext_data_record)
+{
+    static const uint8_t exp1[]  = { 0x59, 0x1A, 0xFF, 0x01,
+                                     0xC0, 0x01, 0x00, 0x09, 0xC0, 0x02, 0x00, 0x04 };
+    static const uint8_t exp10[] = { 0x59, 0x1A, 0xFF, 0x10, 0xC0, 0x01, 0x00, 0x09 };
+    static const uint8_t none[]  = { 0x59, 0x1A, 0xFF };
+    static const uint8_t bad[]   = { 0x00U, 0xFEU, 0xFFU };
+    uds_msg_buf_t resp;
+    uint32_t i;
+
+    setup_records();
+    zassert_equal(UDS_STATUS_OK, ask_rec(0x1AU, 0x01U, &resp), "");
+    expect_bytes(&resp, exp1, sizeof(exp1));   /* B supports it, nothing stored: listed */
+    zassert_equal(UDS_STATUS_OK, ask_rec(0x1AU, 0x10U, &resp), "");
+    expect_bytes(&resp, exp10, sizeof(exp10));
+    zassert_equal(UDS_STATUS_OK, ask_rec(0x1AU, 0x02U, &resp), "");
+    expect_bytes(&resp, none, sizeof(none));
+    for (i = 0U; i < sizeof(bad); i++) {
+        zassert_equal(UDS_STATUS_ERR_REQUEST_OUT_OF_RANGE, ask_rec(0x1AU, bad[i], &resp), "");
+    }
+}
+
+/** TC-0x19-075 */
+ZTEST(test_service_0x19, tc075_new_subfns_exact_length)
+{
+    static const uint8_t sfs[] = { 0x16U, 0x1AU };
+    uds_msg_buf_t resp;
+    uint32_t i;
+
+    setup_records();
+    for (i = 0U; i < sizeof(sfs); i++) {
+        uds_msg_buf_t s2 = make_req_1(sfs[i]);
+        uds_msg_buf_t s4 = make_req_3(sfs[i], 0x01U, 0x00U);
+        zassert_equal(UDS_STATUS_ERR_INVALID_PARAM, uds_service_0x19_handler(&g_srv, &s2, &resp), "");
+        zassert_equal(UDS_STATUS_ERR_INVALID_PARAM, uds_service_0x19_handler(&g_srv, &s4, &resp), "");
+    }
+}
+
 /* =========================================================================
  * run_all_tests — wires ZTEST functions into Unity runner
  * ========================================================================= */
@@ -1709,6 +1801,10 @@ void run_all_tests(void)
     RUN_TEST(test_service_0x19__tc067_extdata_obd_and_unsupported);
     RUN_TEST(test_service_0x19__tc068_clear_all_empties_records);
     RUN_TEST(test_service_0x19__tc069_clear_one_dtc);
+    RUN_TEST(test_service_0x19__tc072_stored_data_not_served);
+    RUN_TEST(test_service_0x19__tc073_ext_data_by_record);
+    RUN_TEST(test_service_0x19__tc074_supported_ext_data_record);
+    RUN_TEST(test_service_0x19__tc075_new_subfns_exact_length);
     RUN_TEST(test_service_0x19__tc001_count_by_mask_09);
     RUN_TEST(test_service_0x19__tc002_count_by_mask_ff_all_match);
     RUN_TEST(test_service_0x19__tc003_count_by_mask_01_one_match);
