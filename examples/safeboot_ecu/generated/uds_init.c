@@ -5,7 +5,7 @@
  *
  * ECU       : SafeBootECU
  * Version   : 1.0.0
- * Generated : 2026-12-11T09:43:47Z
+ * Generated : 2026-12-11T12:02:56Z
  *
  * PURPOSE: Generated UDS stack initialisation. Wires all sub-modules together
  *          using timing constants and database entries derived from YAML.
@@ -66,6 +66,7 @@
 #include "did_database.h"
 #include "dtc_database.h"
 #include "dtc_mirror.h"
+#include "uds_core_dids.h"      /* [EDS#651] programming fingerprint, DID 0xF184 */
 #include "routine_database.h"
 #ifndef EDS_DOIP_ONLY_BUILD
 #include "isotp.h"
@@ -102,6 +103,18 @@ static isotp_ctx_t        s_isotp_ctx;
 /** Guard: true once uds_generated_init() has completed successfully. */
 static bool s_initialized = false;
 
+/* ── [Xaloqi/EDS#651] Programming fingerprint (YAML programming.fingerprint) ──
+ * 0x2E on the write DID in the programming session latches the bytes; 0x37
+ * accepting the download commits them to NVM; 0xF184 reads the last commit
+ * (zeros before any). See core/uds_core_dids.h. */
+#if (EDS_FINGERPRINT_MAX_BYTES < 9)
+#error "diagnostics_config.yaml: set CONFIG_EDS_FINGERPRINT_MAX_BYTES to at least 9 (EDS#651)"
+#endif
+static const uds_fingerprint_cfg_t s_fingerprint_cfg = {
+    .write_did      = (uint16_t)0xF15AU,
+    .length         = (uint8_t)9U,
+    .security_level = (uint8_t)1U,
+};
 
 /* =============================================================================
  * Public API
@@ -243,6 +256,17 @@ uds_status_t uds_generated_init(
      */
     status = did_handlers_register_all();
     if (status != UDS_STATUS_OK) {
+        return status;
+    }
+
+    /* ── Step 4.5: Programming fingerprint [Xaloqi/EDS#651] ─────────────────
+     *
+     * Loads the committed fingerprint from NVM (the application initialised
+     * nvm_store before calling uds_generated_init()). A corrupt record is not
+     * fatal: F184 reads zeros until the next completed download.
+     */
+    status = uds_fingerprint_configure(&s_fingerprint_cfg);
+    if ((status != UDS_STATUS_OK) && (status != UDS_STATUS_ERR_NVM_DATA_CORRUPT)) {
         return status;
     }
 

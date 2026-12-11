@@ -10,6 +10,14 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **Programming fingerprint, DID 0xF184** (#651): YAML `programming.fingerprint` (`write_did`, `length`,
+  `security_level`). `2E <write_did>` in the programming session latches the bytes in RAM; `0x37` accepting a download
+  (per-block verify, image policy) commits them to NVM (`NVM_KEY_SW_FINGERPRINT` 0x000A, a new key: no schema bump);
+  a failed `0x37`, an aborted transfer or the end of the session drops them, so a failed or interrupted download leaves
+  the previous fingerprint. `0xF184` is served by `core/uds_core_dids.c` (no new source file), every session, the
+  configured length of `0x00` before the first commit. New `CONFIG_EDS_FINGERPRINT_MAX_BYTES` (default 32). Codegen
+  refuses a core DID or a YAML DID as `write_did`, lengths outside 1-255 and levels above 1. `safeboot_ecu` and
+  `safeboot_freertos_ecu` declare `0xF15A`, 9 bytes.
 - **The stack serves DID 0xF186 ActiveDiagnosticSession itself** (#651): one byte, the active session as `0x10`
   numbers it (`0x01` default, `0x02` programming, `0x03` extended, `0x04` safety system), in every session, no
   SecurityAccess, read only. New `core/uds_core_dids.c` / `.h`, consulted by `0x22` before the generated DID table;
@@ -18,7 +26,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   (served by core in later releases) with the same message; the two safeboot examples drop their F186 entry and
   handler. Codegen also checks the date DIDs 0xF18B, 0xF199, 0xF19B, 0xF19D (year-month-day in unsigned numeric,
   ASCII or BCD: at least 3 bytes, and a `default_value` with month 1-12 and day 1-31; the year is not checked) and the
-  RxSWIN record in 0xF18F (`<length><regulation id><space><software id>`, printable ASCII). Not served: F184 and FF00
+  RxSWIN record in 0xF18F (`<length><regulation id><space><software id>`, printable ASCII). Not served: FF00
   (not yet), and the standard's year base and field widths are not checked.
 - **I/O control ends with the session** (#654). EDS now tracks which DIDs are under tester I/O control
   (`core/uds_io_control.c`, new: **add it to your build** if you list the stack's sources yourself;

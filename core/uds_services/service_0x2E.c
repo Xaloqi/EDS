@@ -49,6 +49,7 @@
 #include "uds_server.h"
 #include "uds_safety.h"
 #include "did_database.h"
+#include "uds_core_dids.h"   /* [EDS#651] the fingerprint write DID */
 
 #include <stddef.h>
 
@@ -218,8 +219,15 @@ uds_status_t uds_service_0x2E_handler(
     write_data = &req->data[SVC_0x2E_DATA_OFFSET];
     write_len  = (uint16_t)(req->length - (uint16_t)SVC_0x2E_DATA_OFFSET);
 
-    /* Safety-gated write: validates session, security, length, then writes. */
-    status = s_did_safe_write(ctx, did_id, write_data, write_len);
+    /* [EDS#651] The configured fingerprint write DID is the stack's own: it
+     * latches the bytes for the download in progress (core/uds_core_dids.h).
+     * Everything else: safety-gated write (session, security, length). */
+    if (uds_fingerprint_is_write_did(did_id)) {
+        status = uds_fingerprint_write(ctx->cfg.session_ctx, ctx->cfg.security_ctx,
+                                       write_data, write_len);
+    } else {
+        status = s_did_safe_write(ctx, did_id, write_data, write_len);
+    }
     if (status != UDS_STATUS_OK) {
         return status;
     }

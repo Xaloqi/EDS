@@ -60,6 +60,24 @@ safeboot:
   max_block_length: 256              # bytes per TransferData block (CAN classical)
 
 # =============================================================================
+# Programming fingerprint (EDS#651)
+#
+# The tester writes the fingerprint (who programmed the ECU, when: the layout
+# is the vehicle manufacturer's, EDS stores the bytes as written) to 0xF15A
+# with 0x2E in the programming session after SecurityAccess level 1. The stack
+# keeps it in RAM and commits it to NVM only when 0x37 accepts the download
+# (per-block verify and image policy passed); a failed or interrupted
+# download leaves the previous one. 0xF184 ApplicationSoftwareFingerprint
+# reads the last commit, nine 0x00 bytes before any.
+# =============================================================================
+
+programming:
+  fingerprint:
+    write_did: "0xF15A"
+    length: 9
+    security_level: 1
+
+# =============================================================================
 # DIDs
 # =============================================================================
 

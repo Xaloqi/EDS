@@ -44,6 +44,8 @@
 #include "uds_safety.h"
 #include "uds_transfer_ctx.h"
 #include "uds_flash_ops.h"
+#include "uds_core_dids.h"   /* [EDS#651] programming fingerprint */
+#include "nvm_store.h"
 
 /* ==========================================================================
  * Mock flash constants
@@ -430,6 +432,214 @@ ZTEST(svc_0x37, test_crc_is_crc32_iso_hdlc)
                   "transfer CRC is not CRC-32/ISO-HDLC (check 0xCBF43926)");
 }
 
+
+/* ==========================================================================
+ * [EDS#651] Programming fingerprint: 0x2E latch, 0x37 commit, F184
+ * (identification-DIDs note §4.2). Write DID 0xF15A, 9 bytes, level 1.
+ * ========================================================================== */
+
+extern void nvm_mock_reset(void);
+extern void nvm_mock_deinit(void);
+
+#define FP_WRITE_DID  (0xF15AU)
+#define FP_LEN        (9U)
+
+static const uds_fingerprint_cfg_t k_fp_cfg = {
+    .write_did = (uint16_t)FP_WRITE_DID, .length = (uint8_t)FP_LEN, .security_level = 1U,
+};
+static const uint8_t k_fp_a[FP_LEN] = { 0x12U, 0x34U, 0x56U, 0x26U, 0x12U, 0x11U, 0xAAU, 0xBBU, 0x01U };
+static const uint8_t k_fp_b[FP_LEN] = { 0x65U, 0x43U, 0x21U, 0x26U, 0x12U, 0x12U, 0xCCU, 0xDDU, 0x02U };
+
+static void fp_setup(void)
+{
+    nvm_mock_reset();
+    (void)nvm_store_init(NULL);
+    zassert_equal(UDS_STATUS_OK, uds_fingerprint_configure(&k_fp_cfg), "configure");
+}
+
+/* 2E F1 5A <data>: the handler's status (OK = 6E F1 5A). */
+static uds_status_t fp_write(const uint8_t *data, uint16_t len)
+{
+    uds_msg_buf_t req;
+    uds_msg_buf_t resp;
+    (void)memset(&req, 0, sizeof(req));
+    (void)memset(&resp, 0, sizeof(resp));
+    req.data[0] = 0x2EU;
+    req.data[1] = (uint8_t)(FP_WRITE_DID >> 8U);
+    req.data[2] = (uint8_t)(FP_WRITE_DID & 0xFFU);
+    (void)memcpy(&req.data[3], data, (size_t)len);
+    req.length = (uint16_t)(3U + len);
+    return uds_service_0x2E_handler(&s_srv, &req, &resp);
+}
+
+/* F184 through the core table, as 0x22 reads it. */
+static void fp_expect_f184(const uint8_t *expected, const char *what)
+{
+    uint8_t  buf[64];
+    uint16_t n = 0U;
+    zassert_true(uds_core_did_serves((uint16_t)UDS_CORE_DID_SW_FINGERPRINT), "F184 served");
+    zassert_equal(UDS_STATUS_OK, uds_core_did_read(&s_sess, (uint16_t)UDS_CORE_DID_SW_FINGERPRINT,
+                                                   buf, (uint16_t)sizeof(buf), &n), what);
+    zassert_equal(FP_LEN, n, what);
+    zassert_mem_equal(expected, buf, FP_LEN, what);
+}
+
+static const uint8_t k_fp_zero[FP_LEN] = { 0U };
+
+static uds_status_t fp_download_exit(void)
+{
+    prime_completed_transfer();
+    build_req_no_crc();
+    return uds_service_0x37_handler(&s_srv, &s_req, &s_resp);
+}
+
+/* TC-0x37-FP-001  Before any commit F184 is the configured length of 0x00;
+ * without a configuration F184 is not a core DID (0x22 -> NRC 0x31). */
+ZTEST(svc_0x37, test_fp_f184_zeros_before_any_commit)
+{
+    fp_setup();
+    fp_expect_f184(k_fp_zero, "F184 before a commit");
+    zassert_equal(UDS_STATUS_OK, uds_fingerprint_configure(NULL), "");
+    zassert_false(uds_core_did_serves((uint16_t)UDS_CORE_DID_SW_FINGERPRINT), "not configured");
+    zassert_false(uds_fingerprint_is_write_did((uint16_t)FP_WRITE_DID), "not configured");
+}
+
+/* TC-0x37-FP-002  2E latches only; 0x37 accepting the download commits;
+ * the record survives a restart (configure() reloads it from NVM). */
+ZTEST(svc_0x37, test_fp_commit_on_0x37_success_only)
+{
+    fp_setup();
+    zassert_equal(UDS_STATUS_OK, fp_write(k_fp_a, FP_LEN), "2E in programming, level 1");
+    zassert_true(uds_fingerprint_latched(), "latched");
+    fp_expect_f184(k_fp_zero, "latched, not committed");
+    zassert_equal(UDS_STATUS_OK, fp_download_exit(), "0x37");
+    zassert_false(uds_fingerprint_latched(), "latch consumed");
+    fp_expect_f184(k_fp_a, "after 0x37");
+    zassert_equal(UDS_STATUS_OK, uds_fingerprint_configure(&k_fp_cfg), "restart");
+    fp_expect_f184(k_fp_a, "after a restart");
+}
+
+/* TC-0x37-FP-003  0x2E check order (ISO 14229-1:2026 Figure 27): not the
+ * programming session -> 0x31; wrong length -> 0x13; locked -> 0x33. */
+ZTEST(svc_0x37, test_fp_write_refusals)
+{
+    fp_setup();
+    s_sess.active_session = UDS_SESSION_EXTENDED;
+    zassert_equal(UDS_STATUS_ERR_REQUEST_OUT_OF_RANGE, fp_write(k_fp_a, FP_LEN), "extended");
+    s_sess.active_session = UDS_SESSION_PROGRAMMING;
+    zassert_equal(UDS_STATUS_ERR_INVALID_PARAM, fp_write(k_fp_a, FP_LEN - 1U), "short");
+    s_sec.active_level = 0U;
+    zassert_equal(UDS_STATUS_ERR_INVALID_PARAM, fp_write(k_fp_a, FP_LEN - 1U), "length before security");
+    zassert_equal(UDS_STATUS_ERR_SEC_NOT_UNLOCKED, fp_write(k_fp_a, FP_LEN), "locked");
+    zassert_false(uds_fingerprint_latched(), "nothing latched");
+}
+
+/* TC-0x37-FP-004  An aborted transfer / session end drops the latch: a
+ * later 0x37 commits nothing and F184 keeps the previous value. */
+ZTEST(svc_0x37, test_fp_abort_and_session_end_drop_latch)
+{
+    fp_setup();
+    zassert_equal(UDS_STATUS_OK, fp_write(k_fp_a, FP_LEN), "");
+    zassert_equal(UDS_STATUS_OK, fp_download_exit(), "first download");
+    zassert_equal(UDS_STATUS_OK, fp_write(k_fp_b, FP_LEN), "");
+    uds_service_0x34_abort_transfer();          /* what 10 xx, S3, disconnect, 11 do */
+    zassert_false(uds_fingerprint_latched(), "dropped");
+    zassert_equal(UDS_STATUS_OK, fp_download_exit(), "a download without a new 2E");
+    fp_expect_f184(k_fp_a, "previous record stays");
+}
+
+/* TC-0x37-FP-005  A failed 0x37 (verify failure) drops the latch and leaves
+ * the previous record; a refused 0x37 that leaves the transfer active keeps
+ * it for the retry. */
+ZTEST(svc_0x37, test_fp_failed_exit_keeps_previous)
+{
+    fp_setup();
+    zassert_equal(UDS_STATUS_OK, fp_write(k_fp_a, FP_LEN), "");
+    zassert_equal(UDS_STATUS_OK, fp_download_exit(), "");
+    zassert_equal(UDS_STATUS_OK, fp_write(k_fp_b, FP_LEN), "");
+    s_verify_fail = true;
+    zassert_not_equal(UDS_STATUS_OK, fp_download_exit(), "verify fails");
+    zassert_false(uds_fingerprint_latched(), "dropped with the download");
+    fp_expect_f184(k_fp_a, "previous record stays");
+
+    s_verify_fail = false;
+    zassert_equal(UDS_STATUS_OK, fp_write(k_fp_b, FP_LEN), "");
+    prime_completed_transfer();
+    s_req.data[0] = 0x37U;
+    s_req.length  = 3U;                         /* malformed CRC record */
+    zassert_not_equal(UDS_STATUS_OK, uds_service_0x37_handler(&s_srv, &s_req, &s_resp), "");
+    if (uds_transfer_ctx_get()->state == UDS_TRANSFER_ACTIVE) {
+        zassert_true(uds_fingerprint_latched(), "transfer still active: latch kept");
+    } else {
+        zassert_false(uds_fingerprint_latched(), "transfer ended: latch dropped");
+    }
+}
+
+/* TC-0x37-FP-006  Power loss before the commit: RAM latch lost, F184 keeps
+ * the previous record. */
+ZTEST(svc_0x37, test_fp_power_loss_before_commit)
+{
+    fp_setup();
+    zassert_equal(UDS_STATUS_OK, fp_write(k_fp_a, FP_LEN), "");
+    zassert_equal(UDS_STATUS_OK, fp_download_exit(), "");
+    zassert_equal(UDS_STATUS_OK, fp_write(k_fp_b, FP_LEN), "");
+    zassert_equal(UDS_STATUS_OK, uds_fingerprint_configure(&k_fp_cfg), "power cycle");
+    zassert_false(uds_fingerprint_latched(), "");
+    fp_expect_f184(k_fp_a, "previous record");
+}
+
+/* TC-0x37-FP-007  The NVM write fails: 0x37 is still positive (the image is
+ * accepted), F184 keeps the previous value, the failure is counted. */
+ZTEST(svc_0x37, test_fp_nvm_write_failure)
+{
+    uint32_t before;
+    fp_setup();
+    before = uds_fingerprint_commit_failures();
+    zassert_equal(UDS_STATUS_OK, fp_write(k_fp_a, FP_LEN), "");
+    nvm_mock_deinit();
+    zassert_equal(UDS_STATUS_OK, fp_download_exit(), "0x37 positive");
+    zassert_equal(before + 1U, uds_fingerprint_commit_failures(), "counted");
+    fp_expect_f184(k_fp_zero, "previous (none)");
+    (void)nvm_store_init(NULL);
+}
+
+/* TC-0x37-FP-008  An upload's exit commits nothing. */
+ZTEST(svc_0x37, test_fp_upload_exit_does_not_commit)
+{
+    fp_setup();
+    zassert_equal(UDS_STATUS_OK, fp_write(k_fp_a, FP_LEN), "");
+    prime_completed_transfer();
+    uds_transfer_ctx_get()->direction = UDS_TRANSFER_DIR_UPLOAD;
+    build_req_no_crc();
+    (void)uds_service_0x37_handler(&s_srv, &s_req, &s_resp);
+    fp_expect_f184(k_fp_zero, "upload");
+}
+
+/* TC-0x37-FP-009  A corrupt NVM record reads as zeros; a bad configuration
+ * is refused (core DIDs as write DID, length 0 or over the maximum). */
+ZTEST(svc_0x37, test_fp_corrupt_record_and_bad_config)
+{
+    static const uint8_t junk[13] = { 0x46U, 0x50U, 0x01U, 0x09U, 1U, 2U, 3U, 4U, 5U, 6U, 7U, 8U, 9U };
+    uds_fingerprint_cfg_t bad = k_fp_cfg;
+
+    nvm_mock_reset();
+    (void)nvm_store_init(NULL);
+    zassert_equal(UDS_STATUS_OK, nvm_store_write(NVM_KEY_SW_FINGERPRINT, junk, sizeof(junk)), "");
+    zassert_equal(UDS_STATUS_ERR_NVM_DATA_CORRUPT, uds_fingerprint_configure(&k_fp_cfg), "no CRC");
+    fp_expect_f184(k_fp_zero, "corrupt -> zeros");
+
+    bad.write_did = (uint16_t)UDS_CORE_DID_SW_FINGERPRINT;
+    zassert_equal(UDS_STATUS_ERR_INVALID_PARAM, uds_fingerprint_configure(&bad), "F184");
+    bad.write_did = (uint16_t)0xF186U;
+    zassert_equal(UDS_STATUS_ERR_INVALID_PARAM, uds_fingerprint_configure(&bad), "F186");
+    bad = k_fp_cfg;
+    bad.length = 0U;
+    zassert_equal(UDS_STATUS_ERR_INVALID_PARAM, uds_fingerprint_configure(&bad), "length 0");
+    bad.length = (uint8_t)(EDS_FINGERPRINT_MAX_BYTES + 1U);
+    zassert_equal(UDS_STATUS_ERR_INVALID_PARAM, uds_fingerprint_configure(&bad), "too long");
+    zassert_false(uds_core_did_serves((uint16_t)UDS_CORE_DID_SW_FINGERPRINT), "refused: off");
+}
+
 /* ==========================================================================
  * run_all_tests
  * ========================================================================== */
@@ -453,4 +663,13 @@ void run_all_tests(void)
     RUN_TEST(svc_0x37__test_crc_record_exactly_5_bytes_accepted);
     RUN_TEST(svc_0x37__test_crc_record_4_bytes_total_rejected);
     RUN_TEST(svc_0x37__test_crc_is_crc32_iso_hdlc);
+    RUN_TEST(svc_0x37__test_fp_f184_zeros_before_any_commit);
+    RUN_TEST(svc_0x37__test_fp_commit_on_0x37_success_only);
+    RUN_TEST(svc_0x37__test_fp_write_refusals);
+    RUN_TEST(svc_0x37__test_fp_abort_and_session_end_drop_latch);
+    RUN_TEST(svc_0x37__test_fp_failed_exit_keeps_previous);
+    RUN_TEST(svc_0x37__test_fp_power_loss_before_commit);
+    RUN_TEST(svc_0x37__test_fp_nvm_write_failure);
+    RUN_TEST(svc_0x37__test_fp_upload_exit_does_not_commit);
+    RUN_TEST(svc_0x37__test_fp_corrupt_record_and_bad_config);
 }

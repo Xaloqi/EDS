@@ -80,6 +80,7 @@
 #include "uds_transfer_ctx.h"
 #include "uds_flash_ops.h"
 #include "uds_image_policy.h"
+#include "uds_core_dids.h"     /* [EDS#651] uds_fingerprint_drop() */
 
 #include <stddef.h>
 #include <string.h>
@@ -180,6 +181,8 @@ void uds_service_0x34_abort_transfer(void)
     }
     s_erase_pending_abort();
     uds_transfer_ctx_reset(tctx);
+    /* [EDS#651] A fingerprint latched for this download goes with it. */
+    uds_fingerprint_drop();
 }
 
 /* --------------------------------------------------------------------------

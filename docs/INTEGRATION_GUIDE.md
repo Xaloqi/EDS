@@ -308,12 +308,32 @@ dtcs:
 
 **Identification DIDs the stack serves itself (EDS#651).** `0xF186` ActiveDiagnosticSession is answered by
 `core/uds_core_dids.c`: one byte, the active session as `10` numbers it, in every session, no SecurityAccess, read
-only. Do not declare it in `dids`: codegen refuses a YAML entry for `0xF186`, and for `0xF184` and `0xFF00`, which the
-stack will serve in later releases. If you list the stack's source files yourself, add `core/uds_core_dids.c`. The other
+only. Do not declare it in `dids`: codegen refuses a YAML entry for `0xF186`, `0xF184` and `0xFF00` (the stack will
+serve `0xFF00` in a later release). If you list the stack's source files yourself, add `core/uds_core_dids.c`. The other
 `0xF180`–`0xF19F` identification DIDs stay in your YAML. Codegen checks two formats: the date DIDs (`0xF18B`, `0xF199`,
 `0xF19B`, `0xF19D`) must be year-month-day in unsigned numeric, ASCII or BCD (at least 3 bytes; a `default_value` needs
 month 1–12 and day 1–31, the year is not checked), and `0xF18F` (RxSWIN) must hold entries of
 `<length byte><regulation identifier><space><software identification>` in printable ASCII.
+
+**Programming fingerprint, `0xF184` ApplicationSoftwareFingerprint (EDS#651).** Declare it in YAML:
+
+```yaml
+programming:
+  fingerprint:
+    write_did: "0xF15A"   # the DID your tester writes; no default, the number is yours
+    length: 9             # bytes; layout is yours, EDS stores them as written (CONFIG_EDS_FINGERPRINT_MAX_BYTES, default 32)
+    security_level: 1     # 0x2E needs level 1 anyway (access table)
+```
+
+The tester writes the fingerprint with `2E <write_did> <bytes>` in the **programming session** (another session: NRC
+0x31; wrong length: 0x13; locked: 0x33). EDS keeps it in RAM only. When `0x37` accepts the download (per-block verify,
+image policy and its commit hook passed) the fingerprint is written to NVM (`NVM_KEY_SW_FINGERPRINT`, CRC-checked) and
+`22 F1 84` returns it, in every session, from then on and across resets. A failed `0x37`, an aborted transfer, a
+session change, the S3 timeout, a disconnect or a reset before that drops it, and `F184` keeps the previous value; before
+the first completed download it is `length` bytes of `0x00`. A failed NVM write does not change the `0x37` answer (the
+image is in place); `uds_fingerprint_commit_failures()` counts it. The generated `uds_init.c` calls
+`uds_fingerprint_configure()` (Step 4.5); `nvm_store_init()` must have run before. `safeboot_ecu` and
+`safeboot_freertos_ecu` declare `0xF15A`, 9 bytes.
 
 **Generate C sources and test suite:**
 
