@@ -1,6 +1,6 @@
 // File: generated/routine_handlers.h
 // GENERATED — do NOT edit manually.
-// ECU: BMS_MainController  v1.0.0  Generated: 2026-08-30T13:15:22Z
+// ECU: BMS_MainController  v1.0.0  Generated: 2026-12-11T09:31:38Z
 
 #ifndef ROUTINE_HANDLERS_H
 #define ROUTINE_HANDLERS_H
@@ -29,5 +29,9 @@ uds_status_t routine_start_bms_resetsoctofullcharge(const uint8_t *opt_buf, uint
 
 /* RID 0xBB11 — BMS_ClearFaultHistory */
 uds_status_t routine_start_bms_clearfaulthistory(const uint8_t *opt_buf, uint8_t opt_len, uint8_t *result_buf, uint8_t result_buf_len, uint8_t *result_len);
+
+/* RID 0xBBF0 — BMS_SimCellOvervoltage */
+uds_status_t routine_start_bms_simcellovervoltage(const uint8_t *opt_buf, uint8_t opt_len, uint8_t *result_buf, uint8_t result_buf_len, uint8_t *result_len);
+uds_status_t routine_stop_bms_simcellovervoltage(const uint8_t *opt_buf, uint8_t opt_len, uint8_t *result_buf, uint8_t result_buf_len, uint8_t *result_len);
 
 #endif /* ROUTINE_HANDLERS_H */

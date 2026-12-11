@@ -21,7 +21,7 @@
 #include "nvm_store_append.h"
 #endif
 
-#if defined(CONFIG_BOARD_NATIVE_SIM) || defined(EDS_NVM_MOCK) || \
+#if (defined(CONFIG_BOARD_NATIVE_SIM) && !defined(CONFIG_NVS)) || defined(EDS_NVM_MOCK) || \
     (defined(CONFIG_BOARD_MR_CANHUBK3) && !defined(CONFIG_SOC_FLASH_MCUX_C40))
 
 uds_status_t eds_nvm_init_diag_nvs(diag_wdt_t *wdt)
@@ -39,11 +39,20 @@ uds_status_t eds_nvm_init_diag_nvs(diag_wdt_t *wdt)
 #include "eds_partition.h"
 #include <zephyr/drivers/flash.h>
 
+/* [EDS#388] native_sim with CONFIG_NVS=y (e.g. examples/bms_ecu
+ * native_sim_nvs.conf): NVS on the flash simulator's storage_partition, which
+ * it keeps in ./flash.bin, so DTC status and records survive a restart. */
+#if defined(CONFIG_BOARD_NATIVE_SIM)
+#define EDS_DIAG_NVM_PARTITION  storage_partition
+#else
+#define EDS_DIAG_NVM_PARTITION  eds_nvs_slot
+#endif
+
 uds_status_t eds_nvm_init_diag_nvs(diag_wdt_t *wdt)
 {
-    const struct device    *nvs_dev = EDS_PARTITION_DEVICE(eds_nvs_slot);
-    const off_t              nvs_off = EDS_PARTITION_OFFSET(eds_nvs_slot);
-    const size_t              nvs_sz = EDS_PARTITION_SIZE(eds_nvs_slot);
+    const struct device    *nvs_dev = EDS_PARTITION_DEVICE(EDS_DIAG_NVM_PARTITION);
+    const off_t              nvs_off = EDS_PARTITION_OFFSET(EDS_DIAG_NVM_PARTITION);
+    const size_t              nvs_sz = EDS_PARTITION_SIZE(EDS_DIAG_NVM_PARTITION);
     struct flash_pages_info  page_info;
     uds_status_t             status;
 

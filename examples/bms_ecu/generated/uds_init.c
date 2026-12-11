@@ -5,7 +5,7 @@
  *
  * ECU       : BMS_MainController
  * Version   : 1.0.0
- * Generated : 2026-12-02T08:47:26Z
+ * Generated : 2026-12-11T09:31:38Z
  *
  * PURPOSE: Generated UDS stack initialisation. Wires all sub-modules together
  *          using timing constants and database entries derived from YAML.
@@ -66,6 +66,7 @@
 #include "did_database.h"
 #include "dtc_database.h"
 #include "dtc_mirror.h"
+#include "dtc_data_store.h"      /* [EDS#388] snapshot / extended-data records */
 #include "routine_database.h"
 #ifndef EDS_DOIP_ONLY_BUILD
 #include "isotp.h"
@@ -99,6 +100,69 @@ static isotp_ctx_t        s_isotp_ctx;
 
 /** Guard: true once uds_generated_init() has completed successfully. */
 static bool s_initialized = false;
+
+/* ── [Xaloqi/EDS#388] DTC snapshot and extended-data layout ────────────────
+ *
+ * From dtc_snapshots / dtc_extended_data and the dtcs[] references in
+ * diagnostics_config.yaml. Records of one DTC are contiguous and in
+ * ascending record-number order; offsets pack each pool from 0 (1 "stored"
+ * byte + data per record). tools/codegen.py checked the record-number
+ * ranges, per-DTC limits and response sizes; dtc_data_store_set_layout()
+ * checks them again at boot. The pools themselves are Kconfig-sized: */
+#if (EDS_DTC_SNAPSHOT_POOL_BYTES < 108)
+#error "diagnostics_config.yaml: set CONFIG_EDS_DTC_SNAPSHOT_POOL_BYTES to at least 108 (EDS#388)"
+#endif
+#if (EDS_DTC_EXTDATA_POOL_BYTES < 24)
+#error "diagnostics_config.yaml: set CONFIG_EDS_DTC_EXTDATA_POOL_BYTES to at least 24 (EDS#388)"
+#endif
+#if (EDS_DTC_CAPTURE_MAX_BYTES < 17)
+#error "diagnostics_config.yaml: set CONFIG_EDS_DTC_CAPTURE_MAX_BYTES to at least 17 (EDS#388)"
+#endif
+
+/* Snapshot DIDs, one array per dtc_snapshots entry, in record order. */
+static const uint16_t s_dtc_snap_dids_pack[4] = { 0xDB00U, 0xDB01U, 0xDD00U, 0xDE00U };
+static const uint16_t s_dtc_snap_dids_cells[4] = { 0xDC01U, 0xDC02U, 0xDC03U, 0xDC04U };
+
+/* { DTC, record number, update rule, DID count, DIDs, pool offset, data bytes } */
+static const dtc_snapshot_layout_t s_dtc_snapshot_layout[12] = {
+    { (uint32_t)0xD10100UL, (uint8_t)0x01U, DTC_SNAPSHOT_UPDATE_LATEST, (uint8_t)4U, s_dtc_snap_dids_pack, (uint16_t)0U, (uint16_t)8U },
+    { (uint32_t)0xD10100UL, (uint8_t)0x02U, DTC_SNAPSHOT_UPDATE_FIRST, (uint8_t)4U, s_dtc_snap_dids_cells, (uint16_t)9U, (uint16_t)8U },
+    { (uint32_t)0xD10200UL, (uint8_t)0x01U, DTC_SNAPSHOT_UPDATE_LATEST, (uint8_t)4U, s_dtc_snap_dids_pack, (uint16_t)18U, (uint16_t)8U },
+    { (uint32_t)0xD10200UL, (uint8_t)0x02U, DTC_SNAPSHOT_UPDATE_FIRST, (uint8_t)4U, s_dtc_snap_dids_cells, (uint16_t)27U, (uint16_t)8U },
+    { (uint32_t)0xD10300UL, (uint8_t)0x01U, DTC_SNAPSHOT_UPDATE_LATEST, (uint8_t)4U, s_dtc_snap_dids_pack, (uint16_t)36U, (uint16_t)8U },
+    { (uint32_t)0xD10400UL, (uint8_t)0x01U, DTC_SNAPSHOT_UPDATE_LATEST, (uint8_t)4U, s_dtc_snap_dids_pack, (uint16_t)45U, (uint16_t)8U },
+    { (uint32_t)0xD10500UL, (uint8_t)0x01U, DTC_SNAPSHOT_UPDATE_LATEST, (uint8_t)4U, s_dtc_snap_dids_pack, (uint16_t)54U, (uint16_t)8U },
+    { (uint32_t)0xD10600UL, (uint8_t)0x01U, DTC_SNAPSHOT_UPDATE_LATEST, (uint8_t)4U, s_dtc_snap_dids_pack, (uint16_t)63U, (uint16_t)8U },
+    { (uint32_t)0xD10700UL, (uint8_t)0x01U, DTC_SNAPSHOT_UPDATE_LATEST, (uint8_t)4U, s_dtc_snap_dids_pack, (uint16_t)72U, (uint16_t)8U },
+    { (uint32_t)0xD10800UL, (uint8_t)0x01U, DTC_SNAPSHOT_UPDATE_LATEST, (uint8_t)4U, s_dtc_snap_dids_pack, (uint16_t)81U, (uint16_t)8U },
+    { (uint32_t)0xC00100UL, (uint8_t)0x01U, DTC_SNAPSHOT_UPDATE_LATEST, (uint8_t)4U, s_dtc_snap_dids_pack, (uint16_t)90U, (uint16_t)8U },
+    { (uint32_t)0xD10900UL, (uint8_t)0x01U, DTC_SNAPSHOT_UPDATE_LATEST, (uint8_t)4U, s_dtc_snap_dids_pack, (uint16_t)99U, (uint16_t)8U },
+};
+
+/* { DTC, record number, content, pool offset, data bytes } */
+static const dtc_extdata_layout_t s_dtc_extdata_layout[12] = {
+    { (uint32_t)0xD10100UL, (uint8_t)0x01U, DTC_EXTDATA_OCCURRENCE_COUNTER, (uint16_t)0U, (uint16_t)1U },
+    { (uint32_t)0xD10100UL, (uint8_t)0x10U, DTC_EXTDATA_APP, (uint16_t)2U, (uint16_t)1U },
+    { (uint32_t)0xD10200UL, (uint8_t)0x01U, DTC_EXTDATA_OCCURRENCE_COUNTER, (uint16_t)4U, (uint16_t)1U },
+    { (uint32_t)0xD10200UL, (uint8_t)0x10U, DTC_EXTDATA_APP, (uint16_t)6U, (uint16_t)1U },
+    { (uint32_t)0xD10300UL, (uint8_t)0x01U, DTC_EXTDATA_OCCURRENCE_COUNTER, (uint16_t)8U, (uint16_t)1U },
+    { (uint32_t)0xD10400UL, (uint8_t)0x01U, DTC_EXTDATA_OCCURRENCE_COUNTER, (uint16_t)10U, (uint16_t)1U },
+    { (uint32_t)0xD10500UL, (uint8_t)0x01U, DTC_EXTDATA_OCCURRENCE_COUNTER, (uint16_t)12U, (uint16_t)1U },
+    { (uint32_t)0xD10600UL, (uint8_t)0x01U, DTC_EXTDATA_OCCURRENCE_COUNTER, (uint16_t)14U, (uint16_t)1U },
+    { (uint32_t)0xD10700UL, (uint8_t)0x01U, DTC_EXTDATA_OCCURRENCE_COUNTER, (uint16_t)16U, (uint16_t)1U },
+    { (uint32_t)0xD10800UL, (uint8_t)0x01U, DTC_EXTDATA_OCCURRENCE_COUNTER, (uint16_t)18U, (uint16_t)1U },
+    { (uint32_t)0xC00100UL, (uint8_t)0x01U, DTC_EXTDATA_OCCURRENCE_COUNTER, (uint16_t)20U, (uint16_t)1U },
+    { (uint32_t)0xD10900UL, (uint8_t)0x01U, DTC_EXTDATA_OCCURRENCE_COUNTER, (uint16_t)22U, (uint16_t)1U },
+};
+
+static const dtc_data_store_layout_t s_dtc_data_layout = {
+    .snapshots         = s_dtc_snapshot_layout,
+    .snapshot_count    = (uint16_t)12U,
+    .snapshots_persist = true,
+    .extdata           = s_dtc_extdata_layout,
+    .extdata_count     = (uint16_t)12U,
+    .extdata_persist   = true,
+};
 
 /* =============================================================================
  * Public API
@@ -248,7 +312,7 @@ uds_status_t uds_generated_init(
      * Populates the DTC database with entries from diagnostics_config.yaml.
      * String literals are in ROM — pointer storage in dtc_entry_t is safe.
      *
-     * Severity: the DTCSeverity byte, ISO 14229-1:2013 Annex D.3 (EDS#145):
+     * Severity: the DTCSeverity byte, ISO 14229-1:2026 Annex D.3 (EDS#145):
      *   bits 7-5 = 0x20 maintenance_only, 0x40 check_at_next_halt,
      *   0x80 check_immediately; bit 0 = DTCClass_0 (unclassified).
      *   Mapped by tools/codegen.py _DTC_SEVERITY_BYTES.
@@ -345,6 +409,19 @@ uds_status_t uds_generated_init(
         }
 
     }
+
+    /* ── Step 5.4: DTC snapshot / extended-data layout [Xaloqi/EDS#388] ──────
+     *
+     * After every DID and DTC is registered (the layout names both) and
+     * before Step 5.5, which also restores the persisted records. A refusal
+     * is fatal: codegen accepted this layout, so a refusal means the build
+     * and the YAML disagree.
+     */
+    status = dtc_data_store_set_layout(&s_dtc_data_layout);
+    if (status != UDS_STATUS_OK) {
+        return status;
+    }
+    dtc_data_store_set_extdata_cb(dtc_extdata_app_read);
 
     /* ── Step 5.5: Restore DTC status bytes from NVM ──────────────────────────
      *

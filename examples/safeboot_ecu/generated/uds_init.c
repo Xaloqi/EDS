@@ -5,7 +5,7 @@
  *
  * ECU       : SafeBootECU
  * Version   : 1.0.0
- * Generated : 2026-12-02T08:47:27Z
+ * Generated : 2026-12-11T09:43:47Z
  *
  * PURPOSE: Generated UDS stack initialisation. Wires all sub-modules together
  *          using timing constants and database entries derived from YAML.
@@ -101,6 +101,7 @@ static isotp_ctx_t        s_isotp_ctx;
 
 /** Guard: true once uds_generated_init() has completed successfully. */
 static bool s_initialized = false;
+
 
 /* =============================================================================
  * Public API
@@ -250,7 +251,7 @@ uds_status_t uds_generated_init(
      * Populates the DTC database with entries from diagnostics_config.yaml.
      * String literals are in ROM — pointer storage in dtc_entry_t is safe.
      *
-     * Severity: the DTCSeverity byte, ISO 14229-1:2013 Annex D.3 (EDS#145):
+     * Severity: the DTCSeverity byte, ISO 14229-1:2026 Annex D.3 (EDS#145):
      *   bits 7-5 = 0x20 maintenance_only, 0x40 check_at_next_halt,
      *   0x80 check_immediately; bit 0 = DTCClass_0 (unclassified).
      *   Mapped by tools/codegen.py _DTC_SEVERITY_BYTES.

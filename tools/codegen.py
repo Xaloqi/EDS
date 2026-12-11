@@ -334,6 +334,35 @@ _DTC_SEVERITY_DEFAULT = "check_at_next_halt"
 def _dtc_severity_byte(severity: str) -> int:
     """DTCSeverity byte for a validated `severity` value (aliases resolved)."""
     return _DTC_SEVERITY_BYTES[_DTC_SEVERITY_ALIASES.get(severity, severity)]
+
+
+# [EDS#388] DTC snapshot and extended-data records (config/dtc_data_store.h).
+# The YAML blocks dtc_snapshots / dtc_extended_data / dtc_data_persist and the
+# per-DTC references become the const layout uds_init.c registers with
+# dtc_data_store_set_layout(). These mirror that function's checks, so a
+# layout codegen accepts is never refused at boot.
+_DTC_SNAPSHOT_UPDATES = {
+    "latest": "DTC_SNAPSHOT_UPDATE_LATEST",   # every testFailed 0 -> 1 overwrites
+    "first":  "DTC_SNAPSHOT_UPDATE_FIRST",    # keep the first capture until 0x14
+}
+_DTC_EXTDATA_CONTENTS = {
+    "occurrence_counter": "DTC_EXTDATA_OCCURRENCE_COUNTER",  # 1 byte, stack-owned
+    "app":                "DTC_EXTDATA_APP",                 # dtc_extdata_app_read()
+}
+_DTC_RECORD_PATTERN = re.compile(r"^0[xX][0-9A-Fa-f]{2}$")
+_DTC_SNAPSHOT_NAME_PATTERN = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,31}$")
+#: Kconfig EDS_DTC_SNAPSHOT_POOL_BYTES / EDS_DTC_EXTDATA_POOL_BYTES range top.
+DTC_DATA_POOL_MAX_BYTES = 4096
+#: NVM_MAX_RECORD_BYTES (512) - DTC_DATA_STORE_NVM_OVERHEAD (13): one NVM record.
+DTC_DATA_NVM_POOL_MAX_BYTES = 512 - 13
+#: DTC_DATA_STORE_MAX_RECORDS_PER_DTC.
+DTC_DATA_MAX_RECORDS_PER_DTC = 16
+#: Kconfig EDS_DTC_CAPTURE_MAX_BYTES range top. The configured value (default
+#: 64) is checked by the generated uds_init.c at compile time.
+DTC_DATA_CAPTURE_MAX_BYTES = 1024
+#: UDS_MAX_PAYLOAD_LEN (core/uds_types.h): the largest response. ISO 14229-1:2026
+#: Table 336 has no NRC 0x14 for 0x19, so records are sized at build time.
+UDS_MAX_PAYLOAD_LEN = 4095
 _RID_PATTERN = re.compile(r"^0[xX][0-9A-Fa-f]{4}$")  # RID is 16-bit like DID
 _CAN_ID_PATTERN = re.compile(r"^0[xX][0-9A-Fa-f]{1,8}$")
 
@@ -1226,6 +1255,9 @@ def validate_config(cfg: Dict[str, Any]) -> None:
     # ── wwh_obd.functional_group (optional) — 0x19 sub-function 0x55 [EDS#602] ──
     _wwh_obd_functional_group(cfg)
 
+    # ── dtc_snapshots / dtc_extended_data (optional) — 0x19 records [EDS#388] ──
+    _dtc_data_layout(cfg, warn=True)
+
     # ── authentication (optional) — SID 0x29 configuration [EDS#52 A4] ──
     _authentication(cfg)
 
@@ -1686,6 +1718,288 @@ def _discovery_id6(value: Any, key: str) -> Optional[List[int]]:
     return [int(text[i:i + 2], 16) for i in range(0, 12, 2)]
 
 
+def _dtc_record_number(raw: Any, where: str) -> int:
+    """A record number written as a 2-digit hex string, e.g. "0x01"."""
+    if not isinstance(raw, str) or not _DTC_RECORD_PATTERN.match(raw):
+        _fatal(f"VALIDATION: {where}: 'record_number' must be a hex byte such as "
+               f"\"0x01\", got: {raw!r}")
+    return int(raw, 16)
+
+
+def _dtc_data_layout(cfg: Dict[str, Any], warn: bool = False) -> Optional[Dict[str, Any]]:
+    """Validate the DTC record blocks and build the store layout [EDS#388].
+
+    YAML:
+      dtc_snapshots:      [{name, record_number, update: latest|first, dids: [...]}]
+      dtc_extended_data:  [{record_number, content: occurrence_counter|app, length}]
+      dtc_data_persist:   {snapshots: true, extended_data: true}   (both default true)
+      dtcs[].snapshots:      [<snapshot name>, ...]
+      dtcs[].extended_data:  ["0x01", ...]
+
+    warn: report definitions no DTC uses (validate_config() only, so the
+    warning is printed once). Returns None when no DTC references a record (no store: the ECU answers
+    0x19 as without EDS#388). Otherwise the template context: the snapshot
+    and extended-data layout rows, per DTC contiguous and in ascending record
+    order, offsets packed from 0 (each record is 1 "stored" byte + data);
+    both pool sizes, the largest per-DTC capture and the persist flags.
+
+    Refuses everything dtc_data_store_set_layout() refuses at boot, and the
+    YAML mistakes it cannot see. Record numbers: snapshot 0x01-0xEF and
+    0xF1-0xFE (ISO 14229-1:2026 Table 318); extended data 0x01-0x8F (Annex D.8
+    Table D.15, the manufacturer's range: EDS has no OBD or regulated records).
+    """
+    snaps_raw = cfg.get("dtc_snapshots") or []
+    ext_raw = cfg.get("dtc_extended_data") or []
+    persist_raw = cfg.get("dtc_data_persist")
+    dtcs = cfg.get("dtcs") or []
+
+    if not isinstance(snaps_raw, list):
+        _fatal("VALIDATION: 'dtc_snapshots' must be a list.")
+    if not isinstance(ext_raw, list):
+        _fatal("VALIDATION: 'dtc_extended_data' must be a list.")
+
+    persist = {"snapshots": True, "extended_data": True}
+    if persist_raw is not None:
+        if not isinstance(persist_raw, dict) or not set(persist_raw) <= set(persist) \
+                or not all(isinstance(v, bool) for v in persist_raw.values()):
+            _fatal("VALIDATION: 'dtc_data_persist' must be {snapshots: true|false, "
+                   f"extended_data: true|false}}, got: {persist_raw!r}")
+        persist.update(persist_raw)
+
+    dids_by_id: Dict[int, Dict[str, Any]] = {}
+    for did in cfg.get("dids") or []:
+        if isinstance(did, dict) and isinstance(did.get("id"), str):
+            dids_by_id[int(did["id"], 16)] = did
+
+    # ── snapshot definitions ────────────────────────────────────────────────
+    snap_defs: Dict[str, Dict[str, Any]] = {}
+    for idx, snap in enumerate(snaps_raw):
+        where = f"dtc_snapshots[{idx}]"
+        if not isinstance(snap, dict):
+            _fatal(f"VALIDATION: {where}: each snapshot must be a YAML mapping.")
+        unknown = set(snap) - {"name", "record_number", "update", "dids"}
+        if unknown:
+            _fatal(f"VALIDATION: {where}: unknown key(s) {sorted(unknown)}. "
+                   "Keys: name, record_number, update, dids.")
+        name = snap.get("name")
+        if not isinstance(name, str) or not _DTC_SNAPSHOT_NAME_PATTERN.match(name):
+            _fatal(f"VALIDATION: {where}: 'name' must be a letter followed by up to 31 "
+                   f"letters, digits or '_', got: {name!r}")
+        clash = [n for n in snap_defs if n.lower() == name.lower()]
+        if clash:
+            _fatal(f"VALIDATION: {where}: snapshot name {name!r} is already used by "
+                   f"dtc_snapshots[{snap_defs[clash[0]]['idx']}] (names are compared "
+                   "without case: they become C identifiers).")
+        rec = _dtc_record_number(snap.get("record_number"), where)
+        if rec in (0x00, 0xF0, 0xFF):
+            _fatal(f"VALIDATION: {where}: snapshot record number 0x{rec:02X} is not "
+                   "available: 0x00 and 0xF0 are for legislated use and 0xFF means "
+                   "all records (ISO 14229-1:2026 Table 318). Use 0x01-0xEF or 0xF1-0xFE.")
+        update = snap.get("update")
+        if update not in _DTC_SNAPSHOT_UPDATES:
+            _fatal(f"VALIDATION: {where}: 'update' must be 'latest' (each new failure "
+                   "overwrites) or 'first' (keep the first capture until 0x14), "
+                   f"got: {update!r}. The standard leaves the choice to the manufacturer, "
+                   "so there is no default.")
+        dids = snap.get("dids")
+        if not isinstance(dids, list) or not dids:
+            _fatal(f"VALIDATION: {where}: 'dids' must be a non-empty list of DIDs.")
+        if len(dids) > 255:
+            _fatal(f"VALIDATION: {where}: {len(dids)} DIDs; a snapshot holds at most 255.")
+        did_ints: List[int] = []
+        length = 0
+        for d in dids:
+            if not isinstance(d, str) or not _DID_PATTERN.match(d):
+                _fatal(f"VALIDATION: {where}: DID {d!r} must be a 4-digit hex string "
+                       "such as \"0x0100\".")
+            did_int = int(d, 16)
+            label = f"0x{did_int:04X}"
+            if did_int in did_ints:
+                _fatal(f"VALIDATION: {where}: DID {label} is listed twice.")
+            if did_int in _CORE_SERVED_DIDS:
+                _fatal(f"VALIDATION: {where}: DID {label} is served by the stack "
+                       "(core/uds_core_dids.c), not from the DID table, so a snapshot "
+                       "cannot read it.")
+            entry = dids_by_id.get(did_int)
+            if entry is None:
+                _fatal(f"VALIDATION: {where}: DID {label} is not declared in 'dids'.")
+            if "read" not in (entry.get("access") or []):
+                _fatal(f"VALIDATION: {where}: DID {label} is not readable "
+                       "(no 'read' in its access); a snapshot reads it at capture.")
+            did_ints.append(did_int)
+            length += int(entry.get("data_length", 1))
+        snap_defs[name] = {"idx": idx, "record_number": rec,
+                           "c_array": f"s_dtc_snap_dids_{name.lower()}",
+                           "update": _DTC_SNAPSHOT_UPDATES[update],
+                           "dids": did_ints, "length": length, "used": False}
+
+    # ── extended-data definitions ───────────────────────────────────────────
+    ext_defs: Dict[int, Dict[str, Any]] = {}
+    for idx, ext in enumerate(ext_raw):
+        where = f"dtc_extended_data[{idx}]"
+        if not isinstance(ext, dict):
+            _fatal(f"VALIDATION: {where}: each record must be a YAML mapping.")
+        unknown = set(ext) - {"record_number", "content", "length"}
+        if unknown:
+            _fatal(f"VALIDATION: {where}: unknown key(s) {sorted(unknown)}. "
+                   "Keys: record_number, content, length.")
+        rec = _dtc_record_number(ext.get("record_number"), where)
+        if not 0x01 <= rec <= 0x8F:
+            _fatal(f"VALIDATION: {where}: extended-data record number 0x{rec:02X} is "
+                   "outside the manufacturer range 0x01-0x8F (ISO 14229-1:2026 Annex D.8, "
+                   "Table D.15: 0x90-0xEF are OBD and regulated records, 0xF0-0xFD "
+                   "reserved, 0xFE/0xFF mean all OBD / all records).")
+        if rec in ext_defs:
+            _fatal(f"VALIDATION: {where}: record number 0x{rec:02X} is already "
+                   f"declared by dtc_extended_data[{ext_defs[rec]['idx']}].")
+        content = ext.get("content")
+        if content not in _DTC_EXTDATA_CONTENTS:
+            _fatal(f"VALIDATION: {where}: 'content' must be one of "
+                   f"{sorted(_DTC_EXTDATA_CONTENTS)}, got: {content!r}. "
+                   "(EDS keeps no aging counter: it has no operation cycle.)")
+        if content == "occurrence_counter":
+            if ext.get("length", 1) != 1:
+                _fatal(f"VALIDATION: {where}: an occurrence_counter is 1 byte; "
+                       f"drop 'length' (got {ext.get('length')!r}).")
+            length = 1
+        else:
+            length = ext.get("length")
+            if not isinstance(length, int) or isinstance(length, bool) \
+                    or not 1 <= length <= DTC_DATA_CAPTURE_MAX_BYTES:
+                _fatal(f"VALIDATION: {where}: content 'app' needs 'length', 1 to "
+                       f"{DTC_DATA_CAPTURE_MAX_BYTES} bytes, got: {length!r}")
+        ext_defs[rec] = {"idx": idx, "record_number": rec,
+                         "content": _DTC_EXTDATA_CONTENTS[content],
+                         "app": content == "app", "length": length, "used": False}
+
+    # ── per-DTC references -> layout rows ───────────────────────────────────
+    snapshots: List[Dict[str, Any]] = []
+    extdata: List[Dict[str, Any]] = []
+    snap_off = 0
+    ext_off = 0
+    capture_max = 0
+    for idx, dtc in enumerate(dtcs):
+        if not isinstance(dtc, dict):
+            continue
+        where = f"dtcs[{idx}] ({dtc.get('code')})"
+        code = int(dtc["code"], 16)
+        refs = {}
+        for key in ("snapshots", "extended_data"):
+            val = dtc.get(key, [])
+            if not isinstance(val, list):
+                _fatal(f"VALIDATION: {where}: '{key}' must be a list, got: {val!r}")
+            refs[key] = val
+
+        rows_s = []
+        for name in refs["snapshots"]:
+            if name not in snap_defs:
+                _fatal(f"VALIDATION: {where}: snapshot {name!r} is not declared in "
+                       "'dtc_snapshots'.")
+            rows_s.append(snap_defs[name])
+        nums = [r["record_number"] for r in rows_s]
+        for n in nums:
+            if nums.count(n) > 1:
+                _fatal(f"VALIDATION: {where}: snapshot record number 0x{n:02X} is used "
+                       "twice by this DTC (two snapshots, or one listed twice).")
+
+        rows_e = []
+        for raw in refs["extended_data"]:
+            rec = _dtc_record_number(raw, f"{where} extended_data")
+            if rec not in ext_defs:
+                _fatal(f"VALIDATION: {where}: extended-data record 0x{rec:02X} is not "
+                       "declared in 'dtc_extended_data'.")
+            if any(r is ext_defs[rec] for r in rows_e):
+                _fatal(f"VALIDATION: {where}: extended-data record 0x{rec:02X} is "
+                       "listed twice.")
+            rows_e.append(ext_defs[rec])
+        rows_e.sort(key=lambda r: r["record_number"])
+
+        n_records = len(rows_s) + len(rows_e)
+        if n_records > DTC_DATA_MAX_RECORDS_PER_DTC:
+            _fatal(f"VALIDATION: {where}: {n_records} records; one DTC may have at most "
+                   f"{DTC_DATA_MAX_RECORDS_PER_DTC} (snapshot + extended data).")
+        capture = sum(r["length"] for r in rows_s) + sum(r["length"] for r in rows_e if r["app"])
+        if capture > DTC_DATA_CAPTURE_MAX_BYTES:
+            _fatal(f"VALIDATION: {where}: one capture is {capture} bytes on the monitor's "
+                   f"stack; the most CONFIG_EDS_DTC_CAPTURE_MAX_BYTES allows is "
+                   f"{DTC_DATA_CAPTURE_MAX_BYTES}. Drop DIDs or app bytes.")
+        capture_max = max(capture_max, capture)
+        rsp_04 = 6 + sum(2 + 2 * len(r["dids"]) + r["length"] for r in rows_s)
+        rsp_06 = 6 + sum(1 + r["length"] for r in rows_e)
+        for sf, size in (("0x04", rsp_04), ("0x06", rsp_06)):
+            if size > UDS_MAX_PAYLOAD_LEN:
+                _fatal(f"VALIDATION: {where}: the 0x19 {sf} response for all records "
+                       f"(0xFF) would be {size} bytes, over the {UDS_MAX_PAYLOAD_LEN}-byte "
+                       "maximum (no NRC 0x14 for 0x19, ISO 14229-1:2026 Table 336).")
+
+        for r in sorted(rows_s, key=lambda r: r["record_number"]):
+            r["used"] = True
+            snapshots.append({
+                "dtc_code_int": code, "record_number": r["record_number"],
+                "update_rule": r["update"], "did_count": len(r["dids"]),
+                "dids_array": r["c_array"],
+                "offset": snap_off, "length": r["length"],
+            })
+            snap_off += 1 + r["length"]
+        for r in rows_e:
+            r["used"] = True
+            extdata.append({
+                "dtc_code_int": code, "record_number": r["record_number"],
+                "content": r["content"],
+                "offset": ext_off, "length": r["length"],
+            })
+            ext_off += 1 + r["length"]
+
+    for name, d in snap_defs.items():
+        if warn and not d["used"]:
+            _warn(f"dtc_snapshots[{d['idx']}] ({name}): no DTC uses it.")
+    for rec, d in ext_defs.items():
+        if warn and not d["used"]:
+            _warn(f"dtc_extended_data[{d['idx']}] (0x{rec:02X}): no DTC uses it.")
+
+    if not snapshots and not extdata:
+        return None
+
+    # ── pools and responses across DTCs ─────────────────────────────────────
+    for label, used, key in (("snapshot", snap_off, "snapshots"),
+                             ("extended-data", ext_off, "extended_data")):
+        if used > DTC_DATA_POOL_MAX_BYTES:
+            _fatal(f"VALIDATION: the {label} pool needs {used} bytes; the most "
+                   f"CONFIG_EDS_DTC_*_POOL_BYTES allows is {DTC_DATA_POOL_MAX_BYTES}.")
+        if persist[key] and used > DTC_DATA_NVM_POOL_MAX_BYTES:
+            _fatal(f"VALIDATION: the {label} pool needs {used} bytes; a persisted pool is "
+                   f"one NVM record and holds at most {DTC_DATA_NVM_POOL_MAX_BYTES} "
+                   f"({used - DTC_DATA_NVM_POOL_MAX_BYTES} bytes over). Drop records, or "
+                   f"set dtc_data_persist.{key}: false to keep this pool in RAM only.")
+    across = (
+        ("0x03", 2 + 4 * len(snapshots)),
+        ("0x16", 3 + sum(4 + e["length"] for e in extdata)),
+        ("0x1A", 4 + 4 * len(extdata)),
+    )
+    for sf, size in across:
+        if size > UDS_MAX_PAYLOAD_LEN:
+            _fatal(f"VALIDATION: the 0x19 {sf} response across all DTCs could be {size} "
+                   f"bytes, over the {UDS_MAX_PAYLOAD_LEN}-byte maximum (no NRC 0x14 for "
+                   "0x19, ISO 14229-1:2026 Table 336). Drop records.")
+
+    # One const DID array per snapshot definition a DTC uses, in YAML order.
+    snapshot_dids = [
+        {"c_array": d["c_array"], "dids": [f"0x{x:04X}U" for x in d["dids"]]}
+        for d in snap_defs.values() if d["used"]
+    ]
+    return {
+        "snapshot_dids":       snapshot_dids,
+        "snapshots":           snapshots,
+        "extdata":             extdata,
+        "snapshot_pool_bytes": snap_off,
+        "extdata_pool_bytes":  ext_off,
+        "capture_bytes":       capture_max,
+        "snapshots_persist":   persist["snapshots"],
+        "extdata_persist":     persist["extended_data"],
+        "has_app_extdata":     any(e["content"] == "DTC_EXTDATA_APP" for e in extdata),
+    }
+
+
 def _wwh_obd_functional_group(cfg: Dict[str, Any]) -> Optional[int]:
     """wwh_obd.functional_group as an int, or None when not declared [EDS#602].
 
@@ -1951,6 +2265,8 @@ def build_uds_init_context(cfg: Dict[str, Any]) -> Dict[str, Any]:
         "doip_discovery":        _doip_discovery(cfg),
         # [EDS#602] None unless the YAML declares wwh_obd.functional_group.
         "wwh_obd_functional_group": _wwh_obd_functional_group(cfg),
+        # [EDS#388] None unless a DTC references a snapshot or extended-data record.
+        "dtc_data":              _dtc_data_layout(cfg),
         # [EDS#52 A4] None unless the YAML enables 'authentication:' (SID 0x29).
         "authentication":        _authentication(cfg),
     }
@@ -3533,6 +3849,15 @@ def main() -> None:
     # ── Step 2: Validate (Phase 2A) ──────────────────────────────────────────
     validate_config(cfg)
     print("[2/5] Base validation passed.")
+    dtc_data = _dtc_data_layout(cfg)
+    if dtc_data is not None:
+        # [EDS#388] The pools are Kconfig-sized; the generated uds_init.c stops
+        # the build (#error) if the configured values are smaller than these.
+        print(f"[2/5] DTC records: {len(dtc_data['snapshots'])} snapshot, "
+              f"{len(dtc_data['extdata'])} extended-data. The build needs "
+              f"CONFIG_EDS_DTC_SNAPSHOT_POOL_BYTES>={dtc_data['snapshot_pool_bytes']}, "
+              f"CONFIG_EDS_DTC_EXTDATA_POOL_BYTES>={dtc_data['extdata_pool_bytes']}, "
+              f"CONFIG_EDS_DTC_CAPTURE_MAX_BYTES>={dtc_data['capture_bytes']}.")
 
     # ── Step 2B: Safety validation (Phase 3) ─────────────────────────────────
     if safety_wrappers:

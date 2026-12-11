@@ -2,7 +2,7 @@
 tests/test_codegen_dtc_severity.py — DTC `severity` -> DTCSeverity byte (EDS#145).
 
 The byte is what ReadDTCInformation 0x08/0x09 report and 0x07/0x08 match
-(ISO 14229-1:2013 Annex D.3: bits 7-5 severity, bit 0 DTCClass_0). Before
+(ISO 14229-1:2026 Annex D.3: bits 7-5 severity, bit 0 DTCClass_0). Before
 EDS#145 the templates wrote 0x20 for check_at_next_halt and 0x40 for any other
 value, so every value but one was mislabelled and a typo was invisible.
 
@@ -57,7 +57,7 @@ _BASE = textwrap.dedent(
     """
 )
 
-# ISO 14229-1:2013 Table D.12 severity bit | Table D.13 DTCClass_0.
+# ISO 14229-1:2026 Annex D.3 (Tables D.10-D.12): severity bit | DTCClass_0.
 _EXPECTED = {
     "none":                         0x01,
     "maintenance_only":             0x21,

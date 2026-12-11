@@ -13,11 +13,15 @@
 
 #include "bms_sim.h"
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
 #include "uds_types.h"
 #include "did_handlers.h"
+#include "routine_handlers.h"
+#include "dtc_database.h"
+#include "uds_init.h"          /* dtc_extdata_app_read() [EDS#388] */
 
 /* Boot values */
 #define BMS_PACK_VOLTAGE_MV      (357120UL)  /* 8 groups x 12 cells x 3.72 V    */
@@ -34,6 +38,19 @@
 #define BMS_OV_MAX_MV            (4350U)
 #define BMS_UV_MIN_MV            (2500U)
 #define BMS_UV_MAX_MV            (3200U)
+
+/* [EDS#388] Cell-voltage monitor and its fault-injection routine (0xBBF0) */
+#define BMS_CELLS_PER_GROUP      (12U)
+#define BMS_SIM_OV_CELL_MV       (4300U)     /* above every OV threshold    */
+#define BMS_DTC_CELL_OV          (0xD10100UL)
+#define BMS_DTC_CELL_UV          (0xD10200UL)
+#define BMS_FAULT_CELL_OV        (0x0001U)   /* 0xD900 bit 0                */
+#define BMS_FAULT_CELL_UV        (0x0002U)   /* 0xD900 bit 1                */
+#define BMS_EXTDATA_TRIP_GROUP   (0x10U)     /* YAML dtc_extended_data      */
+#define BMS_STATUS_FAILED        ((uint8_t)(DTC_STATUS_TEST_FAILED \
+                                  | DTC_STATUS_TEST_FAILED_THIS_OPERATION_CYCLE \
+                                  | DTC_STATUS_PENDING_DTC | DTC_STATUS_CONFIRMED_DTC \
+                                  | DTC_STATUS_TEST_FAILED_SINCE_LAST_CLEAR))
 
 static struct {
     uint32_t pack_voltage_mV;
@@ -53,6 +70,9 @@ static struct {
     uint32_t full_charge_capacity_Wh;
     uint16_t ov_threshold_mV;
     uint16_t uv_threshold_mV;
+    uint8_t  ov_group;          /* 1-4: group above OV at the last check, 0 none */
+    uint8_t  uv_group;          /* 1-4: group below UV at the last check, 0 none */
+    bool     monitor_ran;       /* false until the first bms_sim_monitor()       */
 } s_bms;
 
 void bms_sim_init(void)
@@ -78,6 +98,99 @@ void bms_sim_init(void)
     s_bms.full_charge_capacity_Wh   = BMS_FULL_CAPACITY_WH;
     s_bms.ov_threshold_mV           = BMS_OV_THRESHOLD_MV;
     s_bms.uv_threshold_mV           = BMS_UV_THRESHOLD_MV;
+    s_bms.ov_group                  = 0U;
+    s_bms.uv_group                  = 0U;
+    s_bms.monitor_ran               = false;
+}
+
+/* ---------------------------------------------------------------------------
+ * [EDS#388] Cell-voltage monitor
+ *
+ * A DTC's records are captured inside dtc_database_set_status(), in the
+ * caller's thread, when testFailed rises: here the diag task, between two
+ * requests, so the snapshot DIDs' readers below see one consistent state.
+ * The first check after boot reports both results (a DTC restored from NVM
+ * with testFailed set gets the current result); after that only a change is
+ * reported, so an unchanged fault writes nothing to NVM.
+ * --------------------------------------------------------------------------- */
+
+static void report(uint32_t dtc, uint16_t flag, bool failed)
+{
+    dtc_entry_t e;
+    uint8_t     status;
+
+    if (s_bms.monitor_ran && (((s_bms.fault_flags & flag) != 0U) == failed)) {
+        return;                                 /* no change */
+    }
+    if (dtc_database_get_entry(dtc, &e) != UDS_STATUS_OK) {
+        return;
+    }
+    status = failed ? (uint8_t)(e.status_byte | BMS_STATUS_FAILED)
+                    : (uint8_t)(e.status_byte & (uint8_t)~DTC_STATUS_TEST_FAILED);
+    /* Refused while ControlDTCSetting is off: the flag stays as it was, so
+     * the next check reports again. */
+    if (dtc_database_set_status(dtc, status) == UDS_STATUS_OK) {
+        s_bms.fault_flags = failed ? (uint16_t)(s_bms.fault_flags | flag)
+                                   : (uint16_t)(s_bms.fault_flags & (uint16_t)~flag);
+    }
+}
+
+void bms_sim_monitor(void)
+{
+    uint8_t  i;
+    uint8_t  ov = 0U;
+    uint8_t  uv = 0U;
+
+    for (i = 0U; i < 4U; i++) {
+        uint16_t cell_mV = (uint16_t)(s_bms.cell_group_mV[i] / BMS_CELLS_PER_GROUP);
+        if ((ov == 0U) && (cell_mV > s_bms.ov_threshold_mV)) {
+            ov = (uint8_t)(i + 1U);
+        }
+        if ((uv == 0U) && (cell_mV < s_bms.uv_threshold_mV)) {
+            uv = (uint8_t)(i + 1U);
+        }
+    }
+    s_bms.ov_group = ov;
+    s_bms.uv_group = uv;
+    report(BMS_DTC_CELL_OV, BMS_FAULT_CELL_OV, ov != 0U);
+    report(BMS_DTC_CELL_UV, BMS_FAULT_CELL_UV, uv != 0U);
+    s_bms.monitor_ran = true;
+}
+
+/* Extended-data record 0x10 (content: app): the cell group that tripped.
+ * Called from report() above, inside dtc_database_set_status(). */
+uds_status_t dtc_extdata_app_read(uint32_t dtc_code, uint8_t record_number,
+                                  uint8_t *buf, uint16_t len)
+{
+    if (buf == NULL) { return UDS_STATUS_ERR_NULL_PTR; }
+    if ((record_number != BMS_EXTDATA_TRIP_GROUP) || (len != 1U)) {
+        return UDS_STATUS_ERR_INVALID_PARAM;
+    }
+    buf[0U] = (dtc_code == BMS_DTC_CELL_UV) ? s_bms.uv_group : s_bms.ov_group;
+    return UDS_STATUS_OK;
+}
+
+/* RID 0xBBF0 BMS_SimCellOvervoltage: cell group 1 above / back below OV. */
+uds_status_t routine_start_bms_simcellovervoltage(
+    const uint8_t *opt_buf, uint8_t opt_len,
+    uint8_t *result_buf, uint8_t result_buf_len, uint8_t *result_len)
+{
+    (void)opt_buf; (void)opt_len; (void)result_buf; (void)result_buf_len;
+    if (result_len == NULL) { return UDS_STATUS_ERR_NULL_PTR; }
+    s_bms.cell_group_mV[0U] = (uint16_t)(BMS_SIM_OV_CELL_MV * BMS_CELLS_PER_GROUP);
+    *result_len = 0U;
+    return UDS_STATUS_OK;
+}
+
+uds_status_t routine_stop_bms_simcellovervoltage(
+    const uint8_t *opt_buf, uint8_t opt_len,
+    uint8_t *result_buf, uint8_t result_buf_len, uint8_t *result_len)
+{
+    (void)opt_buf; (void)opt_len; (void)result_buf; (void)result_buf_len;
+    if (result_len == NULL) { return UDS_STATUS_ERR_NULL_PTR; }
+    s_bms.cell_group_mV[0U] = BMS_CELL_GROUP_MV;
+    *result_len = 0U;
+    return UDS_STATUS_OK;
 }
 
 /* ---------------------------------------------------------------------------

@@ -4,7 +4,7 @@
 #
 # ECU       : BMS_MainController
 # Version   : 1.0.0
-# Generated : 2026-11-21T07:44:35Z
+# Generated : 2026-12-11T09:31:38Z
 #
 # PURPOSE: Integration tests running against REAL COMPILED FIRMWARE.
 #
@@ -2360,7 +2360,7 @@ class TestFirmwareDtcInformation:
 #   ISO-TP frame → service_0x31.c → s_validate_routine_access()
 #   → routine_database_find() → callback → response encoding
 #
-# Routines under test (5 total):
+# Routines under test (6 total):
 #   RID 0xBB00  BMS_SelfTest
 #     session: UDS_SESSION_EXTENDED  security: 0
 #     support: start results#   RID 0xBB01  BMS_ForcePassiveBalance
@@ -2371,7 +2371,9 @@ class TestFirmwareDtcInformation:
 #     session: UDS_SESSION_PROGRAMMING  security: 1
 #     support: start#   RID 0xBB11  BMS_ClearFaultHistory
 #     session: UDS_SESSION_PROGRAMMING  security: 1
-#     support: start# =============================================================================
+#     support: start#   RID 0xBBF0  BMS_SimCellOvervoltage
+#     session: UDS_SESSION_EXTENDED  security: 0
+#     support: start stop# =============================================================================
 
 # Sub-function codes (ISO 14229-1 §13)
 _RC_SUBFN_START:   int = 0x01
@@ -2800,6 +2802,48 @@ class TestFirmwareRoutine_bms_clearfaulthistory:
         _unlock_level(firmware_bus, 1)
         pdu = firmware_bus.request(_rc_req(_RC_SUBFN_STOP, self.RID))
         _assert_nrc_rc(pdu, NRC_SUB_FUNCTION_NOT_SUPPORTED)
+
+
+class TestFirmwareRoutine_bms_simcellovervoltage:
+    """
+    SID 0x31 — RID 0xBBF0 BMS_SimCellOvervoltage
+
+    session: UDS_SESSION_EXTENDED  security_level: 0
+    support: start stop
+    All tests validate the full path through compiled firmware:
+    service_0x31.c → routine_database_find(0xBBF0) → callback
+    """
+
+    RID: int = 48112
+
+    def test_start_routine_happy_path(
+        self, firmware_bus: FirmwareIsoTpTransport
+    ) -> None:
+        """
+        startRoutine 0xBBF0 (BMS_SimCellOvervoltage) in UDS_SESSION_EXTENDED session → 0x71 0x01.
+
+        Verifies: session gate passes, RID found, start_cb executes, positive response.
+        ISO 14229-1 §13.3: response = [0x71, 0x01, RID_hi, RID_lo {, statusRecord}]
+        """
+        _enter_session(firmware_bus, SESSION_EXTENDED)
+        pdu = firmware_bus.request(_rc_req(_RC_SUBFN_START, self.RID))
+        _assert_positive_rc(pdu, _RC_SUBFN_START, self.RID)
+
+    def test_session_gate_default_session_nrc(
+        self, firmware_bus: FirmwareIsoTpTransport
+    ) -> None:
+        """
+        startRoutine 0xBBF0 in Default session → NRC 0x31.
+
+        Default session ordinal (1) < required UDS_SESSION_EXTENDED ordinal (3).
+        ISO 14229-1:2026 Figure 31 asks "RID supported in active session?"
+        and answers requestOutOfRange (0x31); EDS answers 0x31 since v1.20.0
+        (EDS#468 — it was 0x7F before, which Table 430 does not list here).
+        Firmware is in Default session at fixture startup — no session switch needed.
+        """
+        # Firmware starts in Default session — do NOT switch
+        pdu = firmware_bus.request(_rc_req(_RC_SUBFN_START, self.RID))
+        _assert_nrc_rc(pdu, NRC_REQUEST_OUT_OF_RANGE)
 
 
 class TestFirmwareRoutineControlEdgeCases:

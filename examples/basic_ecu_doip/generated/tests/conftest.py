@@ -4,7 +4,7 @@
 #
 # ECU       : BasicECU_DoIP
 # Version   : 1.6.0
-# Generated : 2026-11-21T08:03:43Z
+# Generated : 2026-12-11T09:43:57Z
 #
 # PURPOSE: pytest conftest — shared fixtures backed by xaloqi-tester.
 #
@@ -442,7 +442,7 @@ def _inline_handle(pdu: bytes, state: _InlineEcuState, verbose: bool) -> Optiona
             if suppress: return None
             return bytes(resp)
         if sub in (0x07, 0x08):
-            # EDS#145, ISO 14229-1:2013 §11.3.1.8/9: match iff (status & statusMask)
+            # EDS#145, ISO 14229-1:2026 §11.3.1.8/9: match iff (status & statusMask)
             # and (DTCSeverity & severityMask) are both non-zero.
             if len(pdu) != 4: return nrc(0x19, 0x13)
             sev_mask = pdu[2]; st_mask = pdu[3] & _DTC_AVAILABILITY_MASK

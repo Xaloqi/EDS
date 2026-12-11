@@ -5,7 +5,7 @@
  *
  * ECU       : CanFdEcu
  * Version   : 1.0.0
- * Generated : 2026-11-02T08:21:02Z
+ * Generated : 2026-12-11T09:43:51Z
  *
  * PURPOSE: Per-example DTC table, exposed as an X-macro list so any
  *          translation unit that already links against this example's
@@ -50,7 +50,7 @@
 
 /*
  * X-macro list of this example's DTCs: (code, severity byte, description).
- * Severity byte: ISO 14229-1:2013 Annex D.3 (tools/codegen.py
+ * Severity byte: ISO 14229-1:2026 Annex D.3 (tools/codegen.py
  * _DTC_SEVERITY_BYTES, EDS#145): e.g. 0x41 = check_at_next_halt.
  * Invoke as GEN_DTC_TABLE(X) with X(code, severity, desc) defined by the
  * caller; #undef X immediately after use.

@@ -2720,6 +2720,28 @@ jobs:
           sudo ip link set up zcan0
           python3 EDS/scripts/smoke_bms_ecu.py build/zephyr/zephyr.exe zcan0
 
+      # EDS#388: the same example with NVS on the flash simulator, so the DTC
+      # records survive the script's kill and restart.
+      - name: West build — native_sim, SocketCAN + NVS on the flash simulator
+        env:
+          ZEPHYR_TOOLCHAIN_VARIANT: host
+        run: |
+          B="${GITHUB_WORKSPACE}/EDS/boards/native_sim"
+          X="${GITHUB_WORKSPACE}/EDS/examples/bms_ecu/boards/native_sim"
+          west build \
+            --pristine \
+            -d build-nvs \
+            -b native_sim \
+            EDS/examples/bms_ecu \
+            -- \
+            -DDIAG_SKIP_CODEGEN=ON \
+            "-DEXTRA_CONF_FILE=${B}/native_sim.conf;${B}/native_sim_realcan.conf;${X}/native_sim_nvs.conf" \
+            "-DDTC_OVERLAY_FILE=${B}/native_sim.overlay;${B}/native_sim_realcan.overlay"
+          test -f build-nvs/zephyr/zephyr.exe
+
+      - name: Runtime check — DTC snapshot / extended-data records, power cut, clear (EDS#388)
+        run: python3 EDS/scripts/e2e_dtc_records.py build-nvs/zephyr/zephyr.exe zcan0
+
   # ──────────────────────────────────────────────────────────────────────────
   # Job: example-robot-permanent-dtc
   #

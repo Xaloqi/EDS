@@ -4,7 +4,7 @@
 #
 # ECU       : BMS_MainController
 # Version   : 1.0.0
-# Generated : 2026-11-21T08:03:44Z
+# Generated : 2026-12-11T09:31:38Z
 #
 # PURPOSE: UDS service-level and ISO-TP transport tests derived from
 #          diagnostics_config.yaml.
@@ -792,12 +792,13 @@ class TestNegativeResponseMatrix:
 # Uses the built-in _EcuSimulator._rc() handler — no harness binary required.
 # Runs in simulator mode (--can-interface=simulator) in CI.
 #
-# Routines under test (5):
+# Routines under test (6):
 #   0xBB00  BMS_SelfTest  session=extended  security=0
 #   0xBB01  BMS_ForcePassiveBalance  session=extended  security=1
 #   0xBB02  BMS_ContactorFunctionalTest  session=extended  security=1
 #   0xBB10  BMS_ResetSoCToFullCharge  session=programming  security=1
 #   0xBB11  BMS_ClearFaultHistory  session=programming  security=1
+#   0xBBF0  BMS_SimCellOvervoltage  session=extended  security=0
 # =============================================================================
 
 
@@ -904,6 +905,23 @@ class TestRoutineControl:
         assert pdu[2] == 187
         assert pdu[3] == 17
 
+    def test_start_bms_simcellovervoltage(self, uds_bus: IsoTpTransport) -> None:
+        """
+        startRoutine 0xBBF0 (BMS_SimCellOvervoltage) → 0x71 0x01 0xBBF0.
+
+        Requires extended session.
+        """
+        _session(uds_bus, SESSION_EXTENDED)
+        pdu = uds_bus.request(bytes([SID_ROUTINE_CONTROL, 0x01,
+                                     187, 240]))
+        assert pdu is not None, "No response"
+        assert pdu[0] == 0x71, (
+            f"Expected 0x71 (positive RC), got 0x{pdu[0]:02X}: {pdu.hex(' ')}"
+        )
+        assert pdu[1] == 0x01
+        assert pdu[2] == 187
+        assert pdu[3] == 240
+
     # ── Session gate ────────────────────────────────────────────────────────
 
     def test_bms_selftest_session_gate(self, uds_bus: IsoTpTransport) -> None:
@@ -983,6 +1001,23 @@ class TestRoutineControl:
         _session(uds_bus, SESSION_DEFAULT)
         pdu = uds_bus.request(bytes([SID_ROUTINE_CONTROL, 0x01,
                                      187, 17]))
+        assert pdu is not None
+        assert pdu[0] == SID_NEGATIVE_RESPONSE
+        # ISO 14229-1:2026 Figure 31: RID not supported in the active session
+        # -> requestOutOfRange. EDS answers 0x31 since v1.20.0 (EDS#468).
+        assert pdu[2] == NRC_REQUEST_OUT_OF_RANGE, (
+            f"Expected NRC 0x31, got 0x{pdu[2]:02X}"
+        )
+
+    def test_bms_simcellovervoltage_session_gate(self, uds_bus: IsoTpTransport) -> None:
+        """
+        0xBBF0 (BMS_SimCellOvervoltage) in Default session → NRC 0x31.
+
+        Default ordinal (1) < required extended ordinal (3).
+        """
+        _session(uds_bus, SESSION_DEFAULT)
+        pdu = uds_bus.request(bytes([SID_ROUTINE_CONTROL, 0x01,
+                                     187, 240]))
         assert pdu is not None
         assert pdu[0] == SID_NEGATIVE_RESPONSE
         # ISO 14229-1:2026 Figure 31: RID not supported in the active session

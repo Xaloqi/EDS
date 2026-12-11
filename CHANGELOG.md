@@ -30,11 +30,24 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   `uds_io_control_set_end_notify()` callback, because there is no request to answer. At most `EDS_IO_CONTROL_MAX_DIDS`
   (default 16) DIDs are tracked; a request that would exceed it is NRC 0x22 before your callback runs. Your callback must
   put the output back into a state the application keeps safe: bringing the actual output back is still yours.
+- **DTC records in YAML** (#388): `dtc_snapshots` (name, record number, `update: latest|first`, DIDs),
+  `dtc_extended_data` (record number, `content: occurrence_counter|app`, length), `dtc_data_persist` and per-DTC
+  `snapshots:` / `extended_data:` lists. Codegen builds the layout, packs both pools and refuses at generation time what
+  `dtc_data_store_set_layout()` would refuse at boot, plus unknown names, keys and DIDs (INTEGRATION_GUIDE §1.4). The
+  generated `uds_init.c` registers it (Step 5.4) and stops the build with `#error` when the Kconfig pools or the
+  capture buffer are smaller than the layout needs; codegen prints the values. A `content: app` record needs your
+  `dtc_extdata_app_read()` (declared in `uds_init.h`). `examples/bms_ecu` declares a pack snapshot and an occurrence
+  counter on every DTC, and a cell snapshot plus the tripping cell group on the two cell-voltage DTCs; its 100 ms
+  monitor sets them, and the new simulation routine 0xBBF0 pushes cell group 1 over the OV threshold.
+  `scripts/e2e_dtc_records.py` (CI: the bms_ecu job) reads the records, kills and restarts the ECU and reads them again.
+- **native_sim with `CONFIG_NVS=y` keeps NVM in the flash simulator** (`cmake/eds_nvm_backend.cmake`,
+  `platform/zephyr/eds_nvm_diag_nvs.c`: NVS on `storage_partition`, `./flash.bin`) instead of the RAM mock, for the
+  examples that use `eds_select_nvm_backend()`; `examples/bms_ecu/boards/native_sim/native_sim_nvs.conf` turns it on.
 - **DTC snapshot and extended-data records** (#388; ReadDTCInformation 0x03, 0x04 and 0x06 now carry data, #145).
   New `config/dtc_data_store.c` / `.h` (**add it to your build** if you list the stack's sources yourself;
   `cmake/eds_service_sources.cmake` and INTEGRATION_GUIDE have it). Off by default, with no RAM and no code: set
   `CONFIG_EDS_DTC_SNAPSHOT_POOL_BYTES` / `CONFIG_EDS_DTC_EXTDATA_POOL_BYTES` and register a layout with
-  `dtc_data_store_set_layout()` (by hand for now; codegen from YAML follows). On testFailed 0→1,
+  `dtc_data_store_set_layout()` (or declare it in YAML, below). On testFailed 0→1,
   `dtc_database_set_status()` reads the DTC's snapshot DIDs and the extended-data callback **in the calling (monitor)
   thread, before the DTC lock**, then stores them with the status in one critical section: a snapshot DID's
   `read_cb` must be safe to call from that thread (INTEGRATION_GUIDE §1.4). Snapshots update `latest` or `first`;
