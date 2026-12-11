@@ -10,6 +10,9 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **The stack serves DID 0xFF00 UDSVersionDataIdentifier** (#651): `03 00 00 00` in every session, naming the
+  ISO 14229-1 edition (2026) EDS implements. It is not a conformance claim. If you registered `0xFF00` by hand
+  (`did_database_register()`), the stack's value now answers instead of yours.
 - **Programming fingerprint, DID 0xF184** (#651): YAML `programming.fingerprint` (`write_did`, `length`,
   `security_level`). `2E <write_did>` in the programming session latches the bytes in RAM; `0x37` accepting a download
   (per-block verify, image policy) commits them to NVM (`NVM_KEY_SW_FINGERPRINT` 0x000A, a new key: no schema bump);

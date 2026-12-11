@@ -90,7 +90,7 @@ uds_status_t uds_fingerprint_configure(const uds_fingerprint_cfg_t *cfg)
     if ((cfg->length == 0U) || (cfg->length > (uint8_t)EDS_FINGERPRINT_MAX_BYTES)
             || (cfg->write_did == (uint16_t)UDS_CORE_DID_SW_FINGERPRINT)
             || (cfg->write_did == (uint16_t)UDS_CORE_DID_ACTIVE_SESSION)
-            || (cfg->write_did == (uint16_t)0xFF00U)) {
+            || (cfg->write_did == (uint16_t)UDS_CORE_DID_UDS_VERSION)) {
         return UDS_STATUS_ERR_INVALID_PARAM;
     }
     s_fp_cfg = *cfg;
@@ -194,6 +194,7 @@ bool uds_fingerprint_latched(void)
 bool uds_core_did_serves(uint16_t did_id)
 {
     return (did_id == (uint16_t)UDS_CORE_DID_ACTIVE_SESSION)
+        || (did_id == (uint16_t)UDS_CORE_DID_UDS_VERSION)
         || (s_fp_configured && (did_id == (uint16_t)UDS_CORE_DID_SW_FINGERPRINT));
 }
 
@@ -221,6 +222,19 @@ uds_status_t uds_core_did_read(
         }
         (void)memcpy(buf, s_fp_committed, (size_t)s_fp_cfg.length);
         *out_len = (uint16_t)s_fp_cfg.length;
+        return UDS_STATUS_OK;
+    }
+    if (did_id == (uint16_t)UDS_CORE_DID_UDS_VERSION) {
+        /* [EDS#651] major, minor, revision, 0 of the ISO 14229-1 edition the
+         * stack implements (2026). It names the edition; it is not a
+         * conformance claim. */
+        static const uint8_t s_uds_version[4] = { 0x03U, 0x00U, 0x00U, 0x00U };
+
+        if (buf_len < (uint16_t)sizeof(s_uds_version)) {
+            return UDS_STATUS_ERR_BUFFER_OVERFLOW;
+        }
+        (void)memcpy(buf, s_uds_version, sizeof(s_uds_version));
+        *out_len = (uint16_t)sizeof(s_uds_version);
         return UDS_STATUS_OK;
     }
     if (buf_len < (uint16_t)1U) {

@@ -20,8 +20,10 @@
  *                    programming.fingerprint) [EDS#651]: the fingerprint
  *                    of the last COMPLETED download, from NVM, or the
  *                    configured length of 0x00 before any.
- *          Reserved for later (codegen already refuses a YAML entry):
- *            0xFF00  UDSVersionDataIdentifier
+ *            0xFF00  UDSVersionDataIdentifier  4 bytes, 03 00 00 00: the ISO
+ *                    14229-1 edition the stack implements (2026), every
+ *                    session, no SecurityAccess, read only. It names the
+ *                    edition; it is not a conformance claim [EDS#651].
  *
  *          The programming fingerprint [EDS#651, identification-DIDs note
  *          §4.2]: the tester writes it with 0x2E to the configured write
@@ -56,6 +58,9 @@ extern "C" {
 /** ApplicationSoftwareFingerprint (ISO 14229-1:2026 Annex C; content and
  *  format are the vehicle manufacturer's: EDS stores the bytes as written). */
 #define UDS_CORE_DID_SW_FINGERPRINT    (0xF184U)
+
+/** UDSVersionDataIdentifier (ISO 14229-1:2026 Annex C). */
+#define UDS_CORE_DID_UDS_VERSION       (0xFF00U)
 
 #if !defined(EDS_FINGERPRINT_MAX_BYTES) && defined(CONFIG_EDS_FINGERPRINT_MAX_BYTES)
 #define EDS_FINGERPRINT_MAX_BYTES  (CONFIG_EDS_FINGERPRINT_MAX_BYTES)

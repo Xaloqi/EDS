@@ -308,8 +308,9 @@ dtcs:
 
 **Identification DIDs the stack serves itself (EDS#651).** `0xF186` ActiveDiagnosticSession is answered by
 `core/uds_core_dids.c`: one byte, the active session as `10` numbers it, in every session, no SecurityAccess, read
-only. Do not declare it in `dids`: codegen refuses a YAML entry for `0xF186`, `0xF184` and `0xFF00` (the stack will
-serve `0xFF00` in a later release). If you list the stack's source files yourself, add `core/uds_core_dids.c`. The other
+only. `0xFF00` UDSVersionDataIdentifier is answered the same way: `03 00 00 00`, naming the ISO 14229-1 edition (2026)
+the stack implements. It is not a conformance claim. Do not declare any of them in `dids`: codegen refuses a YAML entry
+for `0xF186`, `0xF184` and `0xFF00`. If you list the stack's source files yourself, add `core/uds_core_dids.c`. The other
 `0xF180`–`0xF19F` identification DIDs stay in your YAML. Codegen checks two formats: the date DIDs (`0xF18B`, `0xF199`,
 `0xF19B`, `0xF19D`) must be year-month-day in unsigned numeric, ASCII or BCD (at least 3 bytes; a `default_value` needs
 month 1–12 and day 1–31, the year is not checked), and `0xF18F` (RxSWIN) must hold entries of
@@ -396,7 +397,7 @@ target_sources(app PRIVATE
     ${EDS_ROOT}/core/uds_session_stats.c
     ${EDS_ROOT}/core/uds_security_nvm.c
     ${EDS_ROOT}/core/uds_periodic.c                       # periodic scheduler (SID 0x2A)
-    ${EDS_ROOT}/core/uds_core_dids.c                      # DIDs the stack serves itself (0xF186)
+    ${EDS_ROOT}/core/uds_core_dids.c                      # DIDs the stack serves itself (0xF186, 0xF184, 0xFF00)
     ${EDS_ROOT}/core/uds_io_control.c                     # I/O control state + hand-back (SID 0x2F, EDS#654)
     ${EDS_ROOT}/core/uds_exec.c                           # diagnostic executor (EDS#197)
 
