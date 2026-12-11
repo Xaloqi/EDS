@@ -25,6 +25,7 @@
 #include "uds_flash_ops.h"
 #include "zephyr_flash_ops.h"
 #include "zephyr_wdt.h"
+#include "uds_core_dids.h"
 
 /* zephyr_flash_ops.c feeds the watchdog while it erases; none is set here. */
 uds_status_t diag_wdt_feed(diag_wdt_t *wdt)
@@ -62,6 +63,18 @@ uds_status_t uds_server_defer(uds_server_ctx_t *ctx, const uds_pending_job_t *jo
 void uds_server_pending_release(uds_server_ctx_t *ctx)
 {
 	ARG_UNUSED(ctx);
+}
+
+/* [EDS#651] 0x34 drops and 0x37 commits a latched programming fingerprint
+ * (core/uds_core_dids.c, not linked here). No fingerprint is configured in
+ * this test, so both are no-ops, as they are in the real module. */
+void uds_fingerprint_drop(void)
+{
+}
+
+uds_status_t uds_fingerprint_commit(void)
+{
+	return UDS_STATUS_OK;
 }
 
 #define IMG_SIZE     (64U * 1024U + 100U)   /* ends in a partial chunk for 0x37 */
