@@ -79,6 +79,19 @@
  *     Request : [0x19, 0x15]
  *     Response: [0x59, 0x15, availabilityMask, {dtc3B, statusByte}...]
  *     Returns DTCs marked permanent (is_permanent == true).
+ *   0x16 — reportDTCExtDataRecordByRecordNumber [EDS#145]
+ *     Request : [0x19, 0x16, recordNumber (0x00-0xEF)]
+ *     Response: [0x59, 0x16, recordNumber, {dtc3B, statusByte, data}...]
+ *
+ *   0x1A — reportSupportedDTCExtDataRecord [EDS#145]
+ *     Request : [0x19, 0x1A, recordNumber (0x01-0xFD)]
+ *     Response: [0x59, 0x1A, availabilityMask, {recordNumber, {dtc3B, statusByte}...}?]
+ *
+ *     0x16 and 0x1A are served only when the store layout has extended-data
+ *     records; otherwise NRC 0x12, as before. 0x05 is not served (NRC 0x12):
+ *     EDS keeps no stored-data records separate from its snapshot records,
+ *     and the two are separate number spaces (§11.3.1.6).
+ *
  *   0x55 — reportWWHOBDDTCWithPermanentStatus (ISO 14229-1:2026 §11.3.1.22,
  *          request Table 315, response Table 333, NRC Table 336) [EDS#602]
  *     Request : [0x19, 0x55, FunctionalGroupIdentifier]
@@ -100,9 +113,10 @@
  * DTC FORMAT IDENTIFIER:
  *   0x01 = ISO 14229-1 DTC format (used in reportNumberOfDTC response).
  *
- * CITATIONS FOR 0x07-0x0E [EDS#145]: checked against ISO 14229-1:2013, the
- * edition available when they were written, and cited with that edition's
- * clause and table numbers. Not yet checked against the 2026 text.
+ * CITATIONS FOR 0x07-0x0E [EDS#145]: written against ISO 14229-1:2013 and
+ * now cited with the 2026 edition's clause and table numbers (the founder's
+ * 2026 check of 2026-12-09, January scoping note §5.1 A6; DTCSeverity Annex
+ * D.3, §5.1 B1: unchanged in substance).
  *
  * SESSION REQUIREMENT (ISO 14229-1:2026 §9.2.1 Table 22):
  *   Available in all diagnostic sessions.
@@ -139,6 +153,8 @@
 #define SVC_0x19_SUBFN_REPORT_MOST_RECENT_CONFIRMED  (0x0EU)
 #define SVC_0x19_SUBFN_REPORT_FAULT_DETECTION_CTR    (0x14U)
 #define SVC_0x19_SUBFN_REPORT_DTC_PERMANENT_STATUS   (0x15U)
+#define SVC_0x19_SUBFN_REPORT_EXT_DATA_BY_REC        (0x16U)
+#define SVC_0x19_SUBFN_REPORT_SUPPORTED_EXT_DATA_REC (0x1AU)
 #define SVC_0x19_SUBFN_REPORT_WWHOBD_DTC_PERMANENT    (0x55U)
 
 /** suppressPosRspMsgIndicationBit mask for sub-function byte. */
@@ -185,8 +201,8 @@
  *  "failed" and is not reported. */
 #define SVC_0x19_FDC_MAX_PREFAILED                    (126)
 
-/** [EDS#145] DTCFunctionalUnit: "implementation specific" (ISO 14229-1:2013
- *  §11.3.3.2, DTCAndSeverityRecord). EDS has no per-DTC field for it yet, so
+/** [EDS#145] DTCFunctionalUnit: "implementation specific" (ISO 14229-1, the
+ *  DTCAndSeverityRecord of the 0x08/0x09 response, 2026 Table 325). EDS has no per-DTC field for it yet, so
  *  every DTC reports 0x00. */
 #define SVC_0x19_DTC_FUNCTIONAL_UNIT                  (0x00U)
 
@@ -195,6 +211,12 @@
 
 /** [EDS#451] "All records" DTCSnapshot / DTCExtendedData record numbers. */
 #define SVC_0x19_RECORD_ALL                           (0xFFU)
+
+/** [EDS#145] Request ranges of 0x16 (0x00-0xEF) and 0x1A (0x01-0xFD),
+ *  ISO 14229-1:2026, January scoping note §5.1 A2. */
+#define SVC_0x19_0x16_RECORD_MAX                      (0xEFU)
+#define SVC_0x19_0x1A_RECORD_MIN                      (0x01U)
+#define SVC_0x19_0x1A_RECORD_MAX                      (0xFDU)
 
 /* [EDS#451] Every implemented sub-function has a fixed request length
  * (ISO 14229-1:2026 Tables 302-308); a longer or shorter one is NRC 0x13.
@@ -453,20 +475,17 @@ static uds_status_t handle_report_dtc_snapshot_id(
     return UDS_STATUS_OK;
 }
 
-/* [EDS#388] Append one stored snapshot record of 0x04:
- * [recNo, numberOfIdentifiers, {DID(2), data}...] (Table 322). */
-static uds_status_t append_snapshot_record(uds_msg_buf_t *resp,
-                                           const dtc_snapshot_layout_t *l,
-                                           const uint8_t *data)
+/* [EDS#388] Append a stored snapshot's identifiers:
+ * [numberOfIdentifiers, {DID(2), data}...] (Table 322). */
+static uds_status_t append_snapshot_ids(uds_msg_buf_t *resp,
+                                        const dtc_snapshot_layout_t *l,
+                                        const uint8_t *data)
 {
     uds_status_t status;
-    uint8_t      hdr[2];
     uint16_t     pos = 0U;
     uint8_t      d;
 
-    hdr[0] = l->record_number;
-    hdr[1] = l->did_count;
-    status = append_bytes(resp, hdr, 2U);
+    status = append_bytes(resp, &l->did_count, 1U);
     for (d = 0U; (d < l->did_count) && (status == UDS_STATUS_OK); d++) {
         const did_entry_t *e = did_database_find(l->dids[d]);
         uint8_t did[2];
@@ -483,6 +502,16 @@ static uds_status_t append_snapshot_record(uds_msg_buf_t *resp,
         pos = (uint16_t)(pos + e->data_length);
     }
     return status;
+}
+
+/* [EDS#388] One stored snapshot record of 0x04: [recordNumber, ids...]. */
+static uds_status_t append_snapshot_record(uds_msg_buf_t *resp,
+                                           const dtc_snapshot_layout_t *l,
+                                           const uint8_t *data)
+{
+    uds_status_t status = append_bytes(resp, &l->record_number, 1U);
+
+    return (status == UDS_STATUS_OK) ? append_snapshot_ids(resp, l, data) : status;
 }
 
 /**
@@ -598,16 +627,139 @@ static uds_status_t handle_report_dtc_ext_data_by_dtc(
 }
 
 /**
+ * 0x16 — reportDTCExtDataRecordByRecordNumber [EDS#145]
+ *
+ * Request : [0x19, 0x16, recordNumber 0x00-0xEF]           (Table 309)
+ * Response: [0x59, 0x16, recordNumber, {dtc3B, statusByte, data}...] (Table 327)
+ *
+ * Every DTC that has extended-data record `recordNumber`
+ * stored, in layout order. A number no DTC has, or one above 0xEF, is NRC
+ * 0x31; a supported number with nothing stored answers the record number
+ * alone. No extended-data records in the layout: NRC 0x12, as before.
+ */
+static uds_status_t handle_report_ext_data_by_record(
+    const uds_msg_buf_t *req,
+    uds_msg_buf_t       *resp)
+{
+    uds_status_t status;
+    uint8_t      rec;
+    uint16_t     count;
+    uint16_t     i;
+    bool         supported = false;
+    uint8_t      data[EDS_DTC_CAPTURE_MAX_BYTES];
+
+    count = dtc_data_store_extdata_count();
+    if (count == 0U) {
+        return UDS_STATUS_ERR_SUBFUNCTION_NOT_SUP;
+    }
+    status = s_exact_len(req, (uint16_t)3U);
+    if (status != UDS_STATUS_OK) { return status; }
+    rec = req->data[2];
+    if (rec > (uint8_t)SVC_0x19_0x16_RECORD_MAX) {
+        return UDS_STATUS_ERR_REQUEST_OUT_OF_RANGE;
+    }
+
+    status = uds_service_write_pos_sid((uint8_t)UDS_SID_READ_DTC_INFO, resp);
+    if (status != UDS_STATUS_OK) { return status; }
+    resp->data[1] = (uint8_t)SVC_0x19_SUBFN_REPORT_EXT_DATA_BY_REC;
+    resp->data[2] = rec;
+    resp->length  = (uint16_t)3U;
+
+    for (i = 0U; i < count; i++) {
+        const dtc_extdata_layout_t *l = dtc_data_store_extdata_at(i);
+        dtc_entry_t entry;
+        bool        stored = false;
+
+        if ((l == NULL) || (l->record_number != rec)) {
+            continue;
+        }
+        supported = true;
+        if ((dtc_data_store_read_extdata(i, data, (uint16_t)sizeof(data), &stored)
+                != UDS_STATUS_OK) || !stored
+                || (dtc_database_get_entry(l->dtc_code, &entry) != UDS_STATUS_OK)) {
+            continue;
+        }
+        status = append_dtc3(resp, l->dtc_code);
+        if (status == UDS_STATUS_OK) { status = append_bytes(resp, &entry.status_byte, 1U); }
+        if (status == UDS_STATUS_OK) { status = append_bytes(resp, data, l->length); }
+        if (status != UDS_STATUS_OK) { return status; }
+    }
+
+    if (!supported) {
+        resp->length = 0U;
+        return UDS_STATUS_ERR_REQUEST_OUT_OF_RANGE;
+    }
+    return UDS_STATUS_OK;
+}
+
+/**
+ * 0x1A — reportSupportedDTCExtDataRecord [EDS#145]
+ *
+ * Request : [0x19, 0x1A, recordNumber 0x01-0xFD]                    (Table 313)
+ * Response: [0x59, 0x1A, availabilityMask, {recordNumber, {dtc3B, statusByte}...}?]
+ *                                                                   (Table 331)
+ *
+ * Every DTC whose layout has extended-data record
+ * `recordNumber`, stored or not, with its status. The record number is in
+ * the response only if at least one DTC supports it; otherwise the answer is
+ * the availability mask alone. 0x00, 0xFE and 0xFF are outside the request
+ * range: NRC 0x31. No extended-data records in the layout: NRC 0x12.
+ */
+static uds_status_t handle_report_supported_ext_data_record(
+    const uds_msg_buf_t *req,
+    uds_msg_buf_t       *resp)
+{
+    uds_status_t status;
+    uint8_t      rec;
+    uint16_t     count;
+    uint16_t     i;
+
+    count = dtc_data_store_extdata_count();
+    if (count == 0U) {
+        return UDS_STATUS_ERR_SUBFUNCTION_NOT_SUP;
+    }
+    status = s_exact_len(req, (uint16_t)3U);
+    if (status != UDS_STATUS_OK) { return status; }
+    rec = req->data[2];
+    if ((rec < (uint8_t)SVC_0x19_0x1A_RECORD_MIN) || (rec > (uint8_t)SVC_0x19_0x1A_RECORD_MAX)) {
+        return UDS_STATUS_ERR_REQUEST_OUT_OF_RANGE;
+    }
+
+    status = uds_service_write_pos_sid((uint8_t)UDS_SID_READ_DTC_INFO, resp);
+    if (status != UDS_STATUS_OK) { return status; }
+    resp->data[1] = (uint8_t)SVC_0x19_SUBFN_REPORT_SUPPORTED_EXT_DATA_REC;
+    resp->data[2] = (uint8_t)SVC_0x19_STATUS_AVAILABILITY_MASK;
+    resp->length  = (uint16_t)3U;
+
+    for (i = 0U; i < count; i++) {
+        const dtc_extdata_layout_t *l = dtc_data_store_extdata_at(i);
+        dtc_entry_t entry;
+
+        if ((l == NULL) || (l->record_number != rec)
+                || (dtc_database_get_entry(l->dtc_code, &entry) != UDS_STATUS_OK)) {
+            continue;
+        }
+        if (resp->length == 3U) {
+            status = append_bytes(resp, &rec, 1U);
+            if (status != UDS_STATUS_OK) { return status; }
+        }
+        status = append_dtc_record(resp, l->dtc_code, entry.status_byte);
+        if (status != UDS_STATUS_OK) { return status; }
+    }
+    return UDS_STATUS_OK;
+}
+
+/**
  * 0x07 — reportNumberOfDTCBySeverityMaskRecord [EDS#145]
  * 0x08 — reportDTCBySeverityMaskRecord          [EDS#145]
  *
- * Request : [0x19, subFn, DTCSeverityMask, DTCStatusMask]   (Table 260)
+ * Request : [0x19, subFn, DTCSeverityMask, DTCStatusMask]   (Table 306)
  * Response 0x07: [0x59, 0x07, availabilityMask, formatID, countHB, countLB]
- *                (Table 271)
+ *                (Table 319)
  * Response 0x08: [0x59, 0x08, availabilityMask,
- *                 {severity, functionalUnit, dtc3B, statusByte}...]  (Table 277)
+ *                 {severity, functionalUnit, dtc3B, statusByte}...]  (Table 325)
  *
- * ISO 14229-1:2013 §11.3.1.8 (0x07) and §11.3.1.9 (0x08): a DTC matches if
+ * ISO 14229-1:2026 §11.3.1.8 (0x07) and §11.3.1.9 (0x08): a DTC matches if
  * ((statusOfDTC & DTCStatusMask) != 0) && ((DTCSeverity & DTCSeverityMask)
  * != 0), using only the status bits the server supports. No match: count 0
  * (0x07) or no records after the availability mask (0x08).
@@ -687,14 +839,14 @@ static uds_status_t handle_report_by_severity_mask(
 /**
  * 0x09 — reportSeverityInformationOfDTC [EDS#145]
  *
- * Request : [0x19, 0x09, dtcHB, dtcMB, dtcLB]                   (Table 261)
+ * Request : [0x19, 0x09, dtcHB, dtcMB, dtcLB]                   (Table 307)
  * Response: [0x59, 0x09, availabilityMask,
  *            severity, functionalUnit, dtcHB, dtcMB, dtcLB, statusByte]
- *                                                               (Table 277)
+ *                                                               (Table 325)
  *
- * ISO 14229-1:2013 §11.3.1.10: exact match on the DTC number. A DTC the
- * server does not support is NRC 0x31 (Table 286: "a DTCMaskRecord that was
- * not recognized"), as 0x04 and 0x06 already answer.
+ * ISO 14229-1:2026 §11.3.1.10: exact match on the DTC number. A DTC the
+ * server does not support is NRC 0x31 (Table 336), as 0x04 and 0x06 already
+ * answer.
  */
 static uds_status_t handle_report_severity_info_of_dtc(
     const uds_msg_buf_t *req,
@@ -734,10 +886,10 @@ static uds_status_t handle_report_severity_info_of_dtc(
  * 0x0D — reportMostRecentTestFailedDTC
  * 0x0E — reportMostRecentConfirmedDTC
  *
- * Request : [0x19, subFn]                                       (Table 262)
- * Response: [0x59, subFn, availabilityMask, {dtc3B, statusByte}?] (Table 272)
+ * Request : [0x19, subFn]                                       (Table 308)
+ * Response: [0x59, subFn, availabilityMask, {dtc3B, statusByte}?] (Table 320)
  *
- * ISO 14229-1:2013 §11.3.1.12 (0x0B/0x0D) and §11.3.1.13 (0x0C/0x0E): the
+ * ISO 14229-1:2026 §11.3.1.12 (0x0B/0x0D) and §11.3.1.13 (0x0C/0x0E): the
  * recorded DTC with its current status; nothing after the availability mask
  * if no DTC has failed / been confirmed since the last clear. The record is
  * independent of aging, so it is reported whatever the DTC's status now is.
@@ -1102,6 +1254,12 @@ uds_status_t uds_service_0x19_handler(
 
         case SVC_0x19_SUBFN_REPORT_WWHOBD_DTC_PERMANENT:
             return handle_report_wwhobd_dtc_permanent_status(req, resp);
+
+        case SVC_0x19_SUBFN_REPORT_EXT_DATA_BY_REC:
+            return handle_report_ext_data_by_record(req, resp);
+
+        case SVC_0x19_SUBFN_REPORT_SUPPORTED_EXT_DATA_REC:
+            return handle_report_supported_ext_data_record(req, resp);
 
         default:
             return UDS_STATUS_ERR_SUBFUNCTION_NOT_SUP;

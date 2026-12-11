@@ -45,6 +45,15 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   backend. 0x04/0x06: a supported record not yet captured answers the DTCAndStatusRecord alone, any other record
   number is NRC 0x31, 0x06 `0xFE` is NRC 0x31 (no OBD records); responses are bounded when the layout is registered,
   so there is no NRC 0x14. Without a layout, 0x19 answers exactly as before.
+- **ReadDTCInformation 0x16 and 0x1A** (#145), with an extended-data layout (#388): 0x16
+  reportDTCExtDataRecordByRecordNumber lists the DTCs that have an extended-data record stored (request range
+  0x00-0xEF); 0x1A reportSupportedDTCExtDataRecord lists the DTCs whose layout has a record, stored or not (request
+  range 0x01-0xFD). A number no DTC has is NRC 0x31; a supported number with nothing stored answers the record number
+  alone (0x1A: the availability mask alone if no DTC has it). Without extended-data records in the layout both stay
+  NRC 0x12, as before. EDS now serves 18 sub-functions: 0x01-0x04, 0x06-0x0E, 0x14-0x16, 0x1A, 0x55. Not served:
+  0x05 (EDS keeps no stored-data records separate from its snapshot records, a separate number space in ISO
+  14229-1:2026; record 0x00 is legislated), 0x17-0x19 (user-defined memory), 0x42 (WWH-OBD), 0x56 (readiness groups);
+  0x0F-0x13 are not defined in the 2026 edition.
 - **`io_control: true` on a YAML DID** (`source: app`, non-default session, write level 0 or 1, explicit `data_length`)
   generates `DID_ACCESS_IO_CONTROL` and the prototype `did_io_control_<name>()`. Until now a YAML DID could not be
   I/O-controllable, so every generated example answered 0x2F with NRC 0x31. `examples/robot_joint_controller_ecu` gets
@@ -60,6 +69,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- **0x19 0x07-0x0E and the DTCSeverity encoding cite ISO 14229-1:2026** clause and table numbers instead of 2013
+  (code comments and test messages; no behaviour change).
 - **Behaviour change: SID 0x14 ClearDiagnosticInformation is accepted in the default session** (#724). The default
   access table refused it there with NRC 0x7F; ISO 14229-1:2026 Table 22 allows it in every session, and the service
   header already said so. A project that wants the stricter rule keeps it in its own access table

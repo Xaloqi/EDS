@@ -255,6 +255,23 @@ static bool check_per_dtc(const dtc_data_store_layout_t *layout, uint32_t dtc_co
         && (rsp_06 <= (uint32_t)UDS_MAX_PAYLOAD_LEN);
 }
 
+/* [EDS#145] Responses across DTCs, bounded by every record of the table:
+ * 0x16:      59 16 rec {DTC(3) st data}*               -> 3 + per record 4 + len
+ * 0x1A:      59 1A mask rec {DTC(3) st}*               -> 4 + 4 per record */
+static bool check_across_dtcs(const dtc_data_store_layout_t *layout)
+{
+    uint32_t rsp_16 = 3U;
+    uint32_t rsp_1a = 4U;
+    uint16_t i;
+
+    for (i = 0U; i < layout->extdata_count; i++) {
+        rsp_16 += 4U + (uint32_t)layout->extdata[i].length;
+        rsp_1a += 4U;
+    }
+    return (rsp_16 <= (uint32_t)UDS_MAX_PAYLOAD_LEN)
+        && (rsp_1a <= (uint32_t)UDS_MAX_PAYLOAD_LEN);
+}
+
 static uint32_t layout_id_snapshots(const dtc_data_store_layout_t *layout)
 {
     uint32_t crc = DDS_CRC_INIT;
@@ -323,6 +340,9 @@ uds_status_t dtc_data_store_set_layout(const dtc_data_store_layout_t *layout)
     }
     if ((DDS_RSP_0x03_HEADER + (DDS_RSP_0x03_PER_REC * (uint32_t)layout->snapshot_count))
             > (uint32_t)UDS_MAX_PAYLOAD_LEN) {
+        return UDS_STATUS_ERR_INVALID_PARAM;
+    }
+    if (!check_across_dtcs(layout)) {
         return UDS_STATUS_ERR_INVALID_PARAM;
     }
 

@@ -300,7 +300,7 @@ memory); 0x12, 0x13, 0x42, 0x56 (emissions OBD / WWH-OBD; umbrella #145); 0x17, 
 (user-defined memory, DTC extended data record by record number).
 
 **Severity.** `severity` in `diagnostics_config.yaml` becomes the DTCSeverity
-byte (ISO 14229-1:2013 Annex D.3): 0x20 `maintenance_only`, 0x40
+byte (ISO 14229-1:2026 Annex D.3, Tables D.10-D.12): 0x20 `maintenance_only`, 0x40
 `check_at_next_halt` (the default), 0x80 `check_immediately`, 0x00 `none`,
 each with bit 0 (DTCClass_0, unclassified) set. `tools/codegen.py`
 `_DTC_SEVERITY_BYTES` is the mapping.

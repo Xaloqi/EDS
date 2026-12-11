@@ -302,11 +302,12 @@ def _rxswin_record_error(value: bytes) -> Optional[str]:
     return None
 _DTC_PATTERN = re.compile(r"^0[xX][0-9A-Fa-f]{6}$")
 
-# [EDS#145] DTC `severity` -> DTCSeverity byte (ISO 14229-1:2013 Annex D.3):
-# bits 7-5 the severity (Table D.12: 0x20 maintenanceOnly, 0x40
-# checkAtNextHalt, 0x80 checkImmediately), bits 4-0 the DTC class, which is
-# mandatory; EDS DTCs are not WWH-OBD classified, so DTCClass_0 (0x01,
-# Table D.13: "unclassified ... legacy DTCs"). Reported by 0x19 0x08/0x09
+# [EDS#145] DTC `severity` -> DTCSeverity byte (ISO 14229-1:2026 Annex D.3,
+# Tables D.10-D.12; unchanged in substance from 2013, January scoping note
+# §5.1 B1): bits 7-5 the severity (0x20 maintenanceOnly, 0x40
+# checkAtNextHalt, 0x80 checkImmediately), bits 4-0 the DTC class, one class
+# bit set; EDS DTCs are not WWH-OBD classified, so DTCClass_0 (0x01,
+# "unclassified", the class to report without class information). Reported by 0x19 0x08/0x09
 # and matched by 0x07/0x08. Before EDS#145 the templates wrote 0x20 for
 # check_at_next_halt and 0x40 for anything else, which nothing read.
 _DTC_SEVERITY_BYTES: Dict[str, int] = {

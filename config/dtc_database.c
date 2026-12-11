@@ -234,7 +234,7 @@ static void records_forget(uint32_t dtc_code)
     }
 }
 
-/* [EDS#145] Record a monitor transition (ISO 14229-1:2013 §11.3.1.12/13):
+/* [EDS#145] Record a monitor transition (ISO 14229-1:2026 §11.3.1.12/13):
  * a 0->1 edge of testFailed or confirmedDTC sets "most recent" always and
  * "first" only while it is empty. Caller holds the lock. */
 static void records_note_transition(uint32_t dtc_code, uint8_t old_status,
@@ -508,7 +508,7 @@ uds_status_t dtc_database_clear_non_permanent(void)
         }
     }
     /* [EDS#145] A successful ClearDiagnosticInformation empties all four
-     * records (ISO 14229-1:2013 §11.3.1.12/13), including one that names a
+     * records (ISO 14229-1:2026 §11.3.1.12/13), including one that names a
      * permanent DTC this clear left standing. */
     (void)memset(s_records, 0, sizeof(s_records));
     dtc_db_unlock();
