@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -51,6 +52,24 @@ GCC_INCLUDE_FLAGS = [
     f"-I{EDS_ROOT}/platform/zephyr",
 ]
 GCC_DEFINE_FLAGS = ["-DUNIT_TEST=1", "-DEDS_MSG_BUF_MAX_STACK_BYTES=8192"]
+
+
+def _example_kconfig_defines(ecu: str) -> list:
+    """The example's own DTC record pool sizes from its prj.conf, as -D flags.
+
+    A generated uds_init.c with dtc_snapshots / dtc_extended_data #errors when
+    CONFIG_EDS_DTC_*_BYTES is below what the YAML needs (EDS#388), exactly as
+    a real build does, so the syntax check passes what the build would."""
+    conf = os.path.join(EDS_ROOT, "examples", ecu, "prj.conf")
+    if not os.path.isfile(conf):
+        return []
+    flags = []
+    with open(conf) as fh:
+        for line in fh:
+            m = re.match(r"\s*(CONFIG_EDS_DTC_[A-Z0-9_]+)\s*=\s*([0-9]+)\s*$", line)
+            if m:
+                flags.append(f"-D{m.group(1)}={m.group(2)}")
+    return flags
 
 
 def _run(cmd, **kwargs):
@@ -518,6 +537,7 @@ class TestGeneratedCCompilation:
                 + [f"-I{gen_dir}"]
                 + src_flags
                 + GCC_DEFINE_FLAGS
+                + _example_kconfig_defines(ecu)
                 + [os.path.join(gen_dir, c_file)]
             )
             r = _run(cmd)
