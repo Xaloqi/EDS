@@ -44,6 +44,7 @@
 #include "did_database.h"
 #include "did_handlers.h"
 #include "uds_io_control.h"
+#include "uds_access_table.h"
 #include "uds_types.h"
 
 /* =========================================================================
@@ -767,6 +768,19 @@ ZTEST(test_service_0x2F, tc025_return_control_when_not_controlled_is_positive)
     zassert_equal(count_0x00_calls(), 1U, "a refused return leaves the control to be ended with the session");
 }
 
+/* [EDS#731] Unlock @p seed_level through the real 0x27 handler. */
+static void unlock(uint8_t seed_level)
+{
+    uint8_t seed_req[2] = { 0x27U, seed_level };
+    uint8_t key_req[2U + 4U] = { 0x27U, (uint8_t)(seed_level + 1U), 0U, 0U, 0U, 0U };
+
+    dispatch(seed_req, 2U);
+    for (uint8_t i = 0U; i < 4U; i++) {
+        key_req[2U + i] = (uint8_t)((0x10U + i) ^ 0xAAU);
+    }
+    dispatch(key_req, (uint16_t)sizeof(key_req));
+}
+
 /* -------------------------------------------------------------------------
  * [EDS#654] The control record itself: bound, hand-back, refusals
  * ------------------------------------------------------------------------- */
@@ -884,6 +898,72 @@ ZTEST(test_service_0x2F, tc032_init_forgets)
     zassert_equal(uds_io_control_end_refusals(), 0U, "counter zeroed");
 }
 
+/* -------------------------------------------------------------------------
+ * [EDS#731] A new session or security level that no longer allows 0x2F
+ * ------------------------------------------------------------------------- */
+
+/** TC-0x2F-033: an unsecured DID that needs the extended session ends when the
+ *  session changes to programming, where 0x2F could not start it. */
+ZTEST(test_service_0x2F, tc033_new_session_does_not_allow_the_did)
+{
+    setup();
+    uds_session_transition(&g_sess, UDS_SESSION_EXTENDED);
+    g_sec.active_level = 1U;
+    take_control(TEST_DID_EXT_ONLY);
+    static const uint8_t dsc_programming[2] = { 0x10U, 0x02U };
+    dispatch(dsc_programming, 2U);
+    zassert_equal(count_0x00_calls(), 1U, "handed back (red on main: still controlled)");
+    zassert_false(uds_io_control_is_controlled(TEST_DID_EXT_ONLY), "forgotten");
+}
+
+/** TC-0x2F-034: re-entering the same session keeps unsecured control. */
+ZTEST(test_service_0x2F, tc034_same_session_keeps_unsecured_control)
+{
+    setup();
+    uds_session_transition(&g_sess, UDS_SESSION_EXTENDED);
+    g_sec.active_level = 1U;
+    take_control(TEST_DID_EXT_ONLY);
+    static const uint8_t dsc_extended[2] = { 0x10U, 0x03U };
+    dispatch(dsc_extended, 2U);
+    zassert_equal(count_0x00_calls(), 0U, "still allowed: not handed back");
+    zassert_true(uds_io_control_is_controlled(TEST_DID_EXT_ONLY), "still controlled");
+    uds_io_control_init();
+}
+
+/** TC-0x2F-035: an integrator's access table that allows 0x2F in the extended
+ *  session only ends control on a change to programming. */
+ZTEST(test_service_0x2F, tc035_access_table_forbids_0x2F_in_new_session)
+{
+    static const uds_access_entry_t table[] = {
+        { .service_id = 0x10U, .session_mask = UDS_ACL_SESSION_ALL },
+        { .service_id = 0x2FU, .session_mask = UDS_ACL_SESSION_EXTENDED },
+    };
+    setup();
+    uds_session_transition(&g_sess, UDS_SESSION_EXTENDED);
+    take_control(TEST_DID_CTRL);
+    g_srv.cfg.access_table       = table;
+    g_srv.cfg.access_table_count = 2U;
+    static const uint8_t dsc_programming[2] = { 0x10U, 0x02U };
+    dispatch(dsc_programming, 2U);
+    g_srv.cfg.access_table       = NULL;
+    g_srv.cfg.access_table_count = 0U;
+    zassert_equal(count_0x00_calls(), 1U, "handed back (red on main: still controlled)");
+}
+
+/** TC-0x2F-036: unlocking another level inside a session ends control that the
+ *  new level does not allow. */
+ZTEST(test_service_0x2F, tc036_second_unlock_level_ends_control)
+{
+    setup();
+    uds_session_transition(&g_sess, UDS_SESSION_EXTENDED);
+    g_sec.active_level = 1U;
+    take_control(TEST_DID_SECURED);   /* needs level 1 */
+    unlock(0x03U);
+    zassert_equal(g_sec.active_level, 3U, "level 3 is now the unlocked one");
+    zassert_equal(count_0x00_calls(), 1U, "handed back (red on main: still controlled)");
+    zassert_false(uds_io_control_is_controlled(TEST_DID_SECURED), "forgotten");
+}
+
 /* =========================================================================
  * AUTO-GENERATED: run_all_tests — wires ZTEST functions into Unity runner
  * ========================================================================= */
@@ -920,6 +1000,10 @@ extern void test_service_0x2F__tc029_end_secured_only(void);
 extern void test_service_0x2F__tc030_refusal_counted_notified_forgotten(void);
 extern void test_service_0x2F__tc031_vanished_did(void);
 extern void test_service_0x2F__tc032_init_forgets(void);
+extern void test_service_0x2F__tc033_new_session_does_not_allow_the_did(void);
+extern void test_service_0x2F__tc034_same_session_keeps_unsecured_control(void);
+extern void test_service_0x2F__tc035_access_table_forbids_0x2F_in_new_session(void);
+extern void test_service_0x2F__tc036_second_unlock_level_ends_control(void);
 
 void run_all_tests(void)
 {
@@ -955,4 +1039,8 @@ void run_all_tests(void)
     RUN_TEST(test_service_0x2F__tc030_refusal_counted_notified_forgotten);
     RUN_TEST(test_service_0x2F__tc031_vanished_did);
     RUN_TEST(test_service_0x2F__tc032_init_forgets);
+    RUN_TEST(test_service_0x2F__tc033_new_session_does_not_allow_the_did);
+    RUN_TEST(test_service_0x2F__tc034_same_session_keeps_unsecured_control);
+    RUN_TEST(test_service_0x2F__tc035_access_table_forbids_0x2F_in_new_session);
+    RUN_TEST(test_service_0x2F__tc036_second_unlock_level_ends_control);
 }

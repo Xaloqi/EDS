@@ -307,6 +307,21 @@ uds_safety_result_t uds_safety_check_null_ptr(
  * Session validation (REQ-SAFE-002)
  * ============================================================================= */
 
+bool uds_safety_session_satisfies(uds_session_type_t active, uds_session_type_t required)
+{
+#if UDS_SAFETY_ENABLE_SESSION_CHECKS == 0U
+    (void)active;
+    (void)required;
+    return true;
+#else
+    uint8_t active_ord   = session_ordinal(active);
+    uint8_t required_ord = session_ordinal(required);
+
+    return (active_ord != (uint8_t)0U) && (required_ord != (uint8_t)0U) &&
+           (active_ord >= required_ord);
+#endif
+}
+
 uds_safety_result_t uds_safety_validate_session(
     const uds_session_ctx_t *session_ctx,
     uds_session_type_t       required)

@@ -399,6 +399,18 @@ uint8_t uds_server_request_src(const uds_server_ctx_t *ctx);
 bool uds_server_end_session(uds_server_ctx_t *ctx, uint8_t src);
 
 /**
+ * @brief [EDS#731] End the I/O control that the active session and security
+ *        level no longer allow (see core/uds_io_control.h). Called by 0x10
+ *        after a change between non-default sessions and by 0x27 after an
+ *        unlock.
+ *
+ * @param relocked  true after a session change, which locks security: control
+ *                  of a DID with a security level of its own ends, and only the
+ *                  session rules are asked for the others.
+ */
+void uds_server_end_disallowed_io_control(uds_server_ctx_t *ctx, bool relocked);
+
+/**
  * @brief [EDS#52 A3] A source's channel closed (a DoIP disconnect).
  *
  * Ends that source's SID 0x29 authentication (§5.1: the state belongs to the

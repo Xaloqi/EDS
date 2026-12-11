@@ -82,6 +82,10 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **I/O control also ends when the new session or security level no longer allows `0x2F` on the DID** (#731). On a
+  change between non-default sessions, control of a DID now ends if the access table's session mask for `0x2F` or the
+  DID's minimum session refuses the new session, not only if the DID needs a security level. After a `0x27` unlock,
+  control the new level does not allow ends too. `io_control_cb(0x00)` is called as for the other end events.
 - **SID 0x10, 0x11 and 0x3E accepted a request with trailing bytes** (#722). Each request is exactly SID plus
   sub-function (ISO 14229-1:2026 Tables 23, 32, 118), so `10 03 00`, `11 01 00`, `3E 00 00` and `3E 80 00` now answer
   NRC 0x13 and do nothing: no session change, no reset, no S3 restart. The check comes after the sub-function check,

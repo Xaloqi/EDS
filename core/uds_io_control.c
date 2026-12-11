@@ -102,7 +102,20 @@ void uds_io_control_set_end_notify(uds_io_control_end_notify_fn cb)
     s_ioc_notify = cb;
 }
 
+static bool s_ioc_keep_unsecured(const did_entry_t                 *entry,
+                                 const struct uds_io_control_check *check)
+{
+    (void)check;
+    return (entry->write_access_level == (uint8_t)0U);
+}
+
 void uds_io_control_end(bool secured_only)
+{
+    uds_io_control_end_unless(secured_only ? s_ioc_keep_unsecured : NULL, NULL);
+}
+
+void uds_io_control_end_unless(uds_io_control_keep_fn           keep,
+                               const struct uds_io_control_check *check)
 {
     uint16_t ending[EDS_IO_CONTROL_MAX_DIDS];
     uint8_t  n_ending = 0U;
@@ -113,8 +126,8 @@ void uds_io_control_end(bool secured_only)
     for (i = 0U; i < s_ioc_count; i++) {
         const did_entry_t *entry = did_database_find(s_ioc_dids[i]);
 
-        if (secured_only && (entry != NULL) && (entry->write_access_level == (uint8_t)0U)) {
-            continue;   /* needs no security level: this change leaves it alone */
+        if ((keep != NULL) && (entry != NULL) && keep(entry, check)) {
+            continue;
         }
         ending[n_ending] = s_ioc_dids[i];
         n_ending++;
