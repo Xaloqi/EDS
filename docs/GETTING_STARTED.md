@@ -172,9 +172,9 @@ python3 tools/codegen.py \
 
 ```bash
 # From the eds repo root
-west build -b native_sim examples/basic_ecu \
-    -- -DEXTRA_CONF_FILE=$PWD/boards/native_sim/native_sim.conf \
-       -DDTC_OVERLAY_FILE=$PWD/boards/native_sim/native_sim.overlay
+west build -b native_sim examples/basic_ecu -- -DDIAG_SKIP_CODEGEN=ON \
+    -DEXTRA_CONF_FILE=$PWD/boards/native_sim/native_sim.conf \
+    -DDTC_OVERLAY_FILE=$PWD/boards/native_sim/native_sim.overlay
 
 # Expected output ends with:
 # [100%] Linking C executable zephyr/zephyr.elf
@@ -440,16 +440,18 @@ west build -b native_sim examples/my_ecu -- -DEXTRA_CONF_FILE=$PWD/boards/native
 ### Flash real hardware (STM32 Nucleo-H743ZI2)
 
 ```bash
-west build -b nucleo_h743zi2 examples/basic_ecu
+west build -b nucleo_h743zi examples/basic_ecu -- -DDIAG_SKIP_CODEGEN=ON \
+  -DEXTRA_CONF_FILE=$PWD/boards/nucleo_h743zi/nucleo_h743zi.conf \
+  -DDTC_OVERLAY_FILE=$PWD/boards/nucleo_h743zi/nucleo_h743zi.overlay
 west flash
 ```
 
 ### Flash real hardware (NXP MR-CANHUBK3 / S32K344)
 
 ```bash
-west build -b mr_canhubk3 examples/basic_ecu \
-  -- -DEXTRA_CONF_FILE=boards/mr_canhubk3/mr_canhubk3.conf \
-     -DDTC_OVERLAY_FILE=boards/mr_canhubk3/mr_canhubk3.overlay
+west build -b mr_canhubk3 examples/basic_ecu -- -DDIAG_SKIP_CODEGEN=ON \
+  -DEXTRA_CONF_FILE=$PWD/boards/mr_canhubk3/mr_canhubk3.conf \
+  -DDTC_OVERLAY_FILE=$PWD/boards/mr_canhubk3/mr_canhubk3.overlay
 west flash
 ```
 
@@ -476,9 +478,9 @@ it resumes from where it stopped.
 
 You forgot the overlay argument. Always build native_sim with:
 ```bash
-west build -b native_sim examples/basic_ecu \
-    -- -DEXTRA_CONF_FILE=$PWD/boards/native_sim/native_sim.conf \
-       -DDTC_OVERLAY_FILE=$PWD/boards/native_sim/native_sim.overlay
+west build -b native_sim examples/basic_ecu -- -DDIAG_SKIP_CODEGEN=ON \
+    -DEXTRA_CONF_FILE=$PWD/boards/native_sim/native_sim.conf \
+    -DDTC_OVERLAY_FILE=$PWD/boards/native_sim/native_sim.overlay
 ```
 
 ### Build error: `can_frame_flags_t undeclared`
@@ -536,10 +538,10 @@ Run the integration tests in a second terminal to send traffic while it's runnin
 | Command | What it does |
 |---|---|
 | `python3 tools/codegen.py --config CONFIG --out OUTPUT_DIR --safety-wrappers --asil-level B` | Generate C code from YAML |
-| `west build -b native_sim examples/basic_ecu -- -DEXTRA_CONF_FILE=$PWD/boards/native_sim/native_sim.conf -DDTC_OVERLAY_FILE=$PWD/boards/native_sim/native_sim.overlay` | Build simulator firmware |
+| `west build -b native_sim examples/basic_ecu -- -DDIAG_SKIP_CODEGEN=ON -DEXTRA_CONF_FILE=$PWD/boards/native_sim/native_sim.conf -DDTC_OVERLAY_FILE=$PWD/boards/native_sim/native_sim.overlay` | Build simulator firmware |
 | `west build -t run` | Run simulator |
-| `west build -b nucleo_h743zi2 examples/basic_ecu` | Cross-compile for STM32 Nucleo-H743ZI2 |
-| `west build -b mr_canhubk3 examples/basic_ecu -- -DEXTRA_CONF_FILE=boards/mr_canhubk3/mr_canhubk3.conf -DDTC_OVERLAY_FILE=boards/mr_canhubk3/mr_canhubk3.overlay` | Cross-compile for NXP MR-CANHUBK3 (S32K344) |
+| `west build -b nucleo_h743zi examples/basic_ecu -- -DDIAG_SKIP_CODEGEN=ON -DEXTRA_CONF_FILE=$PWD/boards/nucleo_h743zi/nucleo_h743zi.conf -DDTC_OVERLAY_FILE=$PWD/boards/nucleo_h743zi/nucleo_h743zi.overlay` | Cross-compile for STM32 Nucleo-H743ZI2 |
+| `west build -b mr_canhubk3 examples/basic_ecu -- -DDIAG_SKIP_CODEGEN=ON -DEXTRA_CONF_FILE=$PWD/boards/mr_canhubk3/mr_canhubk3.conf -DDTC_OVERLAY_FILE=$PWD/boards/mr_canhubk3/mr_canhubk3.overlay` | Cross-compile for NXP MR-CANHUBK3 (S32K344) |
 | `west flash` | Flash to connected hardware |
 | `bash build_tests.sh` | Run all 76 unit test modules |
 | `bash run_python_tests.sh` | Run the whole Python suite (repo `tests/` + every example, each correctly scoped) |

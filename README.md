@@ -150,21 +150,21 @@ west build -b native_sim examples/basic_ecu -- -DDIAG_SKIP_CODEGEN=ON \
 west build -t run
 
 # STM32 Nucleo-H743ZI2
-west build -b nucleo_h743zi examples/basic_ecu \
-  -- -DEXTRA_CONF_FILE=$PWD/boards/nucleo_h743zi/nucleo_h743zi.conf \
-     -DDTC_OVERLAY_FILE=$PWD/boards/nucleo_h743zi/nucleo_h743zi.overlay
+west build -b nucleo_h743zi examples/basic_ecu -- -DDIAG_SKIP_CODEGEN=ON \
+  -DEXTRA_CONF_FILE=$PWD/boards/nucleo_h743zi/nucleo_h743zi.conf \
+  -DDTC_OVERLAY_FILE=$PWD/boards/nucleo_h743zi/nucleo_h743zi.overlay
 west flash
 
 # NXP FRDM-MCXN947
-west build -b frdm_mcxn947/mcxn947/cpu0 examples/basic_ecu \
-  -- -DEXTRA_CONF_FILE=$PWD/boards/frdm_mcxn947/frdm_mcxn947.conf \
-     -DDTC_OVERLAY_FILE=$PWD/boards/frdm_mcxn947/frdm_mcxn947.overlay
+west build -b frdm_mcxn947/mcxn947/cpu0 examples/basic_ecu -- -DDIAG_SKIP_CODEGEN=ON \
+  -DEXTRA_CONF_FILE=$PWD/boards/frdm_mcxn947/frdm_mcxn947.conf \
+  -DDTC_OVERLAY_FILE=$PWD/boards/frdm_mcxn947/frdm_mcxn947.overlay
 west flash
 
 # NXP MR-CANHUBK3 (S32K344 — also covers S32K312, S32K396)
-west build -b mr_canhubk3 examples/basic_ecu \
-  -- -DEXTRA_CONF_FILE=$PWD/boards/mr_canhubk3/mr_canhubk3.conf \
-     -DDTC_OVERLAY_FILE=$PWD/boards/mr_canhubk3/mr_canhubk3.overlay
+west build -b mr_canhubk3 examples/basic_ecu -- -DDIAG_SKIP_CODEGEN=ON \
+  -DEXTRA_CONF_FILE=$PWD/boards/mr_canhubk3/mr_canhubk3.conf \
+  -DDTC_OVERLAY_FILE=$PWD/boards/mr_canhubk3/mr_canhubk3.overlay
 west flash
 ```
 
