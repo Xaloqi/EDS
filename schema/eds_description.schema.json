@@ -1,0 +1,1027 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/Xaloqi/EDS/main/schema/eds_description.schema.json",
+  "$comment": "SPDX-License-Identifier: Apache-2.0. Copyright (c) 2026 Xaloqi. This file is licensed Apache-2.0, not GPL-2.0-only like the runtime: a host tool may vendor it. The JSON that codegen --description writes is the output of the user's own configuration.",
+  "title": "Xaloqi EDS ECU description",
+  "description": "A machine-readable description of one ECU, written by codegen --description from diagnostics_config.yaml: identity, transport, timing, sessions, security levels, DIDs with typed encodings, DTCs with their snapshot and extended-data records, and routines with typed parameters. It is not ODX and not an ASAM SOVD capability description. Not in 1.0.0: the services the ECU serves and the DIDs the stack serves itself (0xF186, 0xFF00, 0xF184). Readers of a 1.x description must ignore keys they do not know: a minor version only adds optional keys.",
+  "type": "object",
+  "required": [
+    "description_version",
+    "generator",
+    "ecu",
+    "transport",
+    "timing",
+    "sessions",
+    "security_levels",
+    "dids",
+    "dtcs",
+    "routines"
+  ],
+  "properties": {
+    "description_version": {
+      "type": "string",
+      "pattern": "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)$",
+      "description": "Semantic version of this format, starting at 1.0.0: a minor version adds optional keys, a major version removes or re-types one. It is not the EDS version."
+    },
+    "generator": {
+      "type": "object",
+      "required": [
+        "name",
+        "version"
+      ],
+      "description": "The tool that wrote the file.",
+      "properties": {
+        "name": {
+          "type": "string",
+          "const": "Xaloqi EDS codegen",
+          "description": "Tool name."
+        },
+        "version": {
+          "type": "string",
+          "description": "The codegen version. The file holds no timestamp, so two runs of one version over one config are byte-identical."
+        }
+      }
+    },
+    "ecu": {
+      "type": "object",
+      "required": [
+        "name",
+        "version"
+      ],
+      "description": "ECU identity from the config's metadata.",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "metadata.ecu_name."
+        },
+        "version": {
+          "type": "string",
+          "description": "metadata.version: the ECU configuration's version, not the EDS version."
+        },
+        "description": {
+          "type": "string",
+          "description": "metadata.description, optional."
+        }
+      }
+    },
+    "transport": {
+      "type": "object",
+      "required": [
+        "kind"
+      ],
+      "description": "How a tester reaches the ECU.",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "can",
+            "doip",
+            "both"
+          ],
+          "description": "can, doip, or both."
+        },
+        "can": {
+          "type": "object",
+          "required": [
+            "request_id",
+            "response_id",
+            "request_id_extended",
+            "response_id_extended",
+            "functional_request_id",
+            "periodic_response_id",
+            "fd",
+            "fd_tx_dl",
+            "fd_brs"
+          ],
+          "description": "CAN addressing (ISO 15765-4 style). Present when transport.kind is can or both.",
+          "properties": {
+            "request_id": {
+              "$ref": "#/$defs/canId",
+              "description": "Physical request ID the ECU listens on."
+            },
+            "response_id": {
+              "$ref": "#/$defs/canId",
+              "description": "ID the ECU answers with."
+            },
+            "request_id_extended": {
+              "type": "boolean",
+              "description": "True when request_id is a 29-bit ID."
+            },
+            "response_id_extended": {
+              "type": "boolean",
+              "description": "True when response_id is a 29-bit ID."
+            },
+            "functional_request_id": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/canId"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Functional (broadcast) request ID the ECU also listens on, or null when functional addressing is off."
+            },
+            "periodic_response_id": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/canId"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "ID of SID 0x2A periodic messages (UUDT), or null when the ECU has none configured."
+            },
+            "fd": {
+              "type": "boolean",
+              "description": "True when the channel is CAN FD."
+            },
+            "fd_tx_dl": {
+              "type": "integer",
+              "minimum": 8,
+              "maximum": 64,
+              "description": "Transmit data length in bytes: 8 on classic CAN, up to 64 on CAN FD."
+            },
+            "fd_brs": {
+              "type": "boolean",
+              "description": "True when CAN FD bit-rate switching is on."
+            }
+          }
+        },
+        "doip": {
+          "type": "object",
+          "required": [
+            "logical_address",
+            "source_address",
+            "port",
+            "discovery"
+          ],
+          "description": "DoIP addressing (ISO 13400-2 style). Present when transport.kind is doip or both.",
+          "properties": {
+            "logical_address": {
+              "type": "string",
+              "pattern": "^0x[0-9A-F]{4}$",
+              "description": "The ECU's DoIP logical address."
+            },
+            "source_address": {
+              "type": "string",
+              "pattern": "^0x[0-9A-F]{4}$",
+              "description": "The tester address the ECU expects."
+            },
+            "port": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65535,
+              "description": "TCP and UDP port, 13400 by default."
+            },
+            "discovery": {
+              "type": "object",
+              "required": [
+                "enabled",
+                "announce",
+                "vin_did",
+                "further_action"
+              ],
+              "description": "Vehicle announcement and identification (UDP discovery).",
+              "properties": {
+                "enabled": {
+                  "type": "boolean",
+                  "description": "True when the ECU answers discovery requests."
+                },
+                "announce": {
+                  "type": "boolean",
+                  "description": "True when the ECU sends vehicle announcements at start."
+                },
+                "vin_did": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/didId"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "The 17-byte DID the VIN is read from, or null for no VIN."
+                },
+                "further_action": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 255,
+                  "description": "The further-action byte of the announcement: 0 means none."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "timing": {
+      "type": "object",
+      "required": [
+        "p2_server_max_ms",
+        "p2_star_server_max_ms",
+        "s3_server_timeout_ms"
+      ],
+      "description": "Server timing parameters (ISO 14229-2 style).",
+      "properties": {
+        "p2_server_max_ms": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "P2server_max: the longest the ECU takes to answer, in ms."
+        },
+        "p2_star_server_max_ms": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "P2*server_max: the longest after a response-pending (NRC 0x78), in ms."
+        },
+        "s3_server_timeout_ms": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "S3server: how long a non-default session lasts without a request, in ms."
+        }
+      }
+    },
+    "sessions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "id"
+        ],
+        "description": "One diagnostic session the ECU offers.",
+        "properties": {
+          "name": {
+            "$ref": "#/$defs/sessionName",
+            "description": "Session name."
+          },
+          "id": {
+            "$ref": "#/$defs/hexByte",
+            "description": "The DiagnosticSessionControl (0x10) sub-function."
+          }
+        }
+      },
+      "description": "The sessions the ECU offers: default, programming and extended, and safety_system when the config enables it.",
+      "minItems": 1
+    },
+    "security_levels": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "level",
+          "request_seed",
+          "send_key"
+        ],
+        "description": "One SecurityAccess level the config refers to.",
+        "properties": {
+          "level": {
+            "$ref": "#/$defs/securityLevel",
+            "description": "The level as the config states it."
+          },
+          "request_seed": {
+            "$ref": "#/$defs/hexByte",
+            "description": "The requestSeed sub-function of the level."
+          },
+          "send_key": {
+            "$ref": "#/$defs/hexByte",
+            "description": "The sendKey sub-function of the level."
+          }
+        }
+      },
+      "description": "Every level above 0 that a DID, routine or authentication role refers to, ascending."
+    },
+    "authentication": {
+      "type": "object",
+      "required": [
+        "roles"
+      ],
+      "description": "Present when SID 0x29 authentication is enabled.",
+      "properties": {
+        "roles": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "level"
+            ],
+            "description": "One certificate role.",
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Role name in the certificate."
+              },
+              "level": {
+                "$ref": "#/$defs/securityLevel",
+                "description": "The SecurityAccess level the role is equivalent to."
+              }
+            }
+          },
+          "description": "The roles, by level."
+        }
+      }
+    },
+    "dids": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/did"
+      },
+      "description": "The configured DIDs, by identifier."
+    },
+    "dtcs": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/dtc"
+      },
+      "description": "The configured DTCs, by code."
+    },
+    "routines": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/routine"
+      },
+      "description": "The configured routines, by identifier."
+    }
+  },
+  "$defs": {
+    "hexByte": {
+      "type": "string",
+      "pattern": "^0x[0-9A-F]{2}$",
+      "description": "A byte as 0xNN, upper-case hex."
+    },
+    "didId": {
+      "type": "string",
+      "pattern": "^0x[0-9A-F]{4}$",
+      "description": "A DID or routine identifier as 0xNNNN, upper-case hex."
+    },
+    "dtcCode": {
+      "type": "string",
+      "pattern": "^0x[0-9A-F]{6}$",
+      "description": "A three-byte DTC code as 0xNNNNNN, upper-case hex."
+    },
+    "canId": {
+      "type": "string",
+      "pattern": "^0x[0-9A-F]{1,8}$",
+      "description": "A CAN identifier as upper-case hex: 11-bit up to 0x7FF, 29-bit up to 0x1FFFFFFF."
+    },
+    "sessionName": {
+      "type": "string",
+      "enum": [
+        "default",
+        "programming",
+        "extended",
+        "safety_system"
+      ],
+      "description": "A diagnostic session by name: default 0x01, programming 0x02, extended 0x03, safety_system 0x04."
+    },
+    "securityLevel": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 125,
+      "description": "A SecurityAccess (0x27) level as the config states it: the requestSeed sub-function value. 0 needs no unlock. The sendKey sub-function is the level + 1."
+    },
+    "typedValue": {
+      "type": "object",
+      "required": [
+        "type",
+        "length"
+      ],
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "uint8",
+            "uint16",
+            "uint32",
+            "int8",
+            "int16",
+            "int32",
+            "float32",
+            "ascii",
+            "bytes",
+            "enum",
+            "bitfield"
+          ],
+          "description": "How to read the bytes. uint8..uint32 and int8..int32 are big- or little-endian integers, float32 is IEEE 754 single precision, ascii is text, bytes is opaque, enum is an unsigned integer with named values, bitfield is an unsigned integer with named bits."
+        },
+        "length": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Width in bytes of this value on the wire."
+        },
+        "byte_order": {
+          "type": "string",
+          "enum": [
+            "big",
+            "little"
+          ],
+          "description": "Byte order of a numeric, enum or bitfield value. Absent for ascii and bytes. The UDS default is big."
+        },
+        "scale": {
+          "type": "number",
+          "description": "Numeric types only. physical = raw * scale + offset. 1 when the config says nothing."
+        },
+        "offset": {
+          "type": "number",
+          "description": "Numeric types only. physical = raw * scale + offset. 0 when the config says nothing."
+        },
+        "unit": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Numeric types only, optional. Display text for the physical value, for example degC. It is not a unit system."
+        },
+        "values": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "value",
+              "name"
+            ],
+            "properties": {
+              "value": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Raw unsigned value."
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Name of the raw value."
+              }
+            }
+          },
+          "description": "Enum only. The named raw values. A raw value not listed here has no name."
+        },
+        "bits": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "bit",
+              "name"
+            ],
+            "properties": {
+              "bit": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Bit index, 0 = least significant."
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Name of the bit."
+              }
+            }
+          },
+          "description": "Bitfield only. The named bits. Bit 0 is the least significant bit of the unsigned value. A bit not listed here has no name."
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "enum": [
+                  "uint8",
+                  "uint16",
+                  "uint32",
+                  "int8",
+                  "int16",
+                  "int32",
+                  "float32"
+                ]
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "byte_order",
+              "scale",
+              "offset"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "enum"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "byte_order",
+              "values"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "bitfield"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "byte_order",
+              "bits"
+            ]
+          }
+        }
+      ],
+      "description": "What a run of bytes means. The numeric types carry scale and offset so that physical = raw * scale + offset needs no knowledge of the YAML defaults."
+    },
+    "field": {
+      "type": "object",
+      "required": [
+        "type",
+        "length",
+        "name",
+        "byte_offset"
+      ],
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "uint8",
+            "uint16",
+            "uint32",
+            "int8",
+            "int16",
+            "int32",
+            "float32",
+            "ascii",
+            "bytes",
+            "enum",
+            "bitfield"
+          ],
+          "description": "How to read the bytes. uint8..uint32 and int8..int32 are big- or little-endian integers, float32 is IEEE 754 single precision, ascii is text, bytes is opaque, enum is an unsigned integer with named values, bitfield is an unsigned integer with named bits."
+        },
+        "length": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Width in bytes of this value on the wire."
+        },
+        "byte_order": {
+          "type": "string",
+          "enum": [
+            "big",
+            "little"
+          ],
+          "description": "Byte order of a numeric, enum or bitfield value. Absent for ascii and bytes. The UDS default is big."
+        },
+        "scale": {
+          "type": "number",
+          "description": "Numeric types only. physical = raw * scale + offset. 1 when the config says nothing."
+        },
+        "offset": {
+          "type": "number",
+          "description": "Numeric types only. physical = raw * scale + offset. 0 when the config says nothing."
+        },
+        "unit": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Numeric types only, optional. Display text for the physical value, for example degC. It is not a unit system."
+        },
+        "values": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "value",
+              "name"
+            ],
+            "properties": {
+              "value": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Raw unsigned value."
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Name of the raw value."
+              }
+            }
+          },
+          "description": "Enum only. The named raw values. A raw value not listed here has no name."
+        },
+        "bits": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "bit",
+              "name"
+            ],
+            "properties": {
+              "bit": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Bit index, 0 = least significant."
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Name of the bit."
+              }
+            }
+          },
+          "description": "Bitfield only. The named bits. Bit 0 is the least significant bit of the unsigned value. A bit not listed here has no name."
+        },
+        "name": {
+          "type": "string",
+          "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$",
+          "description": "Field name, an identifier ([A-Za-z][A-Za-z0-9_]*). Unique within its list."
+        },
+        "byte_offset": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Offset of this field from the first byte of the record. The fields are packed with no padding."
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "enum": [
+                  "uint8",
+                  "uint16",
+                  "uint32",
+                  "int8",
+                  "int16",
+                  "int32",
+                  "float32"
+                ]
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "byte_order",
+              "scale",
+              "offset"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "enum"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "byte_order",
+              "values"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "bitfield"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "byte_order",
+              "bits"
+            ]
+          }
+        }
+      ],
+      "description": "One named field of a record: a typed value with a name and a position."
+    },
+    "fieldsEncoding": {
+      "type": "object",
+      "required": [
+        "length",
+        "fields"
+      ],
+      "properties": {
+        "length": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Total width in bytes: the DID's length. The fields add up to it."
+        },
+        "fields": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/field",
+            "description": "One field."
+          },
+          "description": "The record's fields in wire order, each with its byte offset.",
+          "minItems": 1
+        }
+      },
+      "description": "A DID made of several fields."
+    },
+    "snapshot": {
+      "type": "object",
+      "required": [
+        "record_number",
+        "name",
+        "update",
+        "dids",
+        "data_length"
+      ],
+      "description": "A snapshot record (0x19 0x04). On the wire: record number, the number of DIDs, then each DID's identifier and data in the order of dids.",
+      "properties": {
+        "record_number": {
+          "$ref": "#/$defs/hexByte",
+          "description": "Snapshot record number."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Name from the config."
+        },
+        "update": {
+          "type": "string",
+          "enum": [
+            "latest",
+            "first"
+          ],
+          "description": "latest: each new failure overwrites the record. first: the first capture is kept until 0x14 clears it."
+        },
+        "dids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/didId",
+            "description": "A DID captured in the record."
+          },
+          "description": "The captured DIDs in wire order. Their lengths are in the dids list.",
+          "minItems": 1
+        },
+        "data_length": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Sum of the captured DIDs' data lengths in bytes (identifiers not counted)."
+        }
+      }
+    },
+    "extendedData": {
+      "type": "object",
+      "required": [
+        "record_number",
+        "content",
+        "length"
+      ],
+      "description": "An extended data record (0x19 0x06). On the wire: record number, then length bytes.",
+      "properties": {
+        "record_number": {
+          "$ref": "#/$defs/hexByte",
+          "description": "Extended data record number."
+        },
+        "content": {
+          "type": "string",
+          "enum": [
+            "occurrence_counter",
+            "app"
+          ],
+          "description": "occurrence_counter: the stack counts test failures. app: the application supplies the bytes."
+        },
+        "length": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Data bytes of the record."
+        }
+      }
+    },
+    "did": {
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "length",
+        "access",
+        "min_session"
+      ],
+      "description": "One data identifier the ECU serves from its configuration.",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/didId",
+          "description": "The DID."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Name from the config."
+        },
+        "description": {
+          "type": "string",
+          "description": "Free text from the config. Not a contract."
+        },
+        "length": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Data length in bytes."
+        },
+        "access": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": [
+              "read",
+              "write"
+            ]
+          },
+          "description": "What a tester may do with it: read (0x22), write (0x2E). May be empty for a DID that is only held by I/O control or snapshots."
+        },
+        "min_session": {
+          "$ref": "#/$defs/sessionName",
+          "description": "The lowest session the DID is available in. default means every session."
+        },
+        "read_security_level": {
+          "$ref": "#/$defs/securityLevel",
+          "description": "Level a read needs. Present when access has read."
+        },
+        "write_security_level": {
+          "$ref": "#/$defs/securityLevel",
+          "description": "Level a write needs. Present when access has write."
+        },
+        "io_control": {
+          "type": "object",
+          "required": [
+            "security_level"
+          ],
+          "description": "Present when the tester may take the DID's output under control (SID 0x2F). The session is min_session.",
+          "properties": {
+            "security_level": {
+              "$ref": "#/$defs/securityLevel",
+              "description": "Level I/O control needs."
+            }
+          }
+        },
+        "write_range": {
+          "type": "object",
+          "required": [
+            "min",
+            "max"
+          ],
+          "description": "Present when a write is refused outside this range (the raw value, as an unsigned integer).",
+          "properties": {
+            "min": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Smallest accepted raw value."
+            },
+            "max": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Largest accepted raw value."
+            }
+          }
+        },
+        "encoding": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/typedValue"
+            },
+            {
+              "$ref": "#/$defs/fieldsEncoding"
+            }
+          ],
+          "description": "What the bytes mean. Absent when the config does not say: read the DID as length opaque bytes."
+        }
+      }
+    },
+    "dtc": {
+      "type": "object",
+      "required": [
+        "code",
+        "description",
+        "severity",
+        "severity_byte",
+        "snapshots",
+        "extended_data"
+      ],
+      "description": "One diagnostic trouble code.",
+      "properties": {
+        "code": {
+          "$ref": "#/$defs/dtcCode",
+          "description": "The DTC."
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "A short name, optional."
+        },
+        "description": {
+          "type": "string",
+          "description": "Free text from the config. Not a contract."
+        },
+        "severity": {
+          "type": "string",
+          "enum": [
+            "none",
+            "maintenance_only",
+            "check_at_next_halt",
+            "check_immediately"
+          ],
+          "description": "EDS severity name, aliases resolved."
+        },
+        "severity_byte": {
+          "$ref": "#/$defs/hexByte",
+          "description": "The DTCSeverity byte 0x19 0x08 and 0x09 report."
+        },
+        "snapshots": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/snapshot"
+          },
+          "description": "Snapshot records this DTC stores, by record number."
+        },
+        "extended_data": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/extendedData"
+          },
+          "description": "Extended data records this DTC stores, by record number."
+        }
+      }
+    },
+    "routine": {
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "min_session",
+        "security_level",
+        "support"
+      ],
+      "description": "One routine (SID 0x31).",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/didId",
+          "description": "The routine identifier."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Name from the config."
+        },
+        "description": {
+          "type": "string",
+          "description": "Free text from the config. Not a contract."
+        },
+        "min_session": {
+          "$ref": "#/$defs/sessionName",
+          "description": "The lowest session the routine is available in."
+        },
+        "security_level": {
+          "$ref": "#/$defs/securityLevel",
+          "description": "Level the routine needs."
+        },
+        "support": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": [
+              "start",
+              "stop",
+              "results"
+            ]
+          },
+          "description": "Sub-functions the routine answers: start (0x01), stop (0x02), results (0x03)."
+        },
+        "parameters": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/field"
+          },
+          "description": "Typed request data of start, in wire order. Absent when the config does not say."
+        },
+        "results": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/field"
+          },
+          "description": "Typed result data, in wire order. Absent when the config does not say."
+        }
+      }
+    }
+  }
+}

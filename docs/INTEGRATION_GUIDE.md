@@ -24,6 +24,7 @@
    - 5c: [SID 0x29 Authentication](#authentication)
 6. [Board Compatibility Matrix](#6-board-compatibility-matrix)
 7. [SOVD CDA — EDS Capability Description](#7-sovd-cda--eds-capability-description)
+   - 7b: [Machine-readable description (`--description`)](#7b-machine-readable-description)
 8. [Testing Your ECU — Simulator, Harness, and Robustness Campaign](#8-testing-your-ecu--simulator-harness-and-robustness-campaign)
 
 ---
@@ -1708,6 +1709,9 @@ No changes to the EDS stack source files are required for new board support. The
 
 ## 7. SOVD CDA — EDS Capability Description
 
+> **Deprecated.** Use `--description` (§7b): it carries what `sovd_cda.json` does, plus the typed encodings, the DTC
+> records and the timing. `--sovd` and `sovd_cda.json` stay, with unchanged output, until nothing reads them.
+
 Added in **v1.7.0**. The `--sovd` flag generates a `sovd_cda.json` file alongside the
 standard C output. The CDA (Capability Description and Advertisement) is a flat JSON
 document that describes your ECU's full diagnostic profile — DIDs, DTCs, routines,
@@ -1812,6 +1816,74 @@ every field of the CDA against the source YAML on every CI run. Run it directly:
 cd examples/basic_ecu/generated/tests
 pytest test_robustness_J_sovd_cda.py -v
 ```
+
+---
+
+## 7b. Machine-readable description
+
+The `--description` flag writes `eds_description.json` next to the C output: one JSON file that says what your ECU
+serves and what its bytes mean. A host tool (a bridge, a test tool, a data logger) reads it instead of re-typing your
+YAML. It is described by [`schema/eds_description.schema.json`](../schema/eds_description.schema.json), a JSON Schema
+(2020-12) with a `description` on every field.
+
+```bash
+python3 eds/tools/codegen.py \
+    --config  your_ecu/diagnostics_config.yaml \
+    --out     your_ecu/generated/ \
+    --description
+```
+
+It is not ODX and not an ASAM SOVD capability description. It is EDS's own format, built from the YAML alone (no
+template), with no timestamp: two runs over one config and one codegen version are byte-identical, so CI can diff it.
+
+### 7b.1 What is in it
+
+| Key | Holds |
+|---|---|
+| `description_version` | Semver of the format, `1.0.0` to start. A minor version adds optional keys, a major version removes or re-types one. Readers of a 1.x file ignore keys they do not know. It is not the EDS version |
+| `generator`, `ecu` | Codegen version; `metadata` of the YAML |
+| `transport` | `kind` (`can`, `doip`, `both`); `can`: request, response, functional and periodic IDs, 29-bit flags, CAN FD; `doip`: logical and source address, port, discovery |
+| `timing` | P2, P2\*, S3 in ms |
+| `sessions`, `security_levels`, `authentication` | The sessions on offer; the 0x27 levels the config uses, with their seed and key sub-functions; the SID 0x29 roles |
+| `dids` | Id, name, length, access, session, security levels, `io_control`, `write_range`, and `encoding` when the YAML has one |
+| `dtcs` | Code, `text`, description, severity name and byte, and the `snapshots` and `extended_data` the DTC stores, by record number |
+| `routines` | Id, name, session, level, sub-functions, typed `parameters` and `results` |
+
+Lists whose order has no meaning (DIDs, DTCs, routines, levels) are sorted. Lists whose order is the byte layout (`fields`,
+the DIDs of a snapshot) keep the YAML order.
+
+### 7b.2 Reading an encoding
+
+An encoding is a typed value with its width and every default filled in, so a reader needs no knowledge of the YAML:
+
+```json
+{"type": "uint8", "length": 1, "byte_order": "big", "scale": 1, "offset": -40, "unit": "degC"}
+```
+
+- **Numbers** (`uint8`..`int32`, `float32`): `physical = raw * scale + offset`, with the raw value read in `byte_order`
+  and signed for `int*`. The example above turns raw `65` into `25` degC.
+- **`enum`**: `values` is a list of `{value, name}`. A raw value that is not listed has no name.
+- **`bitfield`**: `bits` is a list of `{bit, name}`; bit 0 is the least significant bit of the unsigned value.
+- **`ascii`**, **`bytes`**: text, and opaque bytes.
+- **`fields`**: a record. Each field has its `byte_offset` and `length`; the fields are packed with no padding.
+- A DID with no `encoding` is `length` opaque bytes. The YAML says nothing, so the description does not guess.
+
+### 7b.3 DTC records
+
+`snapshots` and `extended_data` say what `0x19 0x04` and `0x19 0x06` answer for the DTC. A snapshot is on the wire its record
+number, the DID count, then each DID's identifier and data in the order of `dids`; an extended-data record is its number
+and `length` bytes. `scripts/e2e_description_layout.py` checks this against the running `bms_ecu` on native_sim in CI.
+
+### 7b.4 Not in 1.0.0
+
+The services the ECU serves with their sessions, and the DIDs the stack serves itself (0xF186, 0xFF00, 0xF184). Neither
+is in your YAML: the first lives only in `core/uds_access_table.c`. They arrive in a later minor version, once the table
+has a source of truth that is not C.
+
+### 7b.5 Licence
+
+The schema file is Apache-2.0 (see its `$comment`, and [COMMERCIAL_NOTICE.md](../COMMERCIAL_NOTICE.md)), not GPL v2 like
+the runtime, so a host tool can vendor it. The JSON you generate is the output of your own configuration.
 
 ---
 

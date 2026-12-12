@@ -14,6 +14,7 @@ EDS is published under two licenses:
 |---|---|
 | Runtime stack: `core/`, `transport/`, `config/`, `platform/` | GPL v2 |
 | ECU examples: `examples/` | Apache 2.0 |
+| Description schema: `schema/eds_description.schema.json` | Apache 2.0 |
 | Tooling: `tools/codegen.py`, `tools/testgen.py`, Safety Manual | Commercial license |
 
 This dual-license approach — the same model used by [Quantum Leaps QP](https://www.state-machine.com/qm/)
