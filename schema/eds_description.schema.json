@@ -3,7 +3,7 @@
   "$id": "https://raw.githubusercontent.com/Xaloqi/EDS/main/schema/eds_description.schema.json",
   "$comment": "SPDX-License-Identifier: Apache-2.0. Copyright (c) 2026 Xaloqi. This file is licensed Apache-2.0, not GPL-2.0-only like the runtime: a host tool may vendor it. The JSON that codegen --description writes is the output of the user's own configuration.",
   "title": "Xaloqi EDS ECU description",
-  "description": "A machine-readable description of one ECU, written by codegen --description from diagnostics_config.yaml: identity, transport, timing, sessions, security levels, DIDs with typed encodings, DTCs with their snapshot and extended-data records, and routines with typed parameters. It is not ODX and not an ASAM SOVD capability description. Not in 1.0.0: the services the ECU serves and the DIDs the stack serves itself (0xF186, 0xFF00, 0xF184). Readers of a 1.x description must ignore keys they do not know: a minor version only adds optional keys.",
+  "description": "A machine-readable description of one ECU, written by codegen --description from diagnostics_config.yaml: identity, transport, timing, sessions, security levels, DIDs with typed encodings, DTCs with their snapshot and extended-data records, and routines with typed parameters. It is not ODX and not an ASAM SOVD capability description. Since 1.1.0 it also lists the services the ECU serves (the default access table) and the DIDs the stack serves itself (0xF186, 0xFF00, and 0xF184 with a programming fingerprint). Readers of a 1.x description must ignore keys they do not know: a minor version only adds optional keys.",
   "type": "object",
   "required": [
     "description_version",
@@ -330,7 +330,7 @@
       "items": {
         "$ref": "#/$defs/did"
       },
-      "description": "The configured DIDs, by identifier."
+      "description": "The DIDs the ECU serves, by identifier: the configured ones and, since 1.1.0, the ones the stack serves itself (served_by: stack)."
     },
     "dtcs": {
       "type": "array",
@@ -345,6 +345,13 @@
         "$ref": "#/$defs/routine"
       },
       "description": "The configured routines, by identifier."
+    },
+    "services": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/service"
+      },
+      "description": "Since 1.1.0. The services the ECU serves, by SID, with the sessions and SecurityAccess level of the default access table (core/uds_access_table.c). A project that passes its own table to the stack is not described by this list. Absent in a 1.0.0 description, which does not say which services are served."
     }
   },
   "$defs": {
@@ -815,7 +822,7 @@
         "access",
         "min_session"
       ],
-      "description": "One data identifier the ECU serves from its configuration.",
+      "description": "One data identifier the ECU serves: from its configuration, or (served_by: stack) from the stack's own state.",
       "properties": {
         "id": {
           "$ref": "#/$defs/didId",
@@ -902,6 +909,11 @@
             }
           ],
           "description": "What the bytes mean. Absent when the config does not say: read the DID as length opaque bytes."
+        },
+        "served_by": {
+          "type": "string",
+          "const": "stack",
+          "description": "Since 1.1.0. Present when the stack serves the DID itself (core/uds_core_dids.c): read only, every session, no SecurityAccess, and a YAML cannot define it. Absent for a configured DID."
         }
       }
     },
@@ -1020,6 +1032,52 @@
             "$ref": "#/$defs/field"
           },
           "description": "Typed result data, in wire order. Absent when the config does not say."
+        }
+      }
+    },
+    "service": {
+      "type": "object",
+      "required": [
+        "sid",
+        "name",
+        "sessions",
+        "security_level"
+      ],
+      "description": "One UDS service the ECU serves.",
+      "properties": {
+        "sid": {
+          "$ref": "#/$defs/hexByte",
+          "description": "The service identifier."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The ISO 14229-1 service name."
+        },
+        "sessions": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/sessionName"
+          },
+          "description": "The sessions the service is allowed in, among the ECU's sessions. Elsewhere the ECU answers NRC 0x7F."
+        },
+        "security_level": {
+          "$ref": "#/$defs/securityLevel",
+          "description": "The level the service itself needs (0: none). A DID's or routine's own level applies on top, see item_access."
+        },
+        "kconfig": {
+          "type": "string",
+          "pattern": "^CONFIG_[A-Z0-9_]+$",
+          "description": "Present when the service is compiled only with this Kconfig option (0x29: CONFIG_EDS_AUTH). The description lists it because the config enables the feature; a build without the option answers NRC 0x11."
+        },
+        "item_access": {
+          "type": "string",
+          "enum": [
+            "did",
+            "routine"
+          ],
+          "description": "Present when the service also applies the item's own gate: did (the DID's min_session and levels) or routine (the routine's min_session and security_level)."
         }
       }
     }

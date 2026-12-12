@@ -29,8 +29,21 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   typed parameters. Built from the YAML alone, sorted where order carries no meaning and with no timestamp, so two runs are
   byte-identical. Every example's description validates against the schema; a decode round trip per encoding type uses a
   reference decoder that lives in the test, not in codegen; `scripts/e2e_description_layout.py` (CI, native_sim `bms_ecu`)
-  checks the DTC record layout against what `0x19 0x03`, `0x04` and `0x06` answer. Not in 1.0.0: the services served and the
-  DIDs the stack serves itself. Reference: `docs/INTEGRATION_GUIDE.md` §7b.
+  checks the DTC record layout against what `0x19 0x03`, `0x04` and `0x06` answer. Reference: `docs/INTEGRATION_GUIDE.md` §7b.
+- **Description 1.1.0: `services` and the stack's own DIDs.** Each service with its sessions and level from the default
+  access table, `item_access` where the DID's or routine's own gate applies, `kconfig` for 0x29 (`CONFIG_EDS_AUTH`); and
+  0xF186, 0xFF00 and (with a programming fingerprint) 0xF184 in `dids` with `served_by: "stack"`. Codegen reads them from
+  the new `tools/uds_services.yaml`; `tests/test_uds_services_data.py` parses `core/uds_access_table.c`,
+  `service_registration.c` and `uds_core_dids.h` and fails when the file differs. The C is unchanged and the generated C is
+  byte-identical (16 examples, every output flag).
+- **`codegen --odx` writes `<ecu>.pdx`, an ODX-D 2.2.0 export generated with odxtools**, from the description: one base
+  variant; sessions and SecurityAccess levels as state charts; 0x10, 0x11, 0x3E, 0x27, 0x14, 0x19 02/04/06, 0x22/0x2E per
+  DID and 0x31 per routine with session and level preconditions; LINEAR and TEXTTABLE DOPs from the typed encodings
+  (bitfields raw); DTCs with text; snapshot and extended-data records as ENV-DATA; CAN and DoIP comparams. odxtools is
+  optional (`tools/requirements-odx.txt`, pinned to 11.x, Python ≥ 3.10) and only `--odx` imports it. `tests/test_odx_export.py`
+  has odxtools read every example back and decode a value of every typed DID and snapshot DID as the description's
+  reference decoder does, and compares element kinds and comparam names with the OpenSOVD CDA's FLXC1000 fixture. Not
+  checked against the ISO 22901-1 schema. Reference: `docs/INTEGRATION_GUIDE.md` §7c.
 
 ### Deprecated
 

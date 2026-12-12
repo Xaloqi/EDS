@@ -1,0 +1,11 @@
+# Xaloqi EDS: the optional dependency of `codegen --odx`
+#
+# Install: pip install -r tools/requirements-odx.txt   (Python >= 3.10)
+#
+# Only --odx needs it; codegen without --odx does not import it.
+# odxtools: MIT, https://github.com/mercedes-benz/odxtools. Pinned to the major
+# version tools/odx_export.py is written against (ODXTOOLS_MAJOR); a new major
+# version is a deliberate change with its own test run (tests/test_odx_export.py).
+# It pulls in python-can (LGPL-3.0) and a few MIT/BSD packages: a host tool
+# dependency, never linked into the firmware.
+odxtools>=11.7.3,<12
