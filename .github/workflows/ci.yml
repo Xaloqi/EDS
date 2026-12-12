@@ -2662,6 +2662,11 @@ jobs:
             gcc g++ gcc-multilib g++-multilib cmake ninja-build device-tree-compiler \
             python3 python3-pip libffi-dev libssl-dev git wget
 
+      # xaloqi-tester 1.5.15 needs Python >= 3.11; the runner's 3.10 only sees 1.5.0.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
       - name: Install west, PyYAML and the free tester
         run: pip install west pyyaml "xaloqi-tester==${TESTLAB_VERSION}"
 
