@@ -26,6 +26,7 @@
 7. [SOVD CDA — EDS Capability Description](#7-sovd-cda--eds-capability-description)
    - 7b: [Machine-readable description (`--description`)](#7b-machine-readable-description)
    - 7c: [ODX-D export (`--odx`)](#7c-odx-d-export)
+   - 7d: [Description and ODX export: the workflow](#7d-description-and-odx-export)
 8. [Testing Your ECU — Simulator, Harness, and Robustness Campaign](#8-testing-your-ecu--simulator-harness-and-robustness-campaign)
 
 ---
@@ -1896,6 +1897,11 @@ Both lists come from `tools/uds_services.yaml`, which codegen reads; the firmwar
 parses the access table, the service registration table and `core/uds_core_dids.h`, and fails when the file differs.
 A project that passes its own table to the stack (`uds_server_cfg_t.access_table`) is not described by `services`.
 
+### 7b.5 Licence
+
+The schema file is Apache-2.0 (see its `$comment`, and [COMMERCIAL_NOTICE.md](../COMMERCIAL_NOTICE.md)), not GPL v2 like
+the runtime, so a host tool can vendor it. The JSON you generate is the output of your own configuration.
+
 ## 7c. ODX-D export
 
 The `--odx` flag writes `<ecu>.pdx` next to the C output: an ODX-D 2.2.0 export generated with
@@ -1950,10 +1956,44 @@ kinds and comparam names with the OpenSOVD classic-diagnostic-adapter's FLXC1000
 The PDX is not checked against the ODX schema: that schema is part of ISO 22901-1 and cannot be distributed. Reading
 it into the OpenSOVD CDA needs `odx-converter`, which needs that schema; it is not part of this export.
 
-### 7b.5 Licence
+---
 
-The schema file is Apache-2.0 (see its `$comment`, and [COMMERCIAL_NOTICE.md](../COMMERCIAL_NOTICE.md)), not GPL v2 like
-the runtime, so a host tool can vendor it. The JSON you generate is the output of your own configuration.
+## 7d. Description and ODX export
+
+§7b and §7c say what the two files hold. This section is the workflow: from a YAML to a file another tool reads.
+
+**1. Say what the bytes mean.** Add `encoding:` to the DIDs (and `parameters:`/`results:` to routines, `text:` to
+DTCs) as in Step 2, "Optional: say what the bytes mean". A DID without one is described as opaque bytes, so type the
+DIDs a host tool must decode and leave the rest. The generated C is the same with or without it.
+
+**2. Generate.** One run writes the C, the description and, if you want it, the PDX:
+
+```bash
+python3 eds/tools/codegen.py --config your_ecu/diagnostics_config.yaml --out your_ecu/generated/ \
+    --safety-wrappers --asil-level B --description --odx
+```
+
+`--description` needs nothing beyond codegen's own requirements; `--odx` needs `tools/requirements-odx.txt`
+(odxtools 11.x, Python 3.10 or newer). Both are written from the YAML alone, with no timestamp, so commit them or
+regenerate them in CI and compare (`git diff --exit-code your_ecu/generated/eds_description.json`). A change to the
+YAML that a host tool would see shows up in that diff.
+
+**3. Several ECUs.** One description per ECU. When ECUs share a design, generate their YAMLs from one template and
+let only the identity and transport differ. `examples/robot_arm_three_joints/` does this for three joint controllers
+(`make_joints.py`): their descriptions differ in `ecu` and `transport` only, and a test checks that.
+
+**4. Who reads it.**
+
+| Reader | Reads | Status |
+|---|---|---|
+| ROS 2 bridge ([Xaloqi/eds-ros2-diagnostics](https://github.com/Xaloqi/eds-ros2-diagnostics), Apache-2.0) | `eds_description.json`: publishes fault memory and allowlisted DIDs on `/diagnostics` | public; runs against native_sim in its CI |
+| Your own tool | `eds_description.json` and `schema/eds_description.schema.json` (Apache-2.0, vendor it) | §7b |
+| ODX tooling | `<ecu>.pdx`, the ODX-D 2.2.0 export generated with odxtools | read back by odxtools in CI; not checked against the ISO 22901-1 schema (§7c.3) |
+| OpenSOVD classic-diagnostic-adapter | its own `.mdd` format, which `odx-converter` builds from a PDX and the ISO 22901-1 schema | not run against an EDS ECU yet |
+
+**5. Licences.** The runtime that answers on the bus is GPL v2 or commercial. The description's schema and the ROS 2
+bridge are Apache-2.0, so a host tool can vendor the one and link the other. The JSON codegen writes from your
+configuration is the output of your own configuration (§7b.5, `COMMERCIAL_NOTICE.md`).
 
 ---
 

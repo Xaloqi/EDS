@@ -45,6 +45,25 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   reference decoder does, and compares element kinds and comparam names with the OpenSOVD CDA's FLXC1000 fixture. Not
   checked against the ISO 22901-1 schema. Reference: `docs/INTEGRATION_GUIDE.md` §7c.
 
+- **`examples/robot_arm_three_joints`: three joint controllers from one template.** `make_joints.py` writes each joint's
+  YAML from `robot_joint_controller_ecu`'s and `joints.yaml` (name, CAN IDs 0x7E1-0x7E3 / 0x7E9-0x7EB, periodic
+  0x5E9-0x5EB, controller serial); each joint is a build of `robot_joint_controller_ecu` with the new
+  `-DROBOT_JOINT_CONFIG_DIR`. `tests/test_robot_arm_three_joints.py` fails when a joint YAML is not what the template
+  gives or two IDs collide. CI job `example-robot-arm-three-joints`: the three on one vcan
+  (`scripts/smoke_robot_arm_three_joints.py`: own IDs and serial, functional `3E 00` answered by all three, per-joint
+  fault memory), and the example's TestLab campaign over VirtualBus against each joint's YAML (`xaloqi-tester` 1.5.15,
+  `--virtual --sim-from-config`). With one expected NRC changed the campaign fails at that step.
+- **`robot_joint_controller_ecu`: inject and heal the over-temperature fault on native_sim** (#755):
+  `-joint_fault=<auto|on|off>` and `-joint_fault_file=<path>` (read every 100 ms), `src/joint_fault_native_sim.c`, no UDS
+  service. When the temperature falls back the monitor reports a passing test: testFailed clears and confirmedDTC stays.
+  With the default ramp the temperature never falls, so the default build answers as before (robot smoke, 0x2A and
+  I/O-control checks unchanged). `scripts/smoke_robot_joint_ecu.py` sets, reads, heals and sets the fault again.
+- **`robot_joint_controller_ecu`: DTC 0xA00101 stores a snapshot (0xA003, 0xA000) and an occurrence counter** (#756), so
+  the ROS 2 bridge's snapshot path shows on the robot example. The smoke checks `19 04` against the layout in
+  `eds_description.json` and the counter after a second occurrence.
+- **`docs/INTEGRATION_GUIDE.md` §7d "Description and ODX export"**: the workflow from `encoding:` to a file another tool
+  reads, several ECUs from one template, and which readers exist today.
+
 ### Deprecated
 
 - **`--sovd` and `sovd_cda.json`**: use `--description`. The output is unchanged and stays until nothing reads it (TestLab's
