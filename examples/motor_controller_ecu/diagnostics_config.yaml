@@ -139,6 +139,7 @@ dids:
     read_security_level:  0
     write_security_level: 0
     data_length: 2
+    encoding: {type: int16, unit: rpm}
     # int16 signed. LSB = 1 rpm. Positive = forward direction.
     # Derived from resolver decoder (RDC) or encoder counter.
     # Range: ±20 000 rpm (limited by inverter switching frequency headroom).
@@ -151,6 +152,7 @@ dids:
     read_security_level:  0
     write_security_level: 0
     data_length: 2
+    encoding: {type: int16, scale: 0.1, unit: Nm}
     # int16 signed. LSB = 0.1 Nm.
     # Torque demand received from vehicle supervisory controller (VSC)
     # over CAN (SAE J1939 / OEM-specific message). Positive = motoring.
@@ -163,6 +165,7 @@ dids:
     read_security_level:  0
     write_security_level: 0
     data_length: 2
+    encoding: {type: int16, scale: 0.1, unit: Nm}
     # int16 signed. LSB = 0.1 Nm.
     # Estimated actual torque from FOC current model:
     # T = 1.5 * p * (λ_f * Iq + (Ld - Lq) * Id * Iq)
@@ -176,6 +179,7 @@ dids:
     read_security_level:  0
     write_security_level: 0
     data_length: 2
+    encoding: {type: uint16, scale: 0.0054931640625, unit: deg}
     # uint16. LSB = 360°/65536 ≈ 0.0055° (electrical angle).
     # Raw output from resolver decoder or encoder interpolator.
     # Extended session: raw position data useful for calibration only.
@@ -188,6 +192,7 @@ dids:
     read_security_level:  0
     write_security_level: 0
     data_length: 2
+    encoding: {type: int16, scale: 10, unit: W}
     # int16 signed. LSB = 10 W. P_mech = T_actual × ω (shaft power).
     # Positive = motoring (electrical energy → mechanical output).
     # Negative = regenerating (kinetic energy → electrical).
@@ -204,6 +209,7 @@ dids:
     read_security_level:  0
     write_security_level: 0
     data_length: 2
+    encoding: {type: int16, scale: 100, unit: mA}
     # int16 signed. LSB = 100 mA. Measured by inline shunt + ADC.
     # Peak rating: ±2000 A (peak phase current for short-burst overload).
 
@@ -234,6 +240,7 @@ dids:
     read_security_level:  0
     write_security_level: 0
     data_length: 2
+    encoding: {type: int16, scale: 100, unit: mA}
     # int16 signed. LSB = 100 mA.
     # q-axis (torque-producing) current after Park transform.
     # Extended session: FOC frame signals for calibration engineers.
@@ -246,6 +253,7 @@ dids:
     read_security_level:  0
     write_security_level: 0
     data_length: 2
+    encoding: {type: int16, scale: 100, unit: mA}
     # int16 signed. LSB = 100 mA.
     # d-axis (flux-producing) current. Negative for MTPA flux weakening.
 
@@ -260,6 +268,7 @@ dids:
     read_security_level:  0
     write_security_level: 0
     data_length: 4
+    encoding: {type: uint32, unit: mV}
     # uint32 mV. 400 V platform: nominal 350–420 V = 350000–420000 mV.
     # 800 V platform: nominal 700–840 V.
     # Measured by isolated voltage divider on inverter HV bus.
@@ -272,6 +281,7 @@ dids:
     read_security_level:  0
     write_security_level: 0
     data_length: 2
+    encoding: {type: int16, scale: 100, unit: mA}
     # int16 signed. LSB = 100 mA.
     # DC bus current (from battery side). Positive = discharge (motoring).
     # P_dc = V_dc × I_dc. Used for efficiency monitoring and BMS coordination.
@@ -284,6 +294,7 @@ dids:
     read_security_level:  0
     write_security_level: 0
     data_length: 1
+    encoding: {type: uint8, scale: 0.4, unit: "%"}
     # uint8. LSB = 0.4 %. Raw 250 = 100% = full DC-link utilisation (overmod).
     # SVPWM: linear range 0–86.6% (m < 1/√3). Extended for calibration only.
 
@@ -355,6 +366,19 @@ dids:
     read_security_level:  0
     write_security_level: 0
     data_length: 2
+    encoding:
+      type: bitfield
+      bits:
+        0: PHASE_OVERCURRENT
+        1: GATE_DRIVER_DESAT
+        2: DC_LINK_OVERVOLTAGE
+        3: DC_LINK_UNDERVOLTAGE
+        4: IGBT_OVERTEMP
+        5: MOTOR_OVERTEMP
+        6: RESOLVER_FAULT
+        7: CURRENT_SENSOR_FAULT
+        8: VSC_CAN_LOSS
+        9: MCU_WATCHDOG_RESET
     # uint16 bitmask — mirrors active DTC set for quick scan-tool triage:
     #   bit 0  = Phase overcurrent
     #   bit 1  = Gate driver desaturation (short-circuit)
@@ -376,6 +400,16 @@ dids:
     read_security_level:  0
     write_security_level: 0
     data_length: 1
+    encoding:
+      type: enum
+      values:
+        0: INIT
+        1: IDLE
+        2: MOTORING
+        3: REGENERATING
+        4: ACTIVE_DISCHARGE
+        5: FAULT_LIMP
+        255: SHUTDOWN_FAULT
     # uint8 enum:
     #   0x00 = Init
     #   0x01 = Idle (HV present, motor standstill)
@@ -397,6 +431,7 @@ dids:
     read_security_level:  0
     write_security_level: 1
     data_length: 2
+    encoding: {type: uint16}
     # uint16. Resolver mechanical-to-electrical offset (angle correction).
     # Set at EOL after rotor locking fixture calibration procedure.
     # Write: security level 1 required — incorrect offset causes torque error.
@@ -410,6 +445,7 @@ dids:
     read_security_level:  0
     write_security_level: 1
     data_length: 2
+    encoding: {type: uint16, scale: 0.1, unit: "%"}
     # uint16. LSB = 0.1 %. Torque output scaling trim (nominal = 1000 = 100.0%).
     # Adjusted at EOL to account for motor-to-motor torque constant variation.
     # Valid range: 850–1150 (85.0–115.0%).
@@ -423,6 +459,7 @@ dids:
     read_security_level:  0
     write_security_level: 1
     data_length: 2
+    encoding: {type: int16, scale: 100, unit: uA}
     # int16 signed. LSB = 100 µA. Current sensor zero-offset trim.
     # Applied to all three phase current measurements.
     # Set at EOL with motor unpowered (zero-current reference state).
@@ -571,6 +608,8 @@ routines:
     min_session:    "programming"
     security_level: 1
     support:        ["start", "results"]
+    results:
+      - {name: ResolverOffset, type: uint16}
 
   - id:   "0xCC11"
     name: "MC_ForceMotorInhibit"

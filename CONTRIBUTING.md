@@ -141,9 +141,11 @@ bash build_tests.sh
 # and does not block merge there (ADR-005).
 bash build_harness.sh
 
-# native_sim build must succeed
-west build -b native_sim examples/basic_ecu \
-  -- -DDTC_OVERLAY_FILE=boards/native_sim.overlay
+# native_sim build must succeed (run from the EDS directory of your west
+# workspace; DIAG_SKIP_CODEGEN uses the committed generated/, no licence needed)
+west build -b native_sim examples/basic_ecu -- -DDIAG_SKIP_CODEGEN=ON \
+  -DEXTRA_CONF_FILE=$PWD/boards/native_sim/native_sim.conf \
+  -DDTC_OVERLAY_FILE=$PWD/boards/native_sim/native_sim.overlay
 ```
 
 CI runs the full workflow automatically on pull requests — see

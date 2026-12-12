@@ -293,9 +293,10 @@ sudo modprobe vcan
 sudo ip link add dev vcan0 type vcan
 sudo ip link set up vcan0
 
-# Build:
-west build -b native_sim examples/basic_ecu \
-  -- -DCONF_FILE="prj.conf;../../boards/native_sim/native_sim.conf"
+# Build (from the EDS directory):
+west build -b native_sim examples/basic_ecu -- -DDIAG_SKIP_CODEGEN=ON \
+  -DEXTRA_CONF_FILE=$PWD/boards/native_sim/native_sim.conf \
+  -DDTC_OVERLAY_FILE=$PWD/boards/native_sim/native_sim.overlay
 
 # Run:
 ./build/zephyr/zephyr.exe &
@@ -307,9 +308,10 @@ python3 tools/sim_tester.py
 ### nucleo_h743zi (STM32H743 hardware)
 
 ```bash
-# Build:
-west build -b nucleo_h743zi examples/basic_ecu \
-  -- -DCONF_FILE="prj.conf;../../boards/nucleo_h743zi/nucleo_h743zi.conf"
+# Build (from the EDS directory):
+west build -b nucleo_h743zi examples/basic_ecu -- -DDIAG_SKIP_CODEGEN=ON \
+  -DEXTRA_CONF_FILE=$PWD/boards/nucleo_h743zi/nucleo_h743zi.conf \
+  -DDTC_OVERLAY_FILE=$PWD/boards/nucleo_h743zi/nucleo_h743zi.overlay
 
 # Flash via ST-Link:
 west flash

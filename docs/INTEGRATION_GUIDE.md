@@ -362,6 +362,78 @@ This produces under `your_ecu/generated/`:
 - `safety_config.h` — compile-time ASIL-B-oriented assertions
 - `tests/` — pytest integration tests (simulator + firmware-backed)
 
+#### Optional: say what the bytes mean (`encoding:`)
+
+A DID is `data_length` raw bytes. To record what they mean (type, byte order, scaling, unit, enum and bit names)
+for tools that read the YAML, add an `encoding:` block. It is optional, `schema_version` stays 1, and an existing
+config stays valid. It is description only: codegen checks it and then ignores it, so the generated C is
+byte-identical with and without it. Nothing generated from it ships yet.
+
+Rules, enforced by `codegen.py` and `config_parser.py` (exit 1, with the DID named):
+
+- the DID needs `data_length`, and the encoding's width must equal it;
+- `type` is one of `uint8 uint16 uint32 int8 int16 int32 float32 ascii bytes enum bitfield`;
+- `byte_order` is `big` (the default, as in UDS) or `little`; not for `ascii`/`bytes`;
+- `scale` (not 0), `offset` and `unit` apply to the numeric types only: physical = raw × scale + offset; `unit` is a display string;
+- `enum` needs `values: {<raw>: NAME}` (each raw value must fit the width, names unique); `bitfield` needs `bits: {<index>: NAME}`
+  (bit 0 is the least significant bit; every index below width × 8, names unique); both are 1 to 4 bytes;
+- a DID made of several values uses `fields:` instead of `type:`; each field has a `name` (unique) and a `type`, plus
+  `length` (bytes) for `ascii`, `bytes`, `enum` and `bitfield`; the widths must add up to `data_length`; one level only.
+
+```yaml
+dids:
+  - {id: "0xA000", name: Position,   data_length: 4,  access: [read],
+     encoding: {type: int32, scale: 0.001, unit: deg}}            # int32 big-endian, 0.001 deg per bit
+  - {id: "0xA001", name: Counter,    data_length: 2,  access: [read],
+     encoding: {type: uint16, byte_order: little}}                # uint8 .. int32 work the same way
+  - {id: "0xA002", name: Voltage,    data_length: 4,  access: [read],
+     encoding: {type: float32, unit: V}}
+  - {id: "0xA003", name: Serial,     data_length: 8,  access: [read],
+     encoding: {type: ascii}}
+  - {id: "0xA004", name: Blob,       data_length: 6,  access: [read],
+     encoding: {type: bytes}}
+  - id: "0xA005"
+    name: Mode
+    data_length: 1
+    access: [read]
+    encoding:
+      type: enum
+      values: {0: IDLE, 1: RUN, 255: FAULT}
+  - id: "0xA006"
+    name: Status
+    data_length: 1
+    access: [read]
+    encoding:
+      type: bitfield
+      bits: {0: ENABLED, 2: FAULT_ACTIVE}
+  - id: "0xA007"
+    name: Version
+    data_length: 4
+    access: [read]
+    encoding:
+      fields:
+        - {name: Major, type: uint8}
+        - {name: Minor, type: uint8}
+        - {name: Tag, type: ascii, length: 2}
+
+routines:
+  - id: "0xFF10"
+    name: Calibrate
+    support: ["start", "results"]
+    parameters:                       # same field syntax; not tied to a data_length
+      - {name: Target, type: int32, scale: 0.001, unit: deg}
+    results:
+      - {name: Offset, type: uint16}
+
+dtcs:
+  - code: "0xA00101"
+    description: "Axis 0 motor over-temperature (> 85 degC)"
+    text: MotorOverTemp               # optional short name, at most 128 characters
+```
+
+A DID, field or parameter with no `encoding:` simply stays raw bytes. Type only what the DID's description already
+states; see `examples/robot_joint_controller_ecu`, `motor_controller_ecu` and `bms_ecu`.
+
 ---
 
 ### Step 3 — Wire into CMakeLists.txt

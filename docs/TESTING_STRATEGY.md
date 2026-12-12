@@ -650,8 +650,9 @@ full stack from Zephyr thread scheduling through ISO-TP framing down to DID hand
 
 ```bash
 # Build and run native_sim in background
-west build -b native_sim examples/basic_ecu \
-    -- -DDTC_OVERLAY_FILE=boards/native_sim.overlay
+west build -b native_sim examples/basic_ecu -- -DDIAG_SKIP_CODEGEN=ON \
+  -DEXTRA_CONF_FILE=$PWD/boards/native_sim/native_sim.conf \
+  -DDTC_OVERLAY_FILE=$PWD/boards/native_sim/native_sim.overlay
 west build -t run &
 
 # Target: a system-test suite exercising the running native_sim process

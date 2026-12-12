@@ -113,6 +113,7 @@ dids:
     read_security_level:  0
     write_security_level: 0
     data_length: 4
+    encoding: {type: int32, scale: 0.001, unit: deg}
 
   - id:   "0xA001"
     name: "Axis0Velocity"
@@ -126,6 +127,7 @@ dids:
     read_security_level:  0
     write_security_level: 0
     data_length: 2
+    encoding: {type: int16, scale: 0.01, unit: rpm}
 
   - id:   "0xA002"
     name: "Axis0Torque"
@@ -139,6 +141,7 @@ dids:
     read_security_level:  0
     write_security_level: 0
     data_length: 2
+    encoding: {type: int16, scale: 0.01, unit: Nm}
 
   - id:   "0xA003"
     name: "Axis0MotorTemperature"
@@ -170,6 +173,15 @@ dids:
     read_security_level:  0
     write_security_level: 0
     data_length: 1
+    encoding:
+      type: bitfield
+      bits:
+        0: ENABLED
+        1: IN_POSITION
+        2: FAULT_ACTIVE
+        3: HOME_COMPLETE
+        4: OVERTEMP
+        5: OVERCURRENT
 
   # ── Axis 0: periodic (ReadDataByPeriodicIdentifier, SID 0x2A) ───────────────
   # A periodic DID must sit in 0xF200-0xF2FF; the low byte is the
@@ -186,6 +198,7 @@ dids:
     read_security_level:  0
     write_security_level: 0
     data_length: 4
+    encoding: {type: int32, scale: 0.001, unit: deg}
 
   # ── Axis 0: calibration (writable, extended session + security) ─────────────
 
@@ -202,6 +215,7 @@ dids:
     read_security_level:  0
     write_security_level: 1
     data_length: 4
+    encoding: {type: int32, scale: 0.001, unit: deg}
 
   - id:   "0xA011"
     name: "Axis0SoftLimitPositive"
@@ -215,6 +229,7 @@ dids:
     read_security_level:  0
     write_security_level: 1
     data_length: 4
+    encoding: {type: int32, scale: 0.001, unit: deg}
     default_value: "0x00029810"
 
   - id:   "0xA012"
@@ -229,6 +244,7 @@ dids:
     read_security_level:  0
     write_security_level: 1
     data_length: 4
+    encoding: {type: int32, scale: 0.001, unit: deg}
     default_value: "0xFFFD67F0"
 
   # ── Axis 0: an output the tester may control (SID 0x2F, EDS#654) ────────────
@@ -249,6 +265,11 @@ dids:
     read_security_level:  0
     write_security_level: 1
     data_length: 1
+    encoding:
+      type: enum
+      values:
+        0: ENGAGED
+        1: RELEASED
 
 # =============================================================================
 # DTCs

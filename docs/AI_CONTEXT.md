@@ -637,12 +637,16 @@ python3 tools/testgen.py \
 cd examples/basic_ecu/generated/tests && pytest . -v
 
 # ── Zephyr: native_sim (development / CI) ─────────────────────────────────────
-west build -b native_sim examples/basic_ecu \
-    -- -DDTC_OVERLAY_FILE=boards/native_sim.overlay
+west build -b native_sim examples/basic_ecu -- -DDIAG_SKIP_CODEGEN=ON \
+  -DEXTRA_CONF_FILE=$PWD/boards/native_sim/native_sim.conf \
+  -DDTC_OVERLAY_FILE=$PWD/boards/native_sim/native_sim.overlay
 west build -t run
 
 # ── Zephyr: STM32 Nucleo-H743ZI2 (hardware) ──────────────────────────────────
-west build -b nucleo_h743zi2 examples/safeboot_ecu
+# (build only; the MCUboot + signing + flash sequence is in examples/safeboot_ecu/README.md)
+west build -b nucleo_h743zi examples/safeboot_ecu -- -DDIAG_SKIP_CODEGEN=ON \
+  -DEXTRA_CONF_FILE=$PWD/examples/safeboot_ecu/boards/nucleo_h743zi/nucleo_h743zi.conf \
+  -DDTC_OVERLAY_FILE=$PWD/examples/safeboot_ecu/boards/nucleo_h743zi/nucleo_h743zi.overlay
 west flash
 
 # ── FreeRTOS build ────────────────────────────────────────────────────────────
@@ -884,7 +888,7 @@ both comply. (v1.7.0 fixed compliance for 0x11, 0x28, 0x31, 0x85 in the simulato
 6. `python3 tools/testgen.py --config examples/my_ecu/diagnostics_config.yaml --out examples/my_ecu/generated/`
 7. `cd examples/my_ecu/generated/tests && pytest . -v`
 8. `bash build_tests.sh`
-9. `west build -b native_sim examples/my_ecu -- -DDTC_OVERLAY_FILE=boards/native_sim.overlay`
+9. `west build -b native_sim examples/my_ecu -- -DDIAG_SKIP_CODEGEN=ON -DEXTRA_CONF_FILE=$PWD/boards/native_sim/native_sim.conf -DDTC_OVERLAY_FILE=$PWD/boards/native_sim/native_sim.overlay` (from the EDS directory)
 
 ## Checklist for a New ECU (FreeRTOS — CAN transport)
 
