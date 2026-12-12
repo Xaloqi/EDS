@@ -39,7 +39,7 @@
 #               Range: ±2,147,483 degrees (>> any mechanical limit)
 #   Velocity  : int16 big-endian, LSB = 0.01 rpm
 #   Torque    : int16 big-endian, LSB = 0.01 Nm
-#   Temperature: int8 offset-encoded, raw = T_°C + 40
+#   Temperature: uint8 offset-encoded, raw = T_°C + 40
 #   Status    : uint8 bitmask (see robot_ecu.h)
 #
 # VERSION: 1.0.0
@@ -147,7 +147,7 @@ dids:
     name: "Axis0MotorTemperature"
     source: app   # simulated joint: src/joint_sim.c (EDS-toolchain#201)
     description: >
-      Motor winding temperature. int8 offset-encoded: raw = T_°C + 40.
+      Motor winding temperature. uint8 offset-encoded: raw = T_°C + 40.
       Fault threshold: 85 °C (DTC 0xA00101 activates above this).
     access:
       - read
@@ -155,6 +155,7 @@ dids:
     read_security_level:  0
     write_security_level: 0
     data_length: 1
+    encoding: {type: uint8, offset: -40, unit: degC}
 
   - id:   "0xA004"
     name: "Axis0StatusBitmask"

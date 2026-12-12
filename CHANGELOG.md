@@ -23,6 +23,13 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   `xaloqi-tester` 1.5.15 from PyPI (`scripts/e2e_testlab_t1.py`). With one expected value changed in each campaign the
   script fails at those asserts.
 
+### Fixed
+
+- **Offset-encoded temperature DIDs are `uint8`, not `int8`** (#748): `robot_joint_controller_ecu` 0xA003, `bms_ecu` 0xDD00-0xDD03
+  and `motor_controller_ecu` 0xE301-0xE305 said "int8 offset-encoded, raw = T + 40" and a range of -40 to +215 degC. `int8`
+  cannot hold that range (raw 127 = 87 degC), and the simulators store `uint8_t`. The descriptions now say `uint8` and the DIDs
+  carry `encoding: {type: uint8, offset: -40, unit: degC}`. The generated C is unchanged (all 16 examples, empty `diff -r`).
+
 ## [1.34.0] — 2026-12-12
 
 ### Added

@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import copy
 import os
+import re
 import subprocess
 import sys
 import textwrap
@@ -266,17 +267,29 @@ def test_robot_joint_encodings_match_the_description() -> None:
     assert dids["0xA020"]["encoding"]["values"] == {0: "ENGAGED", 1: "RELEASED"}
 
 
-def test_offset_encoded_temperatures_are_not_typed_yet() -> None:
-    # The descriptions say "int8 offset-encoded, raw = T + 40, range -40..+215"
-    # and the sim code stores uint8_t: they contradict each other. Typing it
-    # would write one reading into the machine-readable description as fact.
-    for name, ids in (("robot_joint_controller_ecu", ["0xA003"]),
-                      ("bms_ecu", ["0xDD00", "0xDD01", "0xDD02", "0xDD03"]),
-                      ("motor_controller_ecu", ["0xE301", "0xE302", "0xE303",
-                                                "0xE304", "0xE305"])):
-        dids = _dids(name)
-        for did_id in ids:
-            assert "encoding" not in dids[did_id], (name, did_id)
+_TEMPERATURE_DIDS = (
+    ("robot_joint_controller_ecu", ["0xA003"]),
+    ("bms_ecu", ["0xDD00", "0xDD01", "0xDD02", "0xDD03"]),
+    ("motor_controller_ecu", ["0xE301", "0xE302", "0xE303", "0xE304", "0xE305"]),
+)
+
+
+@pytest.mark.parametrize("name,ids", _TEMPERATURE_DIDS)
+def test_offset_encoded_temperatures_are_uint8_minus_40(name: str, ids: list) -> None:
+    # EDS#748, decided 2026-12-12: raw 0..255 = -40..+215 degC, which is uint8.
+    # The simulators store uint8_t (joint_sim.c, bms_sim.c), and int8 cannot
+    # hold the stated range (raw 127 = 87 degC).
+    dids = _dids(name)
+    for did_id in ids:
+        assert dids[did_id]["encoding"] == {"type": "uint8", "offset": -40,
+                                            "unit": "degC"}, (name, did_id)
+
+
+@pytest.mark.parametrize("name,ids", _TEMPERATURE_DIDS)
+def test_no_temperature_description_says_int8(name: str, ids: list) -> None:
+    text = (_REPO_ROOT / "examples" / name / "diagnostics_config.yaml").read_text(
+        encoding="utf-8")
+    assert not re.search(r"(?<!u)int8 offset", text), name
 
 
 def test_motor_and_bms_encodings_match_their_comments() -> None:
