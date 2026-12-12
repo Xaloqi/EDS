@@ -34,61 +34,32 @@
 /* --------------------------------------------------------------------------
  * Default access table
  *
- * Enforces ISO 14229-1 recommended session and security constraints for all
- * 10 registered services. OEMs replace this by passing a custom table via
- * uds_server_cfg_t.access_table.
+ * One row per registered service: 19 rows, 20 with EDS_AUTH_ENABLED
+ * (UDS_ACCESS_TABLE_DEFAULT_COUNT). A service with no row is refused
+ * (fail-closed, #113). OEMs replace the table by passing their own via
+ * uds_server_cfg_t.access_table. tools/uds_services.yaml follows these rows,
+ * and tests/test_uds_services_data.py checks it against them.
  *
  * Columns:
  *   service_id | session_mask | required_sec_level | require_unlocked
  *
- * Rationale per row:
+ * Summary (each row's own comment below gives the reason):
  *
- *   0x10 DiagnosticSessionControl
- *        Available in all sessions; no security requirement.
- *        Restricting it would prevent entry to other sessions.
- *
- *   0x11 ECUReset
- *        Available in all sessions (ISO 14229-1:2026 §9.2.1 Table 22; service §11.2).
- *        OEMs may restrict to non-default if required by their threat model.
- *
- *   0x14 ClearDiagnosticInformation
- *        Restricted to non-default sessions (Extended, Programming, Safety).
- *        Clearing DTCs from Default session is not permitted in most OEM specs.
- *
- *   0x19 ReadDTCInformation
- *        Available in all sessions; no security requirement.
- *        Read-only; DTC visibility is not confidential.
- *
- *   0x22 ReadDataByIdentifier
- *        Available in all sessions. Individual DIDs carry their own security
- *        requirements enforced by the DID handler.
- *
- *   0x27 SecurityAccess
- *        Requires non-default session to initiate a seed/key exchange.
- *        The security state machine itself is the second gate.
- *
- *   0x28 CommunicationControl
- *        Restricted to non-default sessions (Extended+Programming+Safety).
- *        Disabling comm from Default session could leave ECU unreachable.
- *
- *   0x2E WriteDataByIdentifier
- *        Requires non-default session AND Level 1 security unlock.
- *        Write access to calibration/configuration data requires authentication.
- *
- *   0x3E TesterPresent
- *        Available in all sessions; no security requirement.
- *        Session keepalive must be universally accessible.
- *
- *   0x85 ControlDTCSetting
- *        Restricted to non-default sessions. Turning off DTC setting from
- *        Default session could mask faults during normal vehicle operation.
- *
- *   0x31 RoutineControl  [#113]
- *        Available in all sessions; no ACL-layer security requirement.
- *        Deliberately permissive here — real per-routine session/security
- *        gating happens inside service_0x31.c against routine_database.c's
- *        per-RID min_session/security_level. See the row's own comment
- *        below for the full rationale.
+ *   All sessions, no security:
+ *     0x10 DiagnosticSessionControl, 0x11 ECUReset,
+ *     0x14 ClearDiagnosticInformation (ISO 14229-1:2026 Table 22; EDS#724),
+ *     0x19 ReadDTCInformation, 0x22 ReadDataByIdentifier (per-DID gates in
+ *     the DID database), 0x3E TesterPresent, 0x31 RoutineControl (per-RID
+ *     gates in service_0x31.c, #113), 0x29 Authentication (EDS_AUTH_ENABLED)
+ *   Non-default sessions, no unlock:
+ *     0x2A ReadDataByPeriodicIdentifier, 0x27 SecurityAccess,
+ *     0x28 CommunicationControl, 0x85 ControlDTCSetting
+ *   Non-default sessions + security level 1:
+ *     0x2E WriteDataByIdentifier, 0x2F InputOutputControlByIdentifier
+ *   Programming session + security level 1:
+ *     0x34 RequestDownload, 0x35 RequestUpload, 0x36 TransferData,
+ *     0x37 RequestTransferExit, 0x23 ReadMemoryByAddress,
+ *     0x3D WriteMemoryByAddress
  *
  * -------------------------------------------------------------------------- */
 
