@@ -14,7 +14,10 @@
  *   temperature 30 degC at boot, +1 degC/s, saturating at 100 degC
  *   status      ENABLED | HOME_COMPLETE; FAULT_ACTIVE | OVERTEMP once the
  *               temperature exceeds 85 degC
- *   DTC         0xA00101 is set while the temperature exceeds 85 degC
+ *   DTC         0xA00101 is set while the temperature exceeds 85 degC; once
+ *               it drops back (only with -joint_fault=off on native_sim,
+ *               EDS#755) the monitor reports a passing test: testFailed
+ *               clears, confirmedDTC and the other history bits stay
  *
  * ENCODINGS (diagnostics_config.yaml):
  *   0xA000 int32 BE, 0.001 deg      0xA001 int16 BE, 0.01 rpm
@@ -74,6 +77,9 @@ static bool          s_started   = false;
 static uint32_t      s_t0_ms     = 0U;
 static uint32_t      s_last_dtc_ms = 0U;
 static bool          s_have_state = false;
+/* [EDS#755] The monitor reported testFailed and has not reported a pass since. */
+static bool          s_reported_failed = false;
+static joint_fault_mode_t s_mode = JOINT_FAULT_AUTO;
 
 static void put_be16(uint8_t *buf, int16_t v)
 {
@@ -111,10 +117,16 @@ static void compute_state(uint32_t t_ms)
     s_joint.torque_cnm = (int16_t)((forward ? FRICTION_CNM : -FRICTION_CNM) +
                                    (s_joint.position_mdeg / LOAD_MDEG_PER_CNM));
 
-    /* Saturate before converting: secs can be as large as 2^32 / 1000. */
-    temp = (secs >= (uint32_t)(JOINT_SIM_TEMP_MAX_C - JOINT_SIM_TEMP_START_C))
-           ? (int32_t)JOINT_SIM_TEMP_MAX_C
-           : (JOINT_SIM_TEMP_START_C + (int32_t)secs);
+    if (s_mode == JOINT_FAULT_ON) {
+        temp = (int32_t)JOINT_SIM_TEMP_MAX_C;
+    } else if (s_mode == JOINT_FAULT_OFF) {
+        temp = (int32_t)JOINT_SIM_TEMP_START_C;
+    } else {
+        /* Saturate before converting: secs can be as large as 2^32 / 1000. */
+        temp = (secs >= (uint32_t)(JOINT_SIM_TEMP_MAX_C - JOINT_SIM_TEMP_START_C))
+               ? (int32_t)JOINT_SIM_TEMP_MAX_C
+               : (JOINT_SIM_TEMP_START_C + (int32_t)secs);
+    }
     s_joint.temp_c = (int16_t)temp;
 
     s_joint.status = (uint8_t)(STATUS_ENABLED | STATUS_HOME_COMPLETE);
@@ -133,16 +145,40 @@ void joint_sim_step(uint32_t now_ms)
         s_last_dtc_ms = now_ms;
     }
     t_ms = now_ms - s_t0_ms;  /* unsigned: correct across the 2^32 wrap */
+    s_mode = joint_fault_mode(now_ms);
     compute_state(t_ms);
     s_have_state = true;
 
-    if (((s_joint.status & STATUS_OVERTEMP) != 0U) &&
-        ((now_ms - s_last_dtc_ms) >= DTC_REASSERT_PERIOD_MS)) {
+    if ((now_ms - s_last_dtc_ms) < DTC_REASSERT_PERIOD_MS) {
+        return;
+    }
+    if ((s_joint.status & STATUS_OVERTEMP) != 0U) {
         /* Same call sensor_ecu's monitor uses. Refused (and retried at the
-         * next period) while ControlDTCSetting is off. */
+         * next period) while ControlDTCSetting is off. A 0->1 edge of
+         * testFailed captures the DTC's snapshot and counts an occurrence
+         * (EDS#388, EDS#756). */
         s_last_dtc_ms = now_ms;
-        (void)dtc_database_set_status(JOINT_SIM_DTC_OVERTEMP,
-                                      (uint8_t)DTC_STATUS_ACTIVE_CONFIRMED);
+        if (dtc_database_set_status(JOINT_SIM_DTC_OVERTEMP,
+                                    (uint8_t)DTC_STATUS_ACTIVE_CONFIRMED) == UDS_STATUS_OK) {
+            s_reported_failed = true;
+        }
+    } else if (s_reported_failed) {
+        /* [EDS#755] Back below the threshold: report the passing test once.
+         * Only testFailed clears; confirmedDTC, testFailedThisOperationCycle
+         * and testFailedSinceLastClear stay (no aging in this example). With
+         * the default ramp the temperature never falls, so this branch runs
+         * only after -joint_fault=off on native_sim. */
+        dtc_entry_t e;
+
+        s_last_dtc_ms = now_ms;
+        if ((dtc_database_get_entry(JOINT_SIM_DTC_OVERTEMP, &e) == UDS_STATUS_OK) &&
+            (dtc_database_set_status(JOINT_SIM_DTC_OVERTEMP,
+                                     (uint8_t)(e.status_byte & (uint8_t)~DTC_STATUS_TEST_FAILED))
+             == UDS_STATUS_OK)) {
+            s_reported_failed = false;
+        }
+    } else {
+        /* nothing to report */
     }
 }
 

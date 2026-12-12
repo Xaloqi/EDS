@@ -116,6 +116,15 @@ target_sources(app PRIVATE
     ${DIAG_GENERATED_DIR}/routine_handlers.c
 )
 
+# [EDS#755] On native_sim the over-temperature fault can be injected and healed
+# from the host (-joint_fault / -joint_fault_file, src/joint_fault_native_sim.c).
+# Every other board takes the ramp alone.
+if(CONFIG_BOARD_NATIVE_SIM)
+    target_sources(app PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/joint_fault_native_sim.c)
+else()
+    target_sources(app PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/joint_fault_fixed.c)
+endif()
+
 # [EDS#580] Bench only: mark DTC 0xA00101 permanent once it is confirmed, and
 # (with boards/native_sim/native_sim_bench_nvs.conf) keep the DTC mirror in
 # NVS on native_sim's flash simulator, so the permanent-DTC behaviour of
