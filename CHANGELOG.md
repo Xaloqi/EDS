@@ -94,6 +94,10 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   NRC 0x13 and do nothing: no session change, no reset, no S3 restart. The check comes after the sub-function check,
   so `10 3F 00` is still NRC 0x12, and after the access-table gates (session, security). No other fixed-length
   service had a minimum-only check.
+- **The README's hardware build commands build without a licence** (#725). The NUCLEO-H743ZI2, FRDM-MCXN947 and
+  MR-CANHUBK3 lines in `README.md` and `docs/GETTING_STARTED.md` now pass `-DDIAG_SKIP_CODEGEN=ON`, as the `native_sim`
+  line did; without it they stopped at "Commercial License Required". `GETTING_STARTED` also named the board
+  `nucleo_h743zi2`, which Zephyr v3.7 does not know (`nucleo_h743zi`).
 
 ### Changed
 
