@@ -1576,8 +1576,8 @@ Build command:
 ```bash
 west build -b frdm_mcxn947/mcxn947/cpu0 examples/basic_ecu \
   -- -DDIAG_SKIP_CODEGEN=ON \
-     -DEXTRA_CONF_FILE=boards/frdm_mcxn947/frdm_mcxn947.conf \
-     -DDTC_OVERLAY_FILE=boards/frdm_mcxn947/frdm_mcxn947.overlay
+     -DEXTRA_CONF_FILE=$PWD/boards/frdm_mcxn947/frdm_mcxn947.conf \
+     -DDTC_OVERLAY_FILE=$PWD/boards/frdm_mcxn947/frdm_mcxn947.overlay
 west flash
 ```
 
@@ -1598,8 +1598,8 @@ Build command:
 ```bash
 west build -b mr_canhubk3 examples/basic_ecu \
   -- -DDIAG_SKIP_CODEGEN=ON \
-     -DEXTRA_CONF_FILE=boards/mr_canhubk3/mr_canhubk3.conf \
-     -DDTC_OVERLAY_FILE=boards/mr_canhubk3/mr_canhubk3.overlay
+     -DEXTRA_CONF_FILE=$PWD/boards/mr_canhubk3/mr_canhubk3.conf \
+     -DDTC_OVERLAY_FILE=$PWD/boards/mr_canhubk3/mr_canhubk3.overlay
 west flash
 ```
 

@@ -98,6 +98,10 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   MR-CANHUBK3 lines in `README.md` and `docs/GETTING_STARTED.md` now pass `-DDIAG_SKIP_CODEGEN=ON`, as the `native_sim`
   line did; without it they stopped at "Commercial License Required". `GETTING_STARTED` also named the board
   `nucleo_h743zi2`, which Zephyr v3.7 does not know (`nucleo_h743zi`).
+- **The printed `west build` lines of `dual_transport_ecu` find their overlays** (#720). The overlay options do not
+  resolve a relative path, so the three lines in the example's README, the `auth.conf` comments of `dual_transport_ecu`
+  and `basic_ecu_doip`, and the FRDM-MCXN947 and MR-CANHUBK3 lines in `docs/INTEGRATION_GUIDE.md` now use absolute
+  (`$PWD`-based) paths. The `auth.conf` comments also pass `-DDIAG_SKIP_CODEGEN=ON`.
 
 ### Changed
 

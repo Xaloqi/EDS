@@ -27,9 +27,12 @@ round. A DoIP disconnect ends DoIP's session only. 0x2A over DoIP answers NRC
 
 ## Build
 
-From a west workspace (Zephyr v3.7), with `X=examples/dual_transport_ecu`:
+From a west workspace (Zephyr v3.7), in the EDS directory, with absolute paths (the overlay options do not
+resolve a relative one):
 
 ```sh
+E=$PWD X=$PWD/examples/dual_transport_ecu
+
 # native_sim: CAN on the host SocketCAN interface zcan0, DoIP on the TAP zeth (192.0.2.1)
 west build -b native_sim $X -- -DDIAG_SKIP_CODEGEN=ON \
   -DEXTRA_CONF_FILE=$X/boards/native_sim/native_sim.conf \
@@ -37,13 +40,13 @@ west build -b native_sim $X -- -DDIAG_SKIP_CODEGEN=ON \
 
 # FRDM-MCXN947: FlexCAN0 + on-board Ethernet (10.10.10.1), MTU 1498 (EDS#648)
 west build -b frdm_mcxn947/mcxn947/cpu0 $X -- -DDIAG_SKIP_CODEGEN=ON \
-  "-DEXTRA_CONF_FILE=boards/frdm_mcxn947/frdm_mcxn947.conf;$X/boards/frdm_mcxn947/frdm_mcxn947.conf" \
-  -DDTC_OVERLAY_FILE=boards/frdm_mcxn947/frdm_mcxn947.overlay
+  "-DEXTRA_CONF_FILE=$E/boards/frdm_mcxn947/frdm_mcxn947.conf;$X/boards/frdm_mcxn947/frdm_mcxn947.conf" \
+  -DDTC_OVERLAY_FILE=$E/boards/frdm_mcxn947/frdm_mcxn947.overlay
 
 # NUCLEO-H753ZI: FDCAN1 + on-board Ethernet (10.10.10.1)
 west build -b nucleo_h753zi $X -- -DDIAG_SKIP_CODEGEN=ON \
   -DEXTRA_CONF_FILE=$X/boards/nucleo_h753zi/nucleo_h753zi.conf \
-  -DDTC_OVERLAY_FILE=boards/nucleo_h753zi/nucleo_h753zi.overlay \
+  -DDTC_OVERLAY_FILE=$E/boards/nucleo_h753zi/nucleo_h753zi.overlay \
   -DEXTRA_DTC_OVERLAY_FILE=$X/boards/nucleo_h753zi/nucleo_h753zi.overlay
 ```
 
@@ -59,7 +62,7 @@ tester's P2 timeout. Of five `3E 00` sent during the mount, four got
 **CAN FD:** add `$X/fd.conf` to `EXTRA_CONF_FILE` (`CONFIG_CAN_FD_MODE=y`). The
 example then opens its ISO-TP channel as an FD channel (TX_DL 64, bit rate switch
 on). On the FRDM-MCXN947 also add
-`examples/canfd_ecu/boards/frdm_mcxn947/frdm_mcxn947_canfd.overlay` to
+`$E/examples/canfd_ecu/boards/frdm_mcxn947/frdm_mcxn947_canfd.overlay` to
 `DTC_OVERLAY_FILE` for the data bit rate.
 
 ## Run on native_sim
