@@ -8,6 +8,13 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ---
 ## [Unreleased]
 
+### Added
+
+- **CI job `testlab-t1-campaigns`**: TestLab's `records_power_cut.yaml` (DTC records over a SIGKILL, `bms_ecu`) and
+  `io_control_s3.yaml` (I/O control handed back at S3, `robot_joint_controller_ecu`) run against native_sim with
+  `xaloqi-tester` 1.5.15 from PyPI (`scripts/e2e_testlab_t1.py`). With one expected value changed in each campaign the
+  script fails at those asserts.
+
 ## [1.34.0] — 2026-12-12
 
 ### Added
