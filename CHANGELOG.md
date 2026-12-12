@@ -102,6 +102,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   resolve a relative path, so the three lines in the example's README, the `auth.conf` comments of `dual_transport_ecu`
   and `basic_ecu_doip`, and the FRDM-MCXN947 and MR-CANHUBK3 lines in `docs/INTEGRATION_GUIDE.md` now use absolute
   (`$PWD`-based) paths. The `auth.conf` comments also pass `-DDIAG_SKIP_CODEGEN=ON`.
+- **`demo_can_sovd_cda_interop.sh` no longer says EDS lacks DoIP vehicle identification** (#723). It has answered UDP
+  vehicle identification since #392; the script is CAN only and does not run the CDA over DoIP, as the README says.
 
 ### Changed
 

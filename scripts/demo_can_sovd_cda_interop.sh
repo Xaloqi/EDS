@@ -49,10 +49,10 @@
 #              spike.
 #
 #          HONESTY, SAID PLAINLY, NOT BURIED:
-#            - This is a CAN-only demo. DoIP does NOT work against the real
-#              CDA: it discovers DoIP gateways exclusively by UDP Vehicle
-#              Identification, and EDS has never implemented that side
-#              (tracked as EDS#392). Nothing below exercises DoIP.
+#            - This is a CAN-only demo. The real CDA discovers DoIP gateways
+#              exclusively by UDP Vehicle Identification, which EDS answers
+#              since EDS#392 (on by default); this script does not exercise
+#              the CDA over DoIP. Nothing below exercises DoIP.
 #            - EDS is a test target that happens to be real -- not "the
 #              SoDeV diagnostics layer." This script proves interop, not an
 #              architecture recommendation.
@@ -409,9 +409,9 @@ echo "The VIN above reads as all zero bytes -- basic_ecu_cda_demo's example"
 echo "DID handler returns a placeholder, which is correct for an"
 echo "unconfigured example, not a defect."
 echo
-echo "What this does NOT prove: DoIP (the real CDA discovers DoIP gateways"
-echo "only by UDP Vehicle Identification, which EDS has never implemented --"
-echo "EDS#392), or that the pytest/CAPL test-generation half of EDS works"
+echo "What this does NOT prove: DoIP (this script is CAN only; EDS answers UDP"
+echo "Vehicle Identification since EDS#392, but nothing here runs the CDA over"
+echo "DoIP), or that the pytest/CAPL test-generation half of EDS works"
 echo "without a commercial licence (it does not -- see README.md)."
 echo "See examples/basic_ecu_cda_demo/README.md for why two of this ECU's"
 echo "diagnostic IDs were chosen to match the CDA's own shipped fixture, and"
