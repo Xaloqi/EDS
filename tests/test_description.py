@@ -395,7 +395,8 @@ def test_dtc_records_match_the_firmware_layout() -> None:
 
 
 def test_dtc_without_records_and_text() -> None:
-    robot = codegen.build_description(_load("robot_joint_controller_ecu"))["dtcs"][0]
+    dtcs = codegen.build_description(_load("robot_joint_controller_ecu"))["dtcs"]
+    robot = next(d for d in dtcs if d["code"] == "0xA00201")   # 0xA00101 has records (#756)
     assert robot["snapshots"] == [] and robot["extended_data"] == []
     assert robot["severity"] in ("check_immediately", "check_at_next_halt")
     cfg = _load("robot_joint_controller_ecu")

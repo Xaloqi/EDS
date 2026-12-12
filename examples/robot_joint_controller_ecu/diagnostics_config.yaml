@@ -275,6 +275,32 @@ dids:
         1: RELEASED
 
 # =============================================================================
+# DTC records — snapshot (0x19 0x03/0x04) and extended data (0x19 0x06)
+#
+# [EDS#756] Captured when 0xA00101's testFailed rises, inside the
+# dtc_database_set_status() call of src/joint_sim.c (the diag task's 100 ms
+# step), so both DIDs come from one model state.
+#
+#   joint (0x01, latest) motor temperature and position at the most recent
+#                        failure (5 bytes)
+#   0x01  occurrence counter: testFailed 0->1 since the last clear (1 byte)
+#
+# On native_sim, -joint_fault_file (EDS#755) heals and re-sets the fault, so the
+# counter can be seen to count. Codegen prints the Kconfig pool sizes this
+# needs (prj.conf: CONFIG_EDS_DTC_*).
+# =============================================================================
+
+dtc_snapshots:
+  - name: joint
+    record_number: "0x01"
+    update: latest
+    dids: ["0xA003", "0xA000"]
+
+dtc_extended_data:
+  - record_number: "0x01"
+    content: occurrence_counter
+
+# =============================================================================
 # DTCs
 #
 # Format: 0xAXYYZZ
@@ -289,6 +315,8 @@ dtcs:
   - code:        "0xA00101"
     description: "Axis 0 motor over-temperature (> 85 °C)"
     severity:    "immediate_display"
+    snapshots:   [joint]
+    extended_data: ["0x01"]
 
   - code:        "0xA00201"
     description: "Axis 0 drive over-current (> rated peak)"
