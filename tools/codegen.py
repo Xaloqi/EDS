@@ -382,6 +382,262 @@ CAN_FD_TX_DLS = (8, 12, 16, 20, 24, 32, 48, 64)
 FUNCTIONAL_RX_CAN_ID_DEFAULT = 0x7DF
 CAN_ID_29BIT_MAX = 0x1FFFFFFF
 
+# =============================================================================
+# Typed encoding (optional `encoding:` on DIDs, routine parameters/results;
+# optional `text` on DTCs). Description only: nothing here reaches the C
+# templates, so the generated firmware is byte-identical with or without it.
+# The check lives in codegen.py because the toolchain copies codegen.py alone
+# into its build directories; config_parser.py calls it from here.
+# =============================================================================
+
+#: type name -> width in bytes, for the types whose width is fixed.
+ENCODING_FIXED_WIDTH = {
+    "uint8": 1, "uint16": 2, "uint32": 4,
+    "int8": 1, "int16": 2, "int32": 4,
+    "float32": 4,
+}
+#: Types whose width comes from data_length (a DID) or `length` (a field).
+ENCODING_SIZED_TYPES = ("ascii", "bytes", "enum", "bitfield")
+ENCODING_TYPES = tuple(ENCODING_FIXED_WIDTH) + ENCODING_SIZED_TYPES
+ENCODING_BYTE_ORDERS = ("big", "little")
+#: enum and bitfield are unsigned integers of 1 to 4 bytes.
+ENCODING_MAX_INT_WIDTH = 4
+_ENCODING_FIELD_NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,63}$")
+_ENCODING_KEYS = frozenset({"type", "byte_order", "scale", "offset", "unit",
+                            "values", "bits", "fields", "length", "name"})
+_DTC_TEXT_MAX = 128
+
+
+def _enc_is_int(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _enc_is_num(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) \
+        and value == value and value not in (float("inf"), float("-inf"))
+
+
+def _check_encoding_item(spec: Any, where: str, *, data_length: Optional[int],
+                         as_field: bool) -> Tuple[List[str], Optional[int]]:
+    """Check one type description. Returns (errors, width in bytes or None).
+
+    A DID's top-level encoding takes its width from data_length; a field
+    (inside `fields`, or a routine parameter/result) carries `length` for the
+    sized types.
+    """
+    errors: List[str] = []
+    if not isinstance(spec, dict):
+        return [f"{where}: must be a mapping, got {spec!r}"], None
+
+    unknown = sorted(set(spec) - _ENCODING_KEYS)
+    if unknown:
+        errors.append(f"{where}: unknown key(s) {unknown}. Keys: "
+                      "type, byte_order, scale, offset, unit, values, bits"
+                      + (", name, length." if as_field else ", fields."))
+    if not as_field:
+        for key in ("name", "length"):
+            if key in spec:
+                errors.append(f"{where}: '{key}' belongs on a field inside "
+                              "'fields', not on a DID's own encoding "
+                              "(the width is data_length).")
+    if as_field and "fields" in spec:
+        errors.append(f"{where}: a field cannot hold 'fields' (one level only).")
+
+    etype = spec.get("type")
+    if etype not in ENCODING_TYPES:
+        errors.append(f"{where}: 'type' must be one of {', '.join(ENCODING_TYPES)}, "
+                      f"got: {etype!r}")
+        return errors, None
+
+    # ── width ────────────────────────────────────────────────────────────────
+    width: Optional[int] = None
+    length = spec.get("length")
+    if etype in ENCODING_FIXED_WIDTH:
+        width = ENCODING_FIXED_WIDTH[etype]
+        if "length" in spec and length != width:
+            errors.append(f"{where}: {etype} is {width} byte(s); 'length' is "
+                          f"{length!r} (leave it out).")
+        if not as_field and data_length is not None and data_length != width:
+            errors.append(f"{where}: {etype} is {width} byte(s) but data_length "
+                          f"is {data_length}.")
+    elif as_field:
+        if not _enc_is_int(length) or length < 1:
+            errors.append(f"{where}: type {etype} needs 'length' (bytes, an "
+                          f"integer >= 1), got: {length!r}")
+        else:
+            width = length
+    else:
+        width = data_length
+    if etype in ("enum", "bitfield") and width is not None \
+            and not 1 <= width <= ENCODING_MAX_INT_WIDTH:
+        errors.append(f"{where}: {etype} is an unsigned integer of 1 to "
+                      f"{ENCODING_MAX_INT_WIDTH} bytes, got {width}. Use "
+                      "'fields' or 'bytes' for a wider record.")
+        width = None
+
+    # ── byte_order / scale / offset / unit ───────────────────────────────────
+    numeric = etype in ENCODING_FIXED_WIDTH
+    if "byte_order" in spec:
+        if etype in ("ascii", "bytes"):
+            errors.append(f"{where}: 'byte_order' has no meaning for {etype}.")
+        elif spec["byte_order"] not in ENCODING_BYTE_ORDERS:
+            errors.append(f"{where}: 'byte_order' must be 'big' or 'little', "
+                          f"got: {spec['byte_order']!r}")
+    for key in ("scale", "offset", "unit"):
+        if key in spec and not numeric:
+            errors.append(f"{where}: '{key}' only applies to the numeric types "
+                          f"(uint8..int32, float32), not {etype}.")
+    if numeric:
+        if "scale" in spec:
+            if not _enc_is_num(spec["scale"]):
+                errors.append(f"{where}: 'scale' must be a finite number, "
+                              f"got: {spec['scale']!r}")
+            elif spec["scale"] == 0:
+                errors.append(f"{where}: 'scale' is 0, so every raw value would "
+                              "map to the same physical value.")
+        if "offset" in spec and not _enc_is_num(spec["offset"]):
+            errors.append(f"{where}: 'offset' must be a finite number, "
+                          f"got: {spec['offset']!r}")
+        if "unit" in spec and (not isinstance(spec["unit"], str)
+                               or not spec["unit"].strip()):
+            errors.append(f"{where}: 'unit' must be a non-empty string, "
+                          f"got: {spec['unit']!r}")
+
+    # ── enum values / bitfield bits ──────────────────────────────────────────
+    for key, owner in (("values", "enum"), ("bits", "bitfield")):
+        if key in spec and etype != owner:
+            errors.append(f"{where}: '{key}' only applies to type {owner}.")
+    if etype == "enum":
+        values = spec.get("values")
+        if not isinstance(values, dict) or not values:
+            errors.append(f"{where}: type enum needs 'values' "
+                          "({<raw value>: \"NAME\", ...}), a non-empty mapping.")
+        else:
+            seen: Dict[str, Any] = {}
+            for raw, label in values.items():
+                if not _enc_is_int(raw) or raw < 0:
+                    errors.append(f"{where}: enum value {raw!r} must be an "
+                                  "integer >= 0.")
+                elif width is not None and raw >= 256 ** width:
+                    errors.append(f"{where}: enum value {raw} does not fit in "
+                                  f"{width} byte(s) (max {256 ** width - 1}).")
+                if not isinstance(label, str) or not label.strip():
+                    errors.append(f"{where}: enum value {raw!r} needs a "
+                                  f"non-empty name, got: {label!r}")
+                elif label in seen:
+                    errors.append(f"{where}: enum name {label!r} is used for "
+                                  f"both {seen[label]!r} and {raw!r}.")
+                else:
+                    seen[label] = raw
+    if etype == "bitfield":
+        bits = spec.get("bits")
+        if not isinstance(bits, dict) or not bits:
+            errors.append(f"{where}: type bitfield needs 'bits' "
+                          "({<bit index>: \"NAME\", ...}), a non-empty mapping. "
+                          "Bit 0 is the least significant bit of the value.")
+        else:
+            seen = {}
+            for idx, label in bits.items():
+                if not _enc_is_int(idx) or idx < 0:
+                    errors.append(f"{where}: bit index {idx!r} must be an "
+                                  "integer >= 0.")
+                elif width is not None and idx >= width * 8:
+                    errors.append(f"{where}: bit index {idx} is outside the "
+                                  f"{width * 8}-bit value (bits 0..{width * 8 - 1}).")
+                if not isinstance(label, str) or not label.strip():
+                    errors.append(f"{where}: bit {idx!r} needs a non-empty "
+                                  f"name, got: {label!r}")
+                elif label in seen:
+                    errors.append(f"{where}: bit name {label!r} is used for "
+                                  f"both bit {seen[label]!r} and bit {idx!r}.")
+                else:
+                    seen[label] = idx
+    return errors, width
+
+
+def _check_encoding_fields(fields: Any, where: str,
+                           total: Optional[int]) -> List[str]:
+    """Check a `fields:` list. `total` is data_length for a DID, else None."""
+    if not isinstance(fields, list) or not fields:
+        return [f"{where}: must be a non-empty list of fields "
+                "[{name, type, ...}, ...]"]
+    errors: List[str] = []
+    names: Dict[str, int] = {}
+    widths: List[Optional[int]] = []
+    for i, item in enumerate(fields):
+        fwhere = f"{where}[{i}]"
+        item_errors, width = _check_encoding_item(
+            item, fwhere, data_length=None, as_field=True)
+        errors.extend(item_errors)
+        widths.append(width)
+        if not isinstance(item, dict):
+            continue
+        name = item.get("name")
+        if not isinstance(name, str) or not _ENCODING_FIELD_NAME.match(name):
+            errors.append(f"{fwhere}: 'name' must be an identifier "
+                          f"([A-Za-z][A-Za-z0-9_]*), got: {name!r}")
+        elif name in names:
+            errors.append(f"{fwhere}: duplicate field name {name!r} "
+                          f"(also {where}[{names[name]}]).")
+        else:
+            names[name] = i
+    if total is not None and all(w is not None for w in widths):
+        got = sum(w for w in widths if w is not None)
+        if got != total:
+            errors.append(f"{where}: fields add up to {got} byte(s) but "
+                          f"data_length is {total}.")
+    return errors
+
+
+def encoding_errors(cfg: Dict[str, Any]) -> List[str]:
+    """Every problem with the optional typed-description keys of `cfg`.
+
+    Covers dids[].encoding, routines[].parameters / .results and dtcs[].text.
+    An empty list means valid (or nothing typed). Messages carry no
+    "VALIDATION:" prefix; callers add their own.
+    """
+    errors: List[str] = []
+
+    for idx, did in enumerate(cfg.get("dids") or []):
+        if not isinstance(did, dict) or "encoding" not in did:
+            continue
+        where = f"dids[{idx}] ({did.get('id')}): encoding"
+        enc = did["encoding"]
+        dl = did.get("data_length")
+        if not _enc_is_int(dl):
+            errors.append(f"{where}: needs 'data_length' (the encoding is "
+                          "checked against it).")
+            dl = None
+        if not isinstance(enc, dict):
+            errors.append(f"{where}: must be a mapping, got {enc!r}")
+        elif "fields" in enc:
+            extra = sorted(set(enc) - {"fields"})
+            if extra:
+                errors.append(f"{where}: 'fields' cannot be combined with "
+                              f"{extra}; put them on the fields.")
+            errors.extend(_check_encoding_fields(enc["fields"], f"{where}.fields", dl))
+        else:
+            errors.extend(_check_encoding_item(
+                enc, where, data_length=dl, as_field=False)[0])
+
+    for idx, routine in enumerate(cfg.get("routines") or []):
+        if not isinstance(routine, dict):
+            continue
+        for key in ("parameters", "results"):
+            if key in routine:
+                errors.extend(_check_encoding_fields(
+                    routine[key], f"routines[{idx}] ({routine.get('id')}): {key}", None))
+
+    for idx, dtc in enumerate(cfg.get("dtcs") or []):
+        if isinstance(dtc, dict) and "text" in dtc:
+            text = dtc["text"]
+            if not isinstance(text, str) or not text.strip() or len(text) > _DTC_TEXT_MAX:
+                errors.append(f"dtcs[{idx}] ({dtc.get('code')}): 'text' must be a "
+                              f"non-empty string of at most {_DTC_TEXT_MAX} "
+                              f"characters, got: {text!r}")
+    return errors
+
+
 
 # =============================================================================
 # Utilities
@@ -1263,6 +1519,12 @@ def validate_config(cfg: Dict[str, Any]) -> None:
 
     # ── authentication (optional) — SID 0x29 configuration [EDS#52 A4] ──
     _authentication(cfg)
+
+    # ── typed description: encoding / parameters / results / text ───────────
+    # Description only; none of it reaches the C templates.
+    enc_errors = encoding_errors(cfg)
+    if enc_errors:
+        _fatal("VALIDATION: " + "\n       VALIDATION: ".join(enc_errors))
 
     # ── service_ids (optional override list) ─────────────────────────────────
     service_ids: List[Any] = cfg.get("service_ids", [])

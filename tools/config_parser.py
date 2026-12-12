@@ -130,6 +130,18 @@ DID_ENTRY_SCHEMA = {
                 "non-default sessions)."
             )
         },
+        "encoding": {
+            "type": "object",
+            "description": (
+                "Optional typed description of the DID's bytes, for a "
+                "machine-readable export. Either one type (type: uint8..int32, "
+                "float32, ascii, bytes, enum, bitfield; byte_order big|little; "
+                "scale, offset, unit for the numeric types; values for enum; "
+                "bits for bitfield) or 'fields: [{name, type, length, ...}]' "
+                "whose widths add up to data_length. Needs data_length. "
+                "Description only: the generated C does not change."
+            )
+        },
         "source": {
             "enum": ["stub", "app"],
             "default": "stub",
@@ -167,6 +179,12 @@ DTC_ENTRY_SCHEMA = {
                      "immediate_display", "check_at_next_halt_ecu_reset",
                      "critical", "high", "medium", "low", "no_sub_function"],
             "default": "check_at_next_halt"
+        },
+        "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "description": "Optional short name of the DTC, for a machine-readable export."
         }
     },
     "additionalProperties": False
@@ -489,6 +507,11 @@ def validate_config(config: dict) -> list:
             errors.append(f"dtcs[{idx}]: missing 'code' field")
         if "description" not in dtc:
             errors.append(f"dtcs[{idx}] ({dtc_code}): missing 'description' field")
+
+    # Typed description (encoding / parameters / results / text): description
+    # only, checked by the same function codegen.py uses.
+    from codegen import encoding_errors
+    errors.extend(encoding_errors(config))
 
     # [EDS#602] wwh_obd: one ECU-wide FunctionalGroupIdentifier, 0x00..0xFE.
     if "wwh_obd" in config:

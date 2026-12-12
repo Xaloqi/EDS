@@ -101,6 +101,7 @@ dids:
     read_security_level:  0
     write_security_level: 1
     data_length: 8             # 8-char alphanumeric serial
+    encoding: {type: ascii}
     default_value: "0x424d533030303031"
 
   - id:   "0xF187"
@@ -122,6 +123,12 @@ dids:
     read_security_level:  0
     write_security_level: 0
     data_length: 4             # Major.Minor.Patch.Build (1 byte each)
+    encoding:
+      fields:
+        - {name: Major, type: uint8}
+        - {name: Minor, type: uint8}
+        - {name: Patch, type: uint8}
+        - {name: Build, type: uint8}
     default_value: "0x01000000"
 
   # ── B. Pack-Level Measurements (0xDB00 range) ──────────────────────────────
@@ -137,6 +144,7 @@ dids:
     read_security_level:  0
     write_security_level: 0
     data_length: 4
+    encoding: {type: uint32, unit: mV}
     # uint32 mV. 400V pack = 400000 mV. Range 0–800000 mV (800V platform).
     # Measured by high-side cell monitoring IC chain and verified by isolated
     # voltage divider on MCU ADC for cross-check.
@@ -150,6 +158,7 @@ dids:
     read_security_level:  0
     write_security_level: 0
     data_length: 2
+    encoding: {type: int16, scale: 100, unit: mA}
     # int16 signed. LSB = 100 mA. Positive = discharge, negative = charge.
     # Measured via shunt resistor or Hall-effect current sensor.
     # Range: -3276.8 A to +3276.7 A (covers fast-charge and peak discharge).
@@ -163,6 +172,7 @@ dids:
     read_security_level:  0
     write_security_level: 0
     data_length: 2
+    encoding: {type: int16, scale: 10, unit: W}
     # int16 signed. LSB = 10 W. Computed: P = V_pack * I_pack.
     # Positive = discharge (power delivered to inverter).
 
@@ -175,6 +185,14 @@ dids:
     read_security_level:  0
     write_security_level: 0
     data_length: 1
+    encoding:
+      type: bitfield
+      bits:
+        0: MAIN_POS_CLOSED
+        1: MAIN_NEG_CLOSED
+        2: PRECHARGE_CLOSED
+        3: HV_INTERLOCK_OK
+        4: WELD_DETECTED
     # uint8 bitmask:
     #   bit 0 = MainPos contactor closed
     #   bit 1 = MainNeg contactor closed
@@ -192,6 +210,7 @@ dids:
     read_security_level:  0
     write_security_level: 0
     data_length: 2
+    encoding: {type: uint16, unit: kOhm}
     # uint16 kΩ. ISO 6469-1 requires ≥ 100 Ω/V. For 400V = 40 kΩ minimum.
     # Measured by isolation monitoring device (IMD, e.g. Bender ISOMETER).
     # 0xFFFF = measurement in progress or IMD not available.
@@ -210,6 +229,7 @@ dids:
     read_security_level:  0
     write_security_level: 0
     data_length: 2            # uint16 mV, 0–65535 mV
+    encoding: {type: uint16, unit: mV}
 
   - id:   "0xDC02"
     name: "BMS_CellGroup2_Voltage_mV"
@@ -307,6 +327,7 @@ dids:
     read_security_level:  0
     write_security_level: 0
     data_length: 1
+    encoding: {type: uint8, scale: 0.4, unit: "%"}
     # uint8. LSB = 0.4 %. Raw 0 = 0%, raw 250 = 100%.
     # Kalman-filter-based SoC. Updated every 100 ms during active HV.
 
@@ -319,6 +340,7 @@ dids:
     read_security_level:  0
     write_security_level: 0
     data_length: 1
+    encoding: {type: uint8, scale: 0.4, unit: "%"}
     # uint8. LSB = 0.4 %. Raw 250 = 100% (new cell capacity).
     # Derived from full-cycle capacity integration. Extended session: prevents
     # untrained service personnel from misinterpreting degradation data.
@@ -332,6 +354,13 @@ dids:
     read_security_level:  0
     write_security_level: 0
     data_length: 1
+    encoding:
+      type: bitfield
+      bits:
+        0: PASSIVE_BALANCING_ACTIVE
+        1: ACTIVE_BALANCING_ACTIVE
+        2: INHIBITED_TEMPERATURE_LOW
+        3: INHIBITED_CONTACTOR_OPEN
     # uint8 bitmask:
     #   bit 0 = passive balancing active (dissipative)
     #   bit 1 = active balancing active (redistributive)
@@ -350,6 +379,19 @@ dids:
     read_security_level:  0
     write_security_level: 0
     data_length: 2
+    encoding:
+      type: bitfield
+      bits:
+        0: CELL_OVERVOLTAGE
+        1: CELL_UNDERVOLTAGE
+        2: CELL_OVERTEMP_DISCHARGE
+        3: CELL_OVERTEMP_CHARGE
+        4: PACK_OVERCURRENT
+        5: ISOLATION_FAULT
+        6: CONTACTOR_WELD
+        7: CURRENT_SENSOR_FAULT
+        8: CAN_COMMUNICATION_LOSS
+        9: INTERNAL_MCU_FAULT
     # uint16 bitmask — mirrors active DTC set for quick scan-tool triage:
     #   bit 0  = Cell overvoltage
     #   bit 1  = Cell undervoltage
@@ -372,6 +414,7 @@ dids:
     read_security_level:  0
     write_security_level: 0
     data_length: 4
+    encoding: {type: uint32, unit: Wh}
     # uint32 Wh. Measured full-charge capacity from last completed full cycle.
     # Nominally matches design capacity (e.g. 75000 Wh for 75 kWh pack).
     # Extended session: same rationale as SoH.
@@ -386,6 +429,7 @@ dids:
     read_security_level:  0
     write_security_level: 1
     data_length: 2
+    encoding: {type: uint16, unit: mV}
     write_range: { min: 3800, max: 4350 }   # enforced by the stack, NRC 0x31 (EDS-toolchain#257); src/bms_sim.c checks too
     # uint16 mV. Cell overvoltage protection threshold.
     # OEM default: 4200 mV (NMC chemistry). Range: 3800–4350 mV.
@@ -401,6 +445,7 @@ dids:
     read_security_level:  0
     write_security_level: 1
     data_length: 2
+    encoding: {type: uint16, unit: mV}
     write_range: { min: 2500, max: 3200 }   # enforced by the stack, NRC 0x31 (EDS-toolchain#257); src/bms_sim.c checks too
     # uint16 mV. Cell undervoltage protection threshold.
     # OEM default: 2800 mV (NMC chemistry). Range: 2500–3200 mV.

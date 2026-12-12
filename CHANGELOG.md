@@ -10,6 +10,14 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **Optional typed `encoding:` on DIDs, `parameters:`/`results:` on routines, `text:` on DTCs**: what the bytes mean
+  (`uint8`..`int32`, `float32`, `ascii`, `bytes`, `enum`, `bitfield`, or `fields:`; byte order, scale, offset, unit). It
+  is description only: `schema_version` stays 1, old configs stay valid, and the generated C is byte-identical with and
+  without it (all 16 examples, every output flag: empty `diff -r`). `codegen.py` and `config_parser.py` refuse a width
+  that differs from `data_length`, fields that do not add up, an unknown type, a scale of 0, an enum value or bit index
+  that does not fit, and duplicate field names. `robot_joint_controller_ecu`, `motor_controller_ecu` and `bms_ecu`
+  type the DIDs their descriptions already describe; `basic_ecu` states nothing and stays untyped. Reference:
+  `docs/INTEGRATION_GUIDE.md` Step 2.
 - **CI job `testlab-t1-campaigns`**: TestLab's `records_power_cut.yaml` (DTC records over a SIGKILL, `bms_ecu`) and
   `io_control_s3.yaml` (I/O control handed back at S3, `robot_joint_controller_ecu`) run against native_sim with
   `xaloqi-tester` 1.5.15 from PyPI (`scripts/e2e_testlab_t1.py`). With one expected value changed in each campaign the
