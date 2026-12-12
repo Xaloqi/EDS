@@ -306,7 +306,8 @@ dids:
     read_security_level:  0
     write_security_level: 0
     data_length: 1
-    # int8 signed °C (offset encoding: value = T + 40, range -40 to +215°C)
+    encoding: {type: uint8, offset: -40, unit: degC}
+    # uint8 °C, offset encoding: raw = T + 40, range -40 to +215 °C (EDS#748)
 
   - id:   "0x2303"
     name: "ECU_UptimeSeconds"

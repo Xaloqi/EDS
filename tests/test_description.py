@@ -163,9 +163,9 @@ def test_untyped_did_has_no_encoding_and_typed_does() -> None:
     robot = {d["id"]: d for d in codegen.build_description(
         _load("robot_joint_controller_ecu"))["dids"]}
     assert "encoding" in robot["0xA000"] and "encoding" in robot["0xA003"]
-    assert "encoding" not in robot["0xF190"]
-    basic = codegen.build_description(_load("basic_ecu"))
-    assert not any("encoding" in d for d in basic["dids"] if "served_by" not in d)
+    assert robot["0xF190"]["encoding"]["type"] == "ascii"          # EDS#749
+    canfd = codegen.build_description(_load("canfd_ecu"))     # says nothing: stays raw
+    assert not any("encoding" in d for d in canfd["dids"] if "served_by" not in d)
 
 
 def test_transport_blocks_follow_the_kind() -> None:

@@ -434,7 +434,8 @@ dtcs:
 ```
 
 A DID, field or parameter with no `encoding:` simply stays raw bytes. Type only what the DID's description already
-states; see `examples/robot_joint_controller_ecu`, `motor_controller_ecu` and `bms_ecu`.
+states, and when it states nothing, add the one line first; see `examples/robot_joint_controller_ecu`,
+`motor_controller_ecu`, `bms_ecu` and `basic_ecu`.
 
 ---
 

@@ -16,7 +16,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   without it (all 16 examples, every output flag: empty `diff -r`). `codegen.py` and `config_parser.py` refuse a width
   that differs from `data_length`, fields that do not add up, an unknown type, a scale of 0, an enum value or bit index
   that does not fit, and duplicate field names. `robot_joint_controller_ecu`, `motor_controller_ecu` and `bms_ecu`
-  type the DIDs their descriptions already describe; `basic_ecu` states nothing and stays untyped. Reference:
+  type the DIDs their descriptions already describe (more examples since #749/#751, see Fixed). Reference:
   `docs/INTEGRATION_GUIDE.md` Step 2.
 - **CI job `testlab-t1-campaigns`**: TestLab's `records_power_cut.yaml` (DTC records over a SIGKILL, `bms_ecu`) and
   `io_control_s3.yaml` (I/O control handed back at S3, `robot_joint_controller_ecu`) run against native_sim with
@@ -56,6 +56,17 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   and `motor_controller_ecu` 0xE301-0xE305 said "int8 offset-encoded, raw = T + 40" and a range of -40 to +215 degC. `int8`
   cannot hold that range (raw 127 = 87 degC), and the simulators store `uint8_t`. The descriptions now say `uint8` and the DIDs
   carry `encoding: {type: uint8, offset: -40, unit: degC}`. The generated C is unchanged (all 16 examples, empty `diff -r`).
+- **The sensor and ARDEP temperature DIDs say `uint8` too** (#751): `sensor_ecu` and `sensor_ecu_freertos` 0xD001, 0xD010,
+  0xD011 and `ardep_ecu` 0x2302 said `int8`; they are typed `uint8` with offset -40 like the others, and the two sensor
+  examples also type 0xD002 (uint16 mV) and 0xD003 (bitfield).
+- **DIDs whose descriptions stated no type now state one, and are typed to match** (#749): the identity DIDs of
+  `motor_controller_ecu`, `bms_ecu` and `robot_joint_controller_ecu` (`ascii` where the default is ASCII text, else `bytes`),
+  `motor_controller_ecu` 0xF189 (four `uint8` fields), 0xE102/0xE103 (like 0xE101) and the results of routines 0xCC01/0xCC02,
+  `bms_ecu` 0xDC02-0xDC04 (like 0xDC01), and the five DIDs of `basic_ecu` and its five variants (0x0C00 and 0x0500 with the
+  OBD-II PID 0x0C / 0x05 scaling). Each description gets one line, so no section header stands in for a description. The
+  generated C is unchanged (16 examples, empty `diff -r` apart from the timestamp line).
+- **`core/uds_access_table.c` header comment** (#754): it said 0x14 was refused in the default session and counted 10
+  services; it now summarises the 19 rows (20 with 0x29) by access tier. Comment only.
 
 ## [1.34.0] — 2026-12-12
 

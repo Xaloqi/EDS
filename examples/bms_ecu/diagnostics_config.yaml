@@ -85,12 +85,14 @@ dids:
 
   - id:   "0xF190"
     name: "VehicleIdentificationNumber"
+    description: "17 ASCII characters (ISO 3779 VIN field; the default is ASCII text)."
     access:
       - read
     min_session: "default"
     read_security_level:  0
     write_security_level: 1
     data_length: 17            # ISO 14229-1 Annex F: VIN always 17 bytes
+    encoding: {type: ascii}
     default_value: "0x424d534558414d504c4530303030303031"
 
   - id:   "0xF18C"
@@ -106,6 +108,7 @@ dids:
 
   - id:   "0xF187"
     name: "VehicleManufacturerSparePartNumber"
+    description: "11 ASCII characters (the default is ASCII digits)."
     access:
       - read
       - write
@@ -113,6 +116,7 @@ dids:
     read_security_level:  0
     write_security_level: 1
     data_length: 11            # Supplier part number (OEM format)
+    encoding: {type: ascii}
     default_value: "0x3030303030303030303030"
 
   - id:   "0xF189"
@@ -233,6 +237,7 @@ dids:
 
   - id:   "0xDC02"
     name: "BMS_CellGroup2_Voltage_mV"
+    description: "uint16 big-endian, 1 mV per bit, like 0xDC01."
     source: app   # simulated pack: src/bms_sim.c (EDS#577)
     access:
       - read
@@ -240,9 +245,11 @@ dids:
     read_security_level:  0
     write_security_level: 0
     data_length: 2
+    encoding: {type: uint16, unit: mV}
 
   - id:   "0xDC03"
     name: "BMS_CellGroup3_Voltage_mV"
+    description: "uint16 big-endian, 1 mV per bit, like 0xDC01."
     source: app   # simulated pack: src/bms_sim.c (EDS#577)
     access:
       - read
@@ -250,9 +257,11 @@ dids:
     read_security_level:  0
     write_security_level: 0
     data_length: 2
+    encoding: {type: uint16, unit: mV}
 
   - id:   "0xDC04"
     name: "BMS_CellGroup4_Voltage_mV"
+    description: "uint16 big-endian, 1 mV per bit, like 0xDC01."
     source: app   # simulated pack: src/bms_sim.c (EDS#577)
     access:
       - read
@@ -260,6 +269,7 @@ dids:
     read_security_level:  0
     write_security_level: 0
     data_length: 2
+    encoding: {type: uint16, unit: mV}
 
   # ── D. Temperature Measurements (0xDD00 range) ─────────────────────────────
   # Temperature is the most common source of BMS safety faults.

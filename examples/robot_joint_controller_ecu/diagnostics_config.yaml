@@ -78,24 +78,26 @@ dids:
 
   - id:   "0xF190"
     name: "RobotSerialNumber"
-    description: "17-byte robot serial number (ISO VIN field, repurposed)"
+    description: "Robot serial number, 17 ASCII characters (ISO VIN field, repurposed)"
     access:
       - read
     min_session: "default"
     read_security_level:  0
     write_security_level: 1
     data_length: 17
+    encoding: {type: ascii}
     default_value: "0x58414C4F5149524F424F54303030303031"
 
   - id:   "0xF18C"
     name: "ControllerSerialNumber"
-    description: "8-byte joint controller board serial number"
+    description: "Joint controller board serial number, 8 ASCII characters"
     access:
       - read
     min_session: "default"
     read_security_level:  0
     write_security_level: 1
     data_length: 8
+    encoding: {type: ascii}
     default_value: "0x4A432D3030303031"
 
   # ── Axis 0: live state ──────────────────────────────────────────────────────
