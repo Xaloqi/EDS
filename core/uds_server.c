@@ -341,7 +341,12 @@ uds_status_t uds_server_tick_1ms(uds_server_ctx_t *ctx)
     dtc_mirror_tick_1ms();
 
 #if EDS_AUTH_ENABLED
-    eds_auth_tick_1ms();   /* [EDS#52 A3] 0x29 inactivity timeouts */
+    /* [EDS#52 A3] 0x29 inactivity timeouts. [EDS#739] A role that times out
+     * takes the I/O control it allowed with it; the tick runs on the thread
+     * that owns the server (the executor, or the caller of the lock). */
+    if (eds_auth_tick_1ms()) {
+        uds_server_end_io_control_after_role_end(ctx);
+    }
 #endif
 
     /* [EDS#282] Keepalive and cap clocks of a pending job. */
@@ -443,7 +448,7 @@ uds_status_t uds_server_take_pending_reset(uds_server_ctx_t *ctx,
     /* [EDS#52 A3] ECUReset ends every 0x29 state, also where the platform
      * reset does not clear RAM (native_sim, a soft reset that returns). */
     if (*out_reset_type != (uint8_t)0U) {
-        eds_auth_end_all();
+        (void)eds_auth_end_all();   /* ECUReset hands back I/O control itself (0x11) */
     }
 #endif
 
@@ -576,9 +581,11 @@ void uds_server_pending_release(uds_server_ctx_t *ctx)
 #if EDS_AUTH_ENABLED
 void uds_server_source_disconnected(uds_server_ctx_t *ctx, uint8_t src)
 {
-    (void)ctx;
-    /* [EDS#52 A3] The 0x29 state belongs to the channel: it ends with it. */
-    eds_auth_end(src);
+    /* [EDS#52 A3] The 0x29 state belongs to the channel: it ends with it.
+     * [EDS#739] So does the I/O control the role allowed. */
+    if (eds_auth_end(src)) {
+        uds_server_end_io_control_after_role_end(ctx);
+    }
 }
 #endif
 
@@ -1075,7 +1082,60 @@ struct uds_io_control_check {
     uds_server_ctx_t   *ctx;
     uds_session_type_t  active;
     bool                relocked;
+    bool                role_ended;   /* [EDS#739] ask what the remaining authority allows */
 };
+
+/* The security half: the access table's level for 0x2F, then the DID's own.
+ * What is unlocked is the 0x27 level plus the auth_level now set (SID 0x29). */
+static bool srv_io_control_level_allows(const did_entry_t        *entry,
+                                        const uds_server_ctx_t   *ctx,
+                                        const uds_access_entry_t *rule)
+{
+    bool allowed = (uds_access_table_enforce(rule, ctx->cfg.security_ctx) == UDS_STATUS_OK);
+
+#if UDS_SAFETY_ENABLE_SECURITY_CHECKS
+    if (allowed && (entry->write_access_level > (uint8_t)0U)) {
+        bool unlocked = false;
+
+        allowed = (uds_security_is_unlocked(ctx->cfg.security_ctx,
+                                            entry->write_access_level,
+                                            &unlocked) == UDS_STATUS_OK) && unlocked;
+    }
+#else
+    (void)entry;
+#endif
+    return allowed;
+}
+
+#if EDS_AUTH_ENABLED
+/*
+ * [EDS#739] After a 0x29 role ended: does what remains allow the DID? What
+ * remains is the 0x27 level alone, or with the role of any source still
+ * holding one: control belongs to the server, not to the source that took it.
+ * The ending role is already gone from eds_auth_level(). auth_level is set per
+ * request, so it is set aside, tried per remaining role, and put back.
+ */
+static bool srv_io_control_remaining_allows(const did_entry_t        *entry,
+                                            const uds_server_ctx_t   *ctx,
+                                            const uds_access_entry_t *rule)
+{
+    uds_security_ctx_t *sec   = ctx->cfg.security_ctx;
+    uint8_t             saved = sec->auth_level;
+    bool                ok;
+    uint8_t             src;
+
+    sec->auth_level = (uint8_t)0U;
+    ok = srv_io_control_level_allows(entry, ctx, rule);
+    for (src = (uint8_t)0U; (!ok) && (src < (uint8_t)EDS_AUTH_MAX_SOURCES); src++) {
+        sec->auth_level = eds_auth_level(src);
+        if (sec->auth_level != (uint8_t)0U) {
+            ok = srv_io_control_level_allows(entry, ctx, rule);
+        }
+    }
+    sec->auth_level = saved;
+    return ok;
+}
+#endif
 
 /*
  * [EDS#731] Would a 0x2F still be allowed to hold this DID? The session half is
@@ -1116,35 +1176,42 @@ static bool srv_io_control_still_allowed(const did_entry_t                 *entr
     if (check->relocked) {
         return (entry->write_access_level == (uint8_t)0U);
     }
-    if (uds_access_table_enforce(rule, ctx->cfg.security_ctx) != UDS_STATUS_OK) {
-        return false;
-    }
-#if UDS_SAFETY_ENABLE_SECURITY_CHECKS
-    if (entry->write_access_level > (uint8_t)0U) {
-        bool unlocked = false;
-
-        if ((uds_security_is_unlocked(ctx->cfg.security_ctx,
-                                      entry->write_access_level,
-                                      &unlocked) != UDS_STATUS_OK) || !unlocked) {
-            return false;
-        }
+#if EDS_AUTH_ENABLED
+    if (check->role_ended) {
+        return srv_io_control_remaining_allows(entry, ctx, rule);
     }
 #endif
-    return true;
+    return srv_io_control_level_allows(entry, ctx, rule);
 }
 
-void uds_server_end_disallowed_io_control(uds_server_ctx_t *ctx, bool relocked)
+static void srv_end_disallowed_io_control(uds_server_ctx_t *ctx, bool relocked,
+                                          bool role_ended)
 {
     struct uds_io_control_check check;
 
-    check.ctx      = ctx;
-    check.relocked = relocked;
+    check.ctx        = ctx;
+    check.relocked   = relocked;
+    check.role_ended = role_ended;
     if (uds_session_get_active(ctx->cfg.session_ctx, &check.active) != UDS_STATUS_OK) {
         uds_io_control_end(false);
         return;
     }
     uds_io_control_end_unless(srv_io_control_still_allowed, &check);
 }
+
+void uds_server_end_disallowed_io_control(uds_server_ctx_t *ctx, bool relocked)
+{
+    srv_end_disallowed_io_control(ctx, relocked, false);
+}
+
+#if EDS_AUTH_ENABLED
+void uds_server_end_io_control_after_role_end(uds_server_ctx_t *ctx)
+{
+    if ((ctx != NULL) && ctx->initialized) {
+        srv_end_disallowed_io_control(ctx, false, true);
+    }
+}
+#endif
 
 static uds_status_t srv_check_access_rights(
     uds_server_ctx_t          *ctx,

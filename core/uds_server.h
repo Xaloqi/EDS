@@ -411,6 +411,24 @@ bool uds_server_end_session(uds_server_ctx_t *ctx, uint8_t src);
 void uds_server_end_disallowed_io_control(uds_server_ctx_t *ctx, bool relocked);
 
 /**
+ * @brief [EDS#739] A SID 0x29 role ended (deAuthenticate, inactivity timeout,
+ *        a disconnect): end the I/O control that what remains no longer
+ *        allows. What remains is the active session, the 0x27 level, and the
+ *        role of any other source still holding one. Same hand-back as
+ *        uds_server_end_disallowed_io_control(). Call it on the thread that
+ *        owns the server, after eds_auth_end() / eds_auth_tick_1ms() returned
+ *        true. No-op without 0x29.
+ */
+#if EDS_AUTH_ENABLED
+void uds_server_end_io_control_after_role_end(uds_server_ctx_t *ctx);
+#else
+static inline void uds_server_end_io_control_after_role_end(uds_server_ctx_t *ctx)
+{
+    (void)ctx;
+}
+#endif
+
+/**
  * @brief [EDS#52 A3] A source's channel closed (a DoIP disconnect).
  *
  * Ends that source's SID 0x29 authentication (§5.1: the state belongs to the

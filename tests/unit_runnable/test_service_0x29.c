@@ -51,6 +51,12 @@
  *              verification still runs, then a new one starts
  *   TC-29-027  functional 0x01 is refused 0x22 and starts nothing
  *   TC-29-028  a provider with only one of verify_start/verify_poll is refused
+ *   TC-29-029  [EDS#739] deAuthenticate ends the I/O control the role allowed
+ *   TC-29-030  [EDS#739] so does the role's inactivity timeout
+ *   TC-29-031  [EDS#739] so does a DoIP disconnect without a session end
+ *   TC-29-032  [EDS#739] a refusal at the hand-back is counted, control forgotten
+ *   TC-29-033  [EDS#739] a 0x27 level that still allows the DID keeps control
+ *   TC-29-034  [EDS#739] another source's live role keeps control
  * =============================================================================
  */
 
@@ -67,6 +73,7 @@
 #include "eds_auth.h"
 #include "eds_auth_cert.h"
 #include "eds_auth_crypto.h"
+#include "uds_io_control.h"
 #include "uds_types.h"
 #include "../auth_cert/test_cert_fixtures.h"
 
@@ -80,6 +87,7 @@ ZTEST_SUITE(test_service_0x29, NULL, NULL, NULL, NULL, NULL);
 #define SRC_DOIP  (1U)
 #define DID_L3    (0xA029U)   /* read needs level 0x03 */
 #define DID_W1    (0xA02AU)   /* write needs level 0x01 */
+#define DID_IO    (0xA02BU)   /* [EDS#739] I/O control, needs level 0x01 */
 
 /* -------------------------------------------------------------------------
  * Stub crypto provider
@@ -234,6 +242,22 @@ static uds_status_t did_write_cb(const uint8_t *buf, uint16_t len)
     return UDS_STATUS_OK;
 }
 
+/* [EDS#739] I/O control mock: every call is counted by controlParam. */
+static uint32_t     s_io_returns;      /* returnControlToECU (0x00) calls */
+static uds_status_t s_io_return_00;    /* what the mock answers to 0x00   */
+
+static uds_status_t did_io_cb(uint8_t param, const uint8_t *rec, uint16_t rlen,
+                              uint8_t *status, uint16_t *slen)
+{
+    (void)rec; (void)rlen; (void)status;
+    *slen = 0U;
+    if (param == 0x00U) {
+        s_io_returns++;
+        return s_io_return_00;
+    }
+    return UDS_STATUS_OK;
+}
+
 static const eds_auth_role_t k_roles[] = {
     { "calibration", 0x01U },
 };
@@ -297,6 +321,15 @@ static void setup(void)
         e.write_cb           = did_write_cb;
         e.description        = "0x29 test DID, write needs level 1";
         (void)did_database_register(&e);
+        memset(&e, 0, sizeof(e));
+        e.did_id             = DID_IO;
+        e.access_flags       = (uint8_t)DID_ACCESS_IO_CONTROL;
+        e.min_session        = (uint8_t)UDS_SESSION_DEFAULT;
+        e.write_access_level = (uint8_t)0x01U;
+        e.data_length        = 1U;
+        e.io_control_cb      = did_io_cb;
+        e.description        = "0x29 test DID, I/O control needs level 1";
+        (void)did_database_register(&e);
         uds_server_init(&g_srv, &svc);
 
         {   /* the root's subject = the issuer of a root-signed fixture */
@@ -331,6 +364,10 @@ static void setup(void)
     g_sec.locked_out       = false;
     g_sec.lockout_timer_ms = 0U;
     g_srv.session_owner    = (uint8_t)UDS_SERVER_SRC_NONE;
+    g_sess.s3_timeout_cfg_ms = 5000U;
+    uds_io_control_init();                 /* [EDS#739] nothing under control */
+    s_io_returns   = 0U;
+    s_io_return_00 = UDS_STATUS_OK;
 }
 
 static void do_send(uint8_t src, const uint8_t *pdu, uint16_t len)
@@ -975,6 +1012,122 @@ ZTEST(test_service_0x29, tc028_half_a_deferred_provider_refused)
     zassert_false(eds_auth_crypto_verify_is_deferred(), "the synchronous one stays");
 }
 
+/* -- [EDS#739] I/O control ends with the 0x29 role that allowed it --------- */
+
+/* 2F A0 2B 02: freezeCurrentState on DID_IO; needs the extended session. */
+static void take_io(uint8_t src)
+{
+    static const uint8_t r[] = { 0x2FU, 0xA0U, 0x2BU, 0x02U };
+    (void)send_src(src, r, sizeof(r));
+    zassert_equal(g_resp.data[0], 0x6FU, "0x2F accepted under the role");
+    zassert_true(uds_io_control_is_controlled(DID_IO), "under control");
+}
+
+static void expect_handed_back(void)
+{
+    zassert_equal(s_io_returns, 1U, "io_control_cb(0x00) called once (red on main: 0)");
+    zassert_false(uds_io_control_is_controlled(DID_IO), "forgotten (red on main: still controlled)");
+}
+
+static void expect_kept(void)
+{
+    zassert_equal(s_io_returns, 0U, "no hand-back");
+    zassert_true(uds_io_control_is_controlled(DID_IO), "control stays");
+}
+
+static void unlock_0x27_level1(uint8_t src)
+{
+    static const uint8_t seed[] = { 0x27U, 0x01U };
+    uint8_t key[6] = { 0x27U, 0x02U };
+    (void)send_src(src, seed, sizeof(seed));
+    for (uint8_t i = 0U; i < 4U; i++) { key[2U + i] = (uint8_t)(g_resp.data[2U + i] ^ 0xAAU); }
+    (void)send_src(src, key, sizeof(key));
+    zassert_equal(g_sec.active_level, 0x01U, "0x27 level 1 unlocked");
+}
+
+ZTEST(test_service_0x29, tc029_deauthenticate_ends_io_control)
+{
+    static const uint8_t deauth[] = { 0x29U, 0x00U };
+    setup();
+    authenticate(SRC_CAN);
+    extended(SRC_CAN);
+    take_io(SRC_CAN);
+    (void)send_src(SRC_CAN, deauth, sizeof(deauth));
+    zassert_equal(g_resp.data[0], 0x69U, "deAuthenticate answered");
+    expect_handed_back();
+}
+
+ZTEST(test_service_0x29, tc030_role_timeout_ends_io_control)
+{
+    setup();
+    authenticate(SRC_CAN);
+    extended(SRC_CAN);
+    take_io(SRC_CAN);
+    /* S3 would hand control back at the same tick as the role timeout: keep it
+     * longer, so only the role's end can be what ends control. */
+    g_sess.s3_timeout_cfg_ms = 60000U;
+    g_sess.s3_timer_ms       = 60000U;
+    for (uint32_t i = 0U; i < (EDS_AUTH_TIMEOUT_MS - 1U); i++) { (void)uds_server_tick_1ms(&g_srv); }
+    expect_kept();
+    (void)uds_server_tick_1ms(&g_srv);
+    zassert_false(eds_auth_is_authenticated(SRC_CAN), "role timed out");
+    expect_handed_back();
+}
+
+ZTEST(test_service_0x29, tc031_disconnect_ends_io_control)
+{
+    setup();
+    authenticate(SRC_DOIP);
+    extended(SRC_DOIP);
+    take_io(SRC_DOIP);
+    uds_server_source_disconnected(&g_srv, SRC_DOIP);   /* no uds_server_end_session() */
+    zassert_false(eds_auth_is_authenticated(SRC_DOIP), "role ended");
+    expect_handed_back();
+}
+
+ZTEST(test_service_0x29, tc032_refusal_counted_and_forgotten)
+{
+    static const uint8_t deauth[] = { 0x29U, 0x00U };
+    uint32_t before;
+    setup();
+    authenticate(SRC_CAN);
+    extended(SRC_CAN);
+    take_io(SRC_CAN);
+    s_io_return_00 = UDS_STATUS_ERR_CONDITIONS_NOT_MET;
+    before = uds_io_control_end_refusals();
+    (void)send_src(SRC_CAN, deauth, sizeof(deauth));
+    expect_handed_back();
+    zassert_equal(uds_io_control_end_refusals(), before + 1U, "the refusal is counted");
+}
+
+ZTEST(test_service_0x29, tc033_0x27_level_that_still_allows_keeps_control)
+{
+    static const uint8_t deauth[] = { 0x29U, 0x00U };
+    setup();
+    extended(SRC_CAN);
+    unlock_0x27_level1(SRC_CAN);
+    authenticate(SRC_CAN);
+    take_io(SRC_CAN);
+    (void)send_src(SRC_CAN, deauth, sizeof(deauth));
+    zassert_false(eds_auth_is_authenticated(SRC_CAN), "role ended");
+    expect_kept();
+}
+
+ZTEST(test_service_0x29, tc034_other_live_role_keeps_control)
+{
+    static const uint8_t deauth[] = { 0x29U, 0x00U };
+    setup();
+    authenticate(SRC_DOIP);
+    authenticate(SRC_CAN);
+    extended(SRC_CAN);
+    take_io(SRC_CAN);
+    (void)send_src(SRC_CAN, deauth, sizeof(deauth));
+    zassert_true(eds_auth_is_authenticated(SRC_DOIP), "DoIP keeps its role");
+    expect_kept();
+    uds_server_source_disconnected(&g_srv, SRC_DOIP);   /* the last role ends */
+    expect_handed_back();
+}
+
 extern void test_service_0x29__tc001_configuration_apce(void);
 extern void test_service_0x29__tc002_exchange_layout(void);
 extern void test_service_0x29__tc003_locked_service_0x34_then_granted(void);
@@ -1003,6 +1156,12 @@ extern void test_service_0x29__tc025_deferred_refusals_and_busy(void);
 extern void test_service_0x29__tc026_deferred_dropped_on_disconnect(void);
 extern void test_service_0x29__tc027_deferred_functional_refused(void);
 extern void test_service_0x29__tc028_half_a_deferred_provider_refused(void);
+extern void test_service_0x29__tc029_deauthenticate_ends_io_control(void);
+extern void test_service_0x29__tc030_role_timeout_ends_io_control(void);
+extern void test_service_0x29__tc031_disconnect_ends_io_control(void);
+extern void test_service_0x29__tc032_refusal_counted_and_forgotten(void);
+extern void test_service_0x29__tc033_0x27_level_that_still_allows_keeps_control(void);
+extern void test_service_0x29__tc034_other_live_role_keeps_control(void);
 
 void run_all_tests(void)
 {
@@ -1034,4 +1193,10 @@ void run_all_tests(void)
     RUN_TEST(test_service_0x29__tc026_deferred_dropped_on_disconnect);
     RUN_TEST(test_service_0x29__tc027_deferred_functional_refused);
     RUN_TEST(test_service_0x29__tc028_half_a_deferred_provider_refused);
+    RUN_TEST(test_service_0x29__tc029_deauthenticate_ends_io_control);
+    RUN_TEST(test_service_0x29__tc030_role_timeout_ends_io_control);
+    RUN_TEST(test_service_0x29__tc031_disconnect_ends_io_control);
+    RUN_TEST(test_service_0x29__tc032_refusal_counted_and_forgotten);
+    RUN_TEST(test_service_0x29__tc033_0x27_level_that_still_allows_keeps_control);
+    RUN_TEST(test_service_0x29__tc034_other_live_role_keeps_control);
 }

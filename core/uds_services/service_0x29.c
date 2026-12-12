@@ -97,9 +97,13 @@ static uint16_t be16(const uint8_t *p)
     return (uint16_t)(((uint16_t)p[0] << 8U) | (uint16_t)p[1]);
 }
 
-static void src_clear(auth_src_t *s)
+/* True if a role (a level) was held, which clearing ends. */
+static bool src_clear(auth_src_t *s)
 {
+    bool had_role = (s->level != (uint8_t)0U);
+
     (void)memset(s, 0, sizeof(*s));
+    return had_role;
 }
 
 static void pending_clear(auth_src_t *s)
@@ -450,7 +454,10 @@ uds_status_t uds_service_0x29_handler(
             if (req->length != (uint16_t)SVC29_LEN_SHORT) {
                 return UDS_STATUS_ERR_INVALID_PARAM;
             }
-            eds_auth_end(src);
+            if (eds_auth_end(src)) {
+                /* [EDS#739] The role's level no longer allows what it allowed. */
+                uds_server_end_io_control_after_role_end(ctx);
+            }
             resp->data[0] = (uint8_t)(UDS_SID_AUTHENTICATION + UDS_SID_POSITIVE_RESPONSE_OFFSET);
             resp->data[1] = sf;
             resp->data[2] = (uint8_t)EDS_AUTH_RV_DEAUTHENTICATED;
@@ -507,7 +514,7 @@ uds_status_t eds_auth_configure(const eds_auth_cfg_t *cfg)
     }
 
     s_cfg = cfg;
-    eds_auth_end_all();
+    (void)eds_auth_end_all();
     return UDS_STATUS_OK;
 }
 
@@ -529,45 +536,56 @@ void eds_auth_on_request(uint8_t src)
     }
 }
 
-void eds_auth_end(uint8_t src)
+bool eds_auth_end(uint8_t src)
 {
+    bool ended = false;
+
     if (src < (uint8_t)EDS_AUTH_MAX_SOURCES) {
-        src_clear(&s_src[src]);
+        ended = src_clear(&s_src[src]);
         if (s_job.src == src) {
             s_job.active = false;            /* [EDS#708] result no longer wanted */
         }
     }
+    return ended;
 }
 
-void eds_auth_end_all(void)
+bool eds_auth_end_all(void)
 {
+    bool    ended = false;
     uint8_t i;
 
     for (i = (uint8_t)0U; i < (uint8_t)EDS_AUTH_MAX_SOURCES; i++) {
-        src_clear(&s_src[i]);
+        if (src_clear(&s_src[i])) {
+            ended = true;
+        }
     }
     s_job.active = false;
+    return ended;
 }
 
-void eds_auth_tick_1ms(void)
+bool eds_auth_tick_1ms(void)
 {
+    bool    ended = false;
     uint8_t i;
 
     for (i = (uint8_t)0U; i < (uint8_t)EDS_AUTH_MAX_SOURCES; i++) {
         if (s_src[i].idle_ms > 0U) {
             s_src[i].idle_ms--;
             if (s_src[i].idle_ms == 0U) {
-                src_clear(&s_src[i]);
+                if (src_clear(&s_src[i])) {
+                    ended = true;
+                }
             }
         }
     }
+    return ended;
 }
 
 #if defined(EDS_TEST_HOOKS)
 void eds_auth_reset(void)
 {
     s_cfg = NULL;
-    eds_auth_end_all();
+    (void)eds_auth_end_all();
 }
 #endif
 
