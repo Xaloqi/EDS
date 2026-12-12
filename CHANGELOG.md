@@ -23,6 +23,27 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   `xaloqi-tester` 1.5.15 from PyPI (`scripts/e2e_testlab_t1.py`). With one expected value changed in each campaign the
   script fails at those asserts.
 
+- **`codegen --description` writes `eds_description.json`** and `schema/eds_description.schema.json` describes it (JSON Schema
+  2020-12, `description_version` 1.0.0, Apache-2.0 like `examples/`): identity, transport (CAN IDs, DoIP logical address), timing,
+  sessions, security levels, DIDs with their typed encoding, DTCs with their snapshot and extended-data records, routines with
+  typed parameters. Built from the YAML alone, sorted where order carries no meaning and with no timestamp, so two runs are
+  byte-identical. Every example's description validates against the schema; a decode round trip per encoding type uses a
+  reference decoder that lives in the test, not in codegen; `scripts/e2e_description_layout.py` (CI, native_sim `bms_ecu`)
+  checks the DTC record layout against what `0x19 0x03`, `0x04` and `0x06` answer. Not in 1.0.0: the services served and the
+  DIDs the stack serves itself. Reference: `docs/INTEGRATION_GUIDE.md` §7b.
+
+### Deprecated
+
+- **`--sovd` and `sovd_cda.json`**: use `--description`. The output is unchanged and stays until nothing reads it (TestLab's
+  examples first).
+
+### Fixed
+
+- **Offset-encoded temperature DIDs are `uint8`, not `int8`** (#748): `robot_joint_controller_ecu` 0xA003, `bms_ecu` 0xDD00-0xDD03
+  and `motor_controller_ecu` 0xE301-0xE305 said "int8 offset-encoded, raw = T + 40" and a range of -40 to +215 degC. `int8`
+  cannot hold that range (raw 127 = 87 degC), and the simulators store `uint8_t`. The descriptions now say `uint8` and the DIDs
+  carry `encoding: {type: uint8, offset: -40, unit: degC}`. The generated C is unchanged (all 16 examples, empty `diff -r`).
+
 ## [1.34.0] — 2026-12-12
 
 ### Added

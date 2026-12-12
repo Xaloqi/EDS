@@ -274,7 +274,8 @@ dids:
     read_security_level:  0
     write_security_level: 0
     data_length: 1
-    # int8 offset-encoded. raw = T_degC + 40. Range −40 to +215 °C.
+    encoding: {type: uint8, offset: -40, unit: degC}
+    # uint8 offset-encoded. raw = T_degC + 40. Range −40 to +215 °C.
     # Reports highest cell temperature across all NTC sensors in pack.
     # Safety threshold: OT fault at +60 °C (charge), +70 °C (discharge).
 
@@ -287,7 +288,8 @@ dids:
     read_security_level:  0
     write_security_level: 0
     data_length: 1
-    # int8 offset-encoded. raw = T_degC + 40.
+    encoding: {type: uint8, offset: -40, unit: degC}
+    # uint8 offset-encoded. raw = T_degC + 40.
     # Reports lowest cell temperature. Critical for cold-soak charge limits.
     # Charging below 0 °C risks lithium plating and permanent capacity loss.
 
@@ -300,7 +302,8 @@ dids:
     read_security_level:  0
     write_security_level: 0
     data_length: 1
-    # int8 offset-encoded. raw = T_degC + 40.
+    encoding: {type: uint8, offset: -40, unit: degC}
+    # uint8 offset-encoded. raw = T_degC + 40.
     # Coolant inlet NTC — used for thermal model feed-forward.
 
   - id:   "0xDD03"
@@ -312,7 +315,8 @@ dids:
     read_security_level:  0
     write_security_level: 0
     data_length: 1
-    # int8 offset-encoded. BMS PCB ambient NTC, near power stage.
+    encoding: {type: uint8, offset: -40, unit: degC}
+    # uint8 offset-encoded. BMS PCB ambient NTC, near power stage.
 
   # ── E. State Estimation (0xDE00 range) ─────────────────────────────────────
   # SoC and SoH are the primary customer-facing BMS outputs.

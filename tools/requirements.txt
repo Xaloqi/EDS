@@ -28,6 +28,7 @@ PyJWT>=2.15.0
 # Required for test generation (testgen.py) and the generated integration
 # tests (commercial tiers; harmless to install otherwise):
 pytest>=7.4
+jsonschema>=4.18      # tests/test_description.py: eds_description.json against its schema
 pycryptodome>=3.19.1
 pyelftools>=0.29
 #

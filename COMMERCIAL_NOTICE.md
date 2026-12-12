@@ -61,6 +61,12 @@ Examples in `examples/` are licensed under Apache 2.0 and may be used
 freely in both open-source and proprietary projects without GPL
 obligations.
 
+**A second named exception:** `schema/eds_description.schema.json`, the JSON
+Schema of the file `codegen --description` writes, is licensed Apache 2.0. A
+host tool (a bridge, a test tool) may vendor it without a GPL question. The
+JSON that codegen writes from your configuration is the output of your own
+configuration.
+
 ---
 
 ## What requires a commercial license

@@ -1791,6 +1791,9 @@ def _build_can_context(cfg: Dict[str, Any]) -> Dict[str, Any]:
 
 def build_sovd_cda(cfg):
     """
+    DEPRECATED: use build_description() / --description. Kept, with unchanged
+    output, until nothing reads sovd_cda.json (TestLab's examples first).
+
     Build an EDS CDA (Capability Description and Advertisement) dict from a
     loaded diagnostics_config.yaml: a flat JSON summary of one ECU's DIDs,
     DTCs, routines and transport info, using SOVD-inspired field names.
@@ -1901,6 +1904,295 @@ def render_sovd_cda(cfg, output_dir):
     cda      = build_sovd_cda(cfg)
     out_path = output_dir / "sovd_cda.json"
     out_path.write_text(json.dumps(cda, indent=2) + "\n", encoding="utf-8")
+    print(f"  [OK]     {out_path}")
+    return str(out_path.resolve())
+
+
+# =============================================================================
+# Machine-readable description — context builder and renderer (--description)
+# =============================================================================
+
+#: Semver of the eds_description.json FORMAT (not of EDS). A new optional key
+#: is a minor bump, a removed or re-typed key a major bump.
+DESCRIPTION_VERSION = "1.0.0"
+DESCRIPTION_FILENAME = "eds_description.json"
+#: The JSON Schema of the format, relative to the repository root.
+DESCRIPTION_SCHEMA_PATH = "schema/eds_description.schema.json"
+
+_DESCRIPTION_SUPPORT_ORDER = ("start", "stop", "results")
+
+
+def _hex2(value: int) -> str:
+    return f"0x{value:02X}"
+
+
+def _description_item(spec: Dict[str, Any], width: int) -> Dict[str, Any]:
+    """One typed value of the description, defaults filled in.
+
+    physical = raw * scale + offset, with scale 1 and offset 0 where the YAML
+    says nothing, so a reader needs no knowledge of the YAML's defaults.
+    `values` (enum) and `bits` (bitfield) become sorted lists: JSON object
+    keys are strings, and a list keeps the raw value a number.
+    """
+    etype = spec["type"]
+    item: Dict[str, Any] = {"type": etype, "length": width}
+    if etype not in ("ascii", "bytes"):
+        item["byte_order"] = spec.get("byte_order", "big")
+    if etype in ENCODING_FIXED_WIDTH:
+        item["scale"] = spec.get("scale", 1)
+        item["offset"] = spec.get("offset", 0)
+        if "unit" in spec:
+            item["unit"] = spec["unit"]
+    elif etype == "enum":
+        item["values"] = [{"value": int(raw), "name": name}
+                          for raw, name in sorted(spec["values"].items())]
+    elif etype == "bitfield":
+        item["bits"] = [{"bit": int(bit), "name": name}
+                        for bit, name in sorted(spec["bits"].items())]
+    return item
+
+
+def _description_fields(fields: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """A `fields:` list: each field gets its byte offset in the record."""
+    out: List[Dict[str, Any]] = []
+    position = 0
+    for field in fields:
+        width = ENCODING_FIXED_WIDTH.get(field["type"]) or field["length"]
+        item = _description_item(field, width)
+        item["name"] = field["name"]
+        item["byte_offset"] = position
+        out.append(item)
+        position += width
+    return out
+
+
+def _description_encoding(enc: Dict[str, Any], data_length: int) -> Dict[str, Any]:
+    if "fields" in enc:
+        return {"length": data_length, "fields": _description_fields(enc["fields"])}
+    return _description_item(enc, data_length)
+
+
+def _description_security_levels(cfg: Dict[str, Any]) -> List[int]:
+    """Every 0x27 level (the requestSeed value) the config refers to."""
+    levels = set()
+    for did in cfg.get("dids", []) or []:
+        access = did.get("access", [])
+        if "read" in access:
+            levels.add(did.get("read_security_level", 0))
+        if "write" in access or did.get("io_control") is True:
+            levels.add(did.get("write_security_level", 0))
+    for routine in cfg.get("routines", []) or []:
+        levels.add(routine.get("security_level", 0))
+    auth = cfg.get("authentication") or {}
+    if auth.get("enabled", True) is True:
+        levels.update((auth.get("roles") or {}).values())
+    return sorted(lvl for lvl in levels if isinstance(lvl, int) and lvl > 0)
+
+
+def _description_dtc_records(cfg: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
+    """Per DTC code: its snapshot and extended-data records (EDS#388).
+
+    Same sources and the same refusals as the layout the firmware gets:
+    _dtc_data_layout() validates the blocks first, and a DTC lists its records
+    by record number, the order the stack answers 0x19 0x04 / 0x06 in.
+    """
+    _dtc_data_layout(cfg)
+    dids = {_normalise_hex(d["id"]): d for d in cfg.get("dids", []) or []}
+    snap_defs = {s["name"]: s for s in cfg.get("dtc_snapshots") or []}
+    ext_defs = {_dtc_record_number(e["record_number"], "dtc_extended_data"): e
+                for e in cfg.get("dtc_extended_data") or []}
+    out: Dict[str, Dict[str, Any]] = {}
+    for dtc in cfg.get("dtcs", []) or []:
+        snapshots = []
+        for name in dtc.get("snapshots", []) or []:
+            snap = snap_defs[name]
+            ids = [_normalise_hex(d) for d in snap["dids"]]
+            snapshots.append({
+                "record_number": _hex2(_dtc_record_number(snap["record_number"], name)),
+                "name": name,
+                "update": snap["update"],
+                "dids": ids,
+                "data_length": sum(dids[i].get("data_length", 4) for i in ids),
+            })
+        extended = []
+        for raw in dtc.get("extended_data", []) or []:
+            rec = _dtc_record_number(raw, "extended_data")
+            ext = ext_defs[rec]
+            extended.append({
+                "record_number": _hex2(rec),
+                "content": ext["content"],
+                "length": 1 if ext["content"] == "occurrence_counter" else ext["length"],
+            })
+        out[_normalise_hex(dtc["code"])] = {
+            "snapshots": sorted(snapshots, key=lambda r: r["record_number"]),
+            "extended_data": sorted(extended, key=lambda r: r["record_number"]),
+        }
+    return out
+
+
+def build_description(cfg: Dict[str, Any]) -> Dict[str, Any]:
+    """Build the machine-readable ECU description from a validated config.
+
+    The format is documented by schema/eds_description.schema.json (JSON Schema
+    2020-12, Apache-2.0) and versioned by `description_version`. It is the
+    master from which other descriptions are derived; it is not ODX, not an
+    ASAM SOVD capability description.
+
+    The output is a pure function of the YAML and the codegen version: no
+    timestamps, no paths, and every list whose order carries no meaning (DIDs,
+    DTCs, routines, levels) is sorted, so CI can diff two runs. Lists whose
+    order is the byte layout (fields, a snapshot's DIDs) keep the YAML order.
+
+    Not in 1.0.0: the services served and their sessions (that table exists
+    only in core/uds_access_table.c) and the DIDs the stack serves itself
+    (0xF186, 0xFF00, 0xF184). See the schema's `description`.
+
+    Every string is the raw config value; json.dumps owns the escaping (the
+    build_sovd_cda() lesson, tests/test_codegen_structured_output_fidelity.py).
+    """
+    meta = cfg["metadata"]
+    ecu_block = cfg.get("ecu", {}) or {}
+    kind = str(ecu_block.get("transport", "can")).lower()
+    timing = cfg["timing"]
+
+    transport: Dict[str, Any] = {"kind": kind}
+    if kind in ("can", "both"):
+        can = _build_can_context(cfg)
+        transport["can"] = {
+            "request_id": can["rx_can_id"],
+            "response_id": can["tx_can_id"],
+            "request_id_extended": can["rx_is_extended"],
+            "response_id_extended": can["tx_is_extended"],
+            "functional_request_id": (None if can["functional_rx_can_id_int"] == 0
+                                      else can["functional_rx_can_id"]),
+            "periodic_response_id": (None if can["periodic_tx_can_id_int"] == 0
+                                     else can["periodic_tx_can_id"]),
+            "fd": can["fd"],
+            "fd_tx_dl": can["fd_tx_dl"],
+            "fd_brs": can["fd_brs"],
+        }
+    if kind in ("doip", "both"):
+        doip_block = ecu_block.get("doip", {}) or {}
+        disc = _doip_discovery(cfg) or {}
+        transport["doip"] = {
+            "logical_address": _normalise_hex(str(doip_block.get("logical_address", "0xE400"))),
+            "source_address": _normalise_hex(str(doip_block.get("source_address", "0x0E00"))),
+            "port": int(doip_block.get("port", 13400)),
+            "discovery": {
+                "enabled": disc.get("enabled", True),
+                "announce": disc.get("announce", True),
+                "vin_did": disc.get("vin_did_id"),
+                "further_action": disc.get("further_action", 0),
+            },
+        }
+
+    sessions = [{"name": "default", "id": _hex2(SESSION_ORDINAL["default"])},
+                {"name": "programming", "id": _hex2(SESSION_ORDINAL["programming"])},
+                {"name": "extended", "id": _hex2(SESSION_ORDINAL["extended"])}]
+    if _safety_session_enabled(cfg):
+        sessions.append({"name": "safety_system",
+                         "id": _hex2(SESSION_ORDINAL["safety_system"])})
+
+    did_entries = []
+    for did in cfg.get("dids", []) or []:
+        access = [a for a in ("read", "write") if a in did.get("access", [])]
+        length = did.get("data_length", 4)
+        entry: Dict[str, Any] = {
+            "id": _normalise_hex(did["id"]),
+            "name": did["name"],
+            "length": length,
+            "access": access,
+            "min_session": did.get("min_session", "default"),
+        }
+        if did.get("description"):
+            entry["description"] = did["description"].strip()
+        if "read" in access:
+            entry["read_security_level"] = did.get("read_security_level", 0)
+        if "write" in access:
+            entry["write_security_level"] = did.get("write_security_level", 0)
+        if did.get("io_control") is True:
+            entry["io_control"] = {"security_level": did.get("write_security_level", 0)}
+        if "write_range" in did:
+            entry["write_range"] = {"min": did["write_range"]["min"],
+                                    "max": did["write_range"]["max"]}
+        if "encoding" in did:
+            entry["encoding"] = _description_encoding(did["encoding"], length)
+        did_entries.append(entry)
+
+    records = _description_dtc_records(cfg)
+    dtc_entries = []
+    for dtc in cfg.get("dtcs", []) or []:
+        code = _normalise_hex(dtc["code"])
+        severity = dtc.get("severity", _DTC_SEVERITY_DEFAULT)
+        severity = _DTC_SEVERITY_ALIASES.get(severity, severity)
+        entry = {
+            "code": code,
+            "description": dtc.get("description", ""),
+            "severity": severity,
+            "severity_byte": _hex2(_dtc_severity_byte(severity)),
+            "snapshots": records[code]["snapshots"],
+            "extended_data": records[code]["extended_data"],
+        }
+        if "text" in dtc:
+            entry["text"] = dtc["text"]
+        dtc_entries.append(entry)
+
+    routine_entries = []
+    for routine in cfg.get("routines", []) or []:
+        support = list(routine.get("support", ["start"]))
+        entry = {
+            "id": _normalise_hex(routine["id"]),
+            "name": routine["name"],
+            "min_session": routine.get("min_session", "extended"),
+            "security_level": routine.get("security_level", 0),
+            "support": [s for s in _DESCRIPTION_SUPPORT_ORDER if s in support],
+        }
+        if routine.get("description"):
+            entry["description"] = routine["description"].strip()
+        for key in ("parameters", "results"):
+            if key in routine:
+                entry[key] = _description_fields(routine[key])
+        routine_entries.append(entry)
+
+    desc: Dict[str, Any] = {
+        "description_version": DESCRIPTION_VERSION,
+        "generator": {"name": "Xaloqi EDS codegen", "version": __version__},
+        "ecu": {"name": meta["ecu_name"], "version": meta["version"]},
+        "transport": transport,
+        "timing": {
+            "p2_server_max_ms": timing["p2_server_max_ms"],
+            "p2_star_server_max_ms": timing["p2_star_server_max_ms"],
+            "s3_server_timeout_ms": timing["s3_server_timeout_ms"],
+        },
+        "sessions": sessions,
+        "security_levels": [
+            {"level": lvl, "request_seed": _hex2(lvl), "send_key": _hex2(lvl + 1)}
+            for lvl in _description_security_levels(cfg)],
+        "dids": sorted(did_entries, key=lambda d: d["id"]),
+        "dtcs": sorted(dtc_entries, key=lambda d: d["code"]),
+        "routines": sorted(routine_entries, key=lambda r: r["id"]),
+    }
+    if meta.get("description"):
+        desc["ecu"]["description"] = meta["description"].strip()
+    auth = cfg.get("authentication") or {}
+    if auth.get("enabled", True) is True and auth.get("roles"):
+        desc["authentication"] = {"roles": [
+            {"name": name, "level": level}
+            for name, level in sorted(auth["roles"].items(), key=lambda kv: (kv[1], kv[0]))]}
+    return desc
+
+
+def render_description(cfg: Dict[str, Any], output_dir: Path) -> str:
+    """Write eds_description.json into output_dir; return its absolute path.
+
+    sort_keys: JSON object key order carries no meaning, so a fixed order is
+    what keeps two runs byte-identical for CI.
+    """
+    out_path = output_dir / DESCRIPTION_FILENAME
+    out_path.write_text(
+        json.dumps(build_description(cfg), indent=2, sort_keys=True,
+                   ensure_ascii=False) + "\n",
+        encoding="utf-8")
     print(f"  [OK]     {out_path}")
     return str(out_path.resolve())
 
@@ -3560,11 +3852,13 @@ def find_app_hook_targets(
     output_dir: Path,
     test_gen:   bool = False,
     sovd:       bool = False,
+    description: bool = False,
 ) -> List[Path]:
     """Files this run would overwrite or prune that contain APP_HOOK_MARKER.
 
     The candidates are every file name the render plans write, tests/ when
-    --test-gen is given, sovd_cda.json with --sovd, and whatever the previous
+    --test-gen is given, sovd_cda.json with --sovd, eds_description.json with
+    --description, and whatever the previous
     manifest recorded (reconcile_output_dir() may delete those). A file
     codegen never writes is not a candidate: hand-written code next to the
     generated files is left alone, as reconcile_output_dir() leaves it.
@@ -3574,6 +3868,8 @@ def find_app_hook_targets(
     names = [n for _, _, n in RENDER_PLAN + SAFETY_RENDER_PLAN + ROUTINE_RENDER_PLAN]
     if sovd:
         names.append("sovd_cda.json")
+    if description:
+        names.append(DESCRIPTION_FILENAME)
     candidates = {(output_dir / n).resolve() for n in names}
     tests_dir = output_dir / "tests"
     if test_gen and tests_dir.is_dir():
@@ -3598,7 +3894,8 @@ def reconcile_output_dir(
 
     Codegen's output is meant to be a pure function of the configuration, but
     the output directory is persistent: conditional outputs (``tests/`` via
-    --test-gen, ``sovd_cda.json`` via --sovd, the GUI catalog via --gui-types)
+    --test-gen, ``sovd_cda.json`` via --sovd, ``eds_description.json`` via
+    --description, the GUI catalog via --gui-types)
     survived a later run that no longer produced them, and were then compiled
     or executed as if current. 2026-09-19 campaign.
 
@@ -3976,11 +4273,26 @@ def main() -> None:
         action="store_true",
         default=False,
         help=(
-            "Generate an EDS CDA JSON file (sovd_cda.json) alongside C "
+            "DEPRECATED, use --description. Generate an EDS CDA JSON file "
+            "(sovd_cda.json) alongside C "
             "output.  Describes ECU diagnostic capabilities (DIDs, DTCs, routines, "
             "transport) using SOVD-inspired field names — NOT a conformant ASAM "
             "SOVD / ISO 17978-3 capability description.  "
-            "Output: <out>/sovd_cda.json"
+            "Output: <out>/sovd_cda.json (unchanged until it is removed in a "
+            "later release)"
+        ),
+    )
+    parser.add_argument(
+        "--description",
+        action="store_true",
+        default=False,
+        help=(
+            f"Generate the machine-readable ECU description ({DESCRIPTION_FILENAME}) "
+            "alongside C output: identity, transport, timing, sessions, security "
+            "levels, DIDs with typed encodings, DTCs with their snapshot and "
+            "extended-data records, routines with typed parameters. Deterministic "
+            "(no timestamp). Format: "
+            f"{DESCRIPTION_SCHEMA_PATH}. Output: <out>/{DESCRIPTION_FILENAME}"
         ),
     )
     parser.add_argument(
@@ -4034,6 +4346,10 @@ def main() -> None:
         print(f"  SOVD     : ENABLED  → {output_dir / 'sovd_cda.json'}")
     else:
         print("  SOVD     : disabled  (pass --sovd to enable)")
+    if args.description:
+        print(f"  Descr.   : ENABLED  → {output_dir / DESCRIPTION_FILENAME}")
+    else:
+        print("  Descr.   : disabled  (pass --description to enable)")
     if args.dry_run:
         print("  Mode     : DRY RUN (no files will be written)")
     print()
@@ -4188,6 +4504,11 @@ def main() -> None:
         print("[4/5] DRY RUN — skipping safety wrapper generation.")
         print("[4B]  DRY RUN — skipping test generation.")
         print("[4D]  DRY RUN — skipping SOVD CDA generation.")
+        if args.description:
+            build_description(cfg)      # builds in memory: a dry run still refuses what it would refuse
+            print(f"[4E]  DRY RUN — description builds; not writing {DESCRIPTION_FILENAME}.")
+        else:
+            print("[4E]  DRY RUN — skipping description generation.")
         print("[5/5] DRY RUN — skipping manifest.")
         print("\nDry run complete. Config is valid.")
         return
@@ -4195,7 +4516,8 @@ def main() -> None:
     # ── Step 2C: Never overwrite hand-written code ───────────────────────────
     # EDS#613: two examples kept 13 [APP HOOK] bodies in generated/, and a
     # regeneration replaced them with TODO stubs without a word.
-    hooked = find_app_hook_targets(output_dir, test_gen=test_gen, sovd=args.sovd)
+    hooked = find_app_hook_targets(output_dir, test_gen=test_gen, sovd=args.sovd,
+                                    description=args.description)
     if hooked and not args.force:
         names = "\n".join(f"         {p}" for p in hooked)
         _fatal(
@@ -4249,6 +4571,14 @@ def main() -> None:
         print(f"\n      SOVD CDA written: {output_dir / 'sovd_cda.json'}")
     else:
         print("[4D] SOVD CDA skipped (pass --sovd to enable).")
+
+    # ── Step 4E: machine-readable description (--description) ───────────────
+    if args.description:
+        print("[4E] Generating the machine-readable description (--description)...")
+        description_path = render_description(cfg, output_dir)
+        written.append(description_path)
+    else:
+        print("[4E] Description skipped (pass --description to enable).")
 
     # ── Step 4B: Test generation (Phase 4, optional) ────────────────────────
     if test_gen:

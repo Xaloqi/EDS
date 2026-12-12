@@ -2742,6 +2742,13 @@ jobs:
       - name: Runtime check — DTC snapshot / extended-data records, power cut, clear (EDS#388)
         run: python3 EDS/scripts/e2e_dtc_records.py build-nvs/zephyr/zephyr.exe zcan0
 
+      # codegen --description: the DTC record layout in eds_description.json is
+      # what 0x19 0x03 / 0x04 / 0x06 answer on the running ECU.
+      - name: Runtime check — the description's DTC record layout matches 0x19 (codegen --description)
+        run: |
+          pip install pyyaml jinja2
+          python3 EDS/scripts/e2e_description_layout.py build-nvs/zephyr/zephyr.exe zcan0
+
   # ──────────────────────────────────────────────────────────────────────────
   # Job: example-robot-permanent-dtc
   #
@@ -4547,7 +4554,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Install Python dependencies
-        run: pip install pyyaml jinja2 pytest pycryptodome xaloqi-tester
+        run: pip install pyyaml jinja2 pytest pycryptodome xaloqi-tester "jsonschema>=4.18"
 
       - name: Run the canonical suite
         env:

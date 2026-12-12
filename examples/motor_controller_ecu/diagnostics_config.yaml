@@ -310,7 +310,8 @@ dids:
     read_security_level:  0
     write_security_level: 0
     data_length: 1
-    # int8 offset-encoded. raw = T + 40. Range −40..+215 °C.
+    encoding: {type: uint8, offset: -40, unit: degC}
+    # uint8 offset-encoded. raw = T + 40. Range −40..+215 °C.
     # Estimated junction temperature: T_j = T_case + P_loss × R_th(j-c).
     # SiC MOSFET: continuous rating +175 °C; protection threshold +165 °C.
 
@@ -322,6 +323,7 @@ dids:
     read_security_level:  0
     write_security_level: 0
     data_length: 1
+    encoding: {type: uint8, offset: -40, unit: degC}
 
   - id:   "0xE303"
     name: "MC_IGBT_PhaseC_JunctionTemp_degC"
@@ -331,6 +333,7 @@ dids:
     read_security_level:  0
     write_security_level: 0
     data_length: 1
+    encoding: {type: uint8, offset: -40, unit: degC}
 
   - id:   "0xE304"
     name: "MC_MotorStatorTemp_degC"
@@ -340,7 +343,8 @@ dids:
     read_security_level:  0
     write_security_level: 0
     data_length: 1
-    # int8 offset-encoded. NTC or KTY84 embedded in stator winding.
+    encoding: {type: uint8, offset: -40, unit: degC}
+    # uint8 offset-encoded. NTC or KTY84 embedded in stator winding.
     # Continuous winding rating typically +155 °C (Class F insulation).
 
   - id:   "0xE305"
@@ -351,7 +355,8 @@ dids:
     read_security_level:  0
     write_security_level: 0
     data_length: 1
-    # int8 offset-encoded. Coolant inlet NTC at inverter cold-plate.
+    encoding: {type: uint8, offset: -40, unit: degC}
+    # uint8 offset-encoded. Coolant inlet NTC at inverter cold-plate.
     # Feed-forward for thermal derating prediction.
 
   # ── F. FOC Controller State (0xE400 range) ──────────────────────────────────
