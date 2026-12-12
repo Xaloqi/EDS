@@ -2275,6 +2275,46 @@ def render_description(cfg: Dict[str, Any], output_dir: Path) -> str:
     return str(out_path.resolve())
 
 
+# =============================================================================
+# ODX-D export (--odx): generated with odxtools, from the description
+# =============================================================================
+
+#: Optional dependency of --odx, pinned to the odxtools major version.
+ODX_REQUIREMENTS_PATH = "tools/requirements-odx.txt"
+
+
+def load_odx_export() -> Any:
+    """Import tools/odx_export.py, which imports odxtools. Only --odx calls
+    this, so codegen without --odx never needs odxtools. Exits with the
+    install command when it is missing or the wrong major version."""
+    if sys.version_info < (3, 10):
+        _fatal(f"--odx needs Python 3.10 or newer (odxtools does); this is "
+               f"{sys.version_info.major}.{sys.version_info.minor}. The other outputs work on 3.9.")
+    tools_dir = str(Path(__file__).resolve().parent)
+    if tools_dir not in sys.path:
+        sys.path.insert(0, tools_dir)
+    try:
+        import odx_export  # noqa: WPS433 (deliberately lazy)
+    except ImportError as exc:
+        _fatal(f"--odx needs odxtools, which is not installed ({exc}).\n"
+               f"         Install it with: pip install -r {ODX_REQUIREMENTS_PATH}\n"
+               "         Codegen without --odx does not need it.")
+    problem = odx_export.check_odxtools_version()
+    if problem:
+        _fatal(problem)
+    return odx_export
+
+
+def render_odx(cfg: Dict[str, Any], output_dir: Path, odx_export: Any) -> str:
+    """Write <out>/<ecu>.pdx (ODX-D 2.2.0, generated with odxtools) from the
+    description; return its absolute path. Byte-identical for one config."""
+    desc = build_description(cfg)
+    out_path = output_dir / f"{odx_export.short_name(desc['ecu']['name'])}.pdx"
+    odx_export.write_pdx(desc, str(out_path))
+    print(f"  [OK]     {out_path}")
+    return str(out_path.resolve())
+
+
 def build_generated_config_context(cfg: Dict[str, Any]) -> Dict[str, Any]:
     """Build the template context for generated_config.h."""
     timing = cfg["timing"]
@@ -4374,6 +4414,19 @@ def main() -> None:
         ),
     )
     parser.add_argument(
+        "--odx",
+        action="store_true",
+        default=False,
+        help=(
+            "Generate <out>/<ecu>.pdx: an ODX-D 2.2.0 export generated with odxtools "
+            "from the machine-readable description (one base variant: sessions and "
+            "levels as state charts, 0x10/0x11/0x3E/0x27/0x14/0x19/0x22/0x2E/0x31, "
+            "DOPs from the encodings, DTCs, snapshot records as ENV-DATA, CAN/DoIP "
+            "comparams). Needs Python >= 3.10 and pip install -r "
+            f"{ODX_REQUIREMENTS_PATH}; codegen without --odx does not."
+        ),
+    )
+    parser.add_argument(
         "--force",
         action="store_true",
         default=False,
@@ -4386,6 +4439,8 @@ def main() -> None:
     )
 
     args = parser.parse_args()
+    # --odx: fail before anything is written when odxtools is missing.
+    odx_module = load_odx_export() if args.odx else None
 
     config_path  = Path(args.config).resolve()
     output_dir   = Path(args.out).resolve()
@@ -4428,6 +4483,10 @@ def main() -> None:
         print(f"  Descr.   : ENABLED  → {output_dir / DESCRIPTION_FILENAME}")
     else:
         print("  Descr.   : disabled  (pass --description to enable)")
+    if args.odx:
+        print(f"  ODX      : ENABLED  → {output_dir}/<ecu>.pdx (generated with odxtools)")
+    else:
+        print("  ODX      : disabled  (pass --odx to enable)")
     if args.dry_run:
         print("  Mode     : DRY RUN (no files will be written)")
     print()
@@ -4587,6 +4646,9 @@ def main() -> None:
             print(f"[4E]  DRY RUN — description builds; not writing {DESCRIPTION_FILENAME}.")
         else:
             print("[4E]  DRY RUN — skipping description generation.")
+        if odx_module is not None:
+            odx_module.build_database(build_description(cfg))
+            print("[4G]  DRY RUN — ODX database builds; not writing the .pdx.")
         print("[5/5] DRY RUN — skipping manifest.")
         print("\nDry run complete. Config is valid.")
         return
@@ -4657,6 +4719,13 @@ def main() -> None:
         written.append(description_path)
     else:
         print("[4E] Description skipped (pass --description to enable).")
+
+    # ── Step 4G: ODX-D export generated with odxtools (--odx) ───────────────
+    if odx_module is not None:
+        print("[4G] Generating the ODX-D export with odxtools (--odx)...")
+        written.append(render_odx(cfg, output_dir, odx_module))
+    else:
+        print("[4G] ODX export skipped (pass --odx to enable).")
 
     # ── Step 4B: Test generation (Phase 4, optional) ────────────────────────
     if test_gen:

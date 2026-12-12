@@ -25,6 +25,7 @@
 6. [Board Compatibility Matrix](#6-board-compatibility-matrix)
 7. [SOVD CDA — EDS Capability Description](#7-sovd-cda--eds-capability-description)
    - 7b: [Machine-readable description (`--description`)](#7b-machine-readable-description)
+   - 7c: [ODX-D export (`--odx`)](#7c-odx-d-export)
 8. [Testing Your ECU — Simulator, Harness, and Robustness Campaign](#8-testing-your-ecu--simulator-harness-and-robustness-campaign)
 
 ---
@@ -1893,6 +1894,60 @@ no SecurityAccess.
 Both lists come from `tools/uds_services.yaml`, which codegen reads; the firmware does not. `tests/test_uds_services_data.py`
 parses the access table, the service registration table and `core/uds_core_dids.h`, and fails when the file differs.
 A project that passes its own table to the stack (`uds_server_cfg_t.access_table`) is not described by `services`.
+
+## 7c. ODX-D export
+
+The `--odx` flag writes `<ecu>.pdx` next to the C output: an ODX-D 2.2.0 export generated with
+[odxtools](https://github.com/mercedes-benz/odxtools) (MIT) from the description of §7b. It is built from the
+description, not from the YAML, so the two cannot disagree. odxtools is optional and only `--odx` imports it:
+
+```bash
+pip install -r eds/tools/requirements-odx.txt     # Python 3.10 or newer; odxtools 11.x
+python3 eds/tools/codegen.py \
+    --config  your_ecu/diagnostics_config.yaml \
+    --out     your_ecu/generated/ \
+    --odx
+```
+
+odxtools brings python-can (LGPL-3.0) with it. Both are host tools; nothing reaches the firmware.
+
+### 7c.1 What is in the PDX
+
+| ODX | From the description |
+|---|---|
+| One `BASE-VARIANT` named after `metadata.ecu_name` | `ecu` |
+| `STATE-CHART`s `Session` and `SecurityAccess` | `sessions` (with the transitions `core/uds_session.c` allows) and `security_levels` |
+| `DIAG-SERVICE`s 0x10 per session, 0x11 (01/02/03), 0x3E, 0x27 per level, 0x14, 0x19 02/04/06 | fixed by the stack |
+| 0x22 / 0x2E per DID, 0x31 per routine and sub-function | `dids` (the stack's own included), `routines` |
+| `PRE-CONDITION-STATE-REF`s on each service | `services` sessions and levels, narrowed by the DID's or routine's `min_session` and level |
+| `DATA-OBJECT-PROP`s | each `encoding`: `LINEAR` (scale, offset, unit) for numbers, `TEXTTABLE` for `enum`, raw for `bitfield`, `ascii`, `bytes`; `fields` become a `STRUCTURE` |
+| `DTC-DOP` with each DTC's `TEXT` | `dtcs` (`text`, else the description) |
+| `ENV-DATA` per DTC in 0x19 04 and 06 | the snapshot and extended-data records: what the ECU answers to record number 0xFF |
+| `COMPARAM-SUBSET`s, `COMPARAM-SPEC`, `PROTOCOL` `UDS_CAN` and/or `UDS_Ethernet_DoIP` | `transport` and `timing`: `CP_CanPhysReqId`, `CP_CanRespUSDTId`, `CP_CanFuncReqId`, `CP_UniqueRespIdTable`, `CP_DoIPLogicalGatewayAddress`, `CP_DoIPLogicalTesterAddress`, `CP_P2Max`, `CP_P2Star` |
+
+Two runs over one config write the same bytes: the time odxtools stamps in is replaced by `SOURCE_DATE_EPOCH`
+(or 1980-01-01).
+
+### 7c.2 What is not in it
+
+- ODX-F (flash), ODX-C/V (vehicle topology) and ECU variants.
+- The services of `services` other than those above (0x23, 0x28, 0x29, 0x2A, 0x2F, 0x34–0x37, 0x3D, 0x85),
+  and negative responses.
+- The EDS severity names, and the bit names of a `bitfield`: a bitfield is its raw unsigned value. The
+  description keeps both.
+- A record number other than 0xFF in 0x19 04 / 06: the ENV-DATA describes every record of the DTC in a row.
+- Functional classes, administrative data, special data groups.
+
+### 7c.3 What is checked
+
+`tests/test_odx_export.py`, in CI: odxtools reads every example's PDX back; every DID, DTC and routine is there; a
+raw value of every typed DID, and of every snapshot DID, decodes through odxtools to what the description's
+reference decoder says (`0xA003` raw 65 is 25 degC); two exports are byte-identical. It also compares the element
+kinds and comparam names with the OpenSOVD classic-diagnostic-adapter's FLXC1000 test fixture
+(`tests/odx/cda_fixture_reference.json` gives the reason for each difference).
+
+The PDX is not checked against the ODX schema: that schema is part of ISO 22901-1 and cannot be distributed. Reading
+it into the OpenSOVD CDA needs `odx-converter`, which needs that schema; it is not part of this export.
 
 ### 7b.5 Licence
 
