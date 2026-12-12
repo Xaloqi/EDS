@@ -29,9 +29,17 @@ target_compile_options(app PRIVATE
 )
 
 set(DIAG_ROOT           "${CMAKE_CURRENT_SOURCE_DIR}/../..")
-set(DIAG_CONFIG_YAML    "${CMAKE_CURRENT_SOURCE_DIR}/diagnostics_config.yaml")
+# The same firmware for another joint: -DROBOT_JOINT_CONFIG_DIR=<dir> takes the
+# YAML and generated/ from <dir> instead of this directory, e.g. one of
+# examples/robot_arm_three_joints/joint1..3 (distinct CAN IDs; see its README).
+set(ROBOT_JOINT_CONFIG_DIR "${CMAKE_CURRENT_SOURCE_DIR}" CACHE PATH
+    "Directory holding diagnostics_config.yaml and generated/ for this build")
+set(DIAG_CONFIG_YAML    "${ROBOT_JOINT_CONFIG_DIR}/diagnostics_config.yaml")
 set(DIAG_CODEGEN_SCRIPT "${DIAG_ROOT}/tools/codegen.py")
-set(DIAG_GENERATED_DIR  "${CMAKE_CURRENT_SOURCE_DIR}/generated")
+set(DIAG_GENERATED_DIR  "${ROBOT_JOINT_CONFIG_DIR}/generated")
+if(NOT EXISTS "${DIAG_CONFIG_YAML}")
+    message(FATAL_ERROR "ROBOT_JOINT_CONFIG_DIR=${ROBOT_JOINT_CONFIG_DIR} has no diagnostics_config.yaml")
+endif()
 set(CODEGEN_SENTINEL    "${DIAG_GENERATED_DIR}/generated_config.h")
 
 option(DIAG_SKIP_CODEGEN "Skip codegen (use existing generated/ files)" OFF)
