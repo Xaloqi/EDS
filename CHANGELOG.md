@@ -85,6 +85,12 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **I/O control ends with the `0x29` role that allowed it** (#739). A DID taken under `0x2F` through a role's equivalent
+  level used to stay under control when the role ended by `deAuthenticate`, by its inactivity timeout, or by a DoIP
+  disconnect without a session end. Now each of them hands control back (`io_control_cb(0x00)`, the refusal counted) for
+  every DID that what remains no longer allows: the session, the `0x27` level, and the role of any other source still
+  holding one. `eds_auth_end()`, `eds_auth_end_all()` and `eds_auth_tick_1ms()` now return `bool` (a role ended); callers
+  that ignored the `void` need no change.
 - **I/O control also ends when the new session or security level no longer allows `0x2F` on the DID** (#731). On a
   change between non-default sessions, control of a DID now ends if the access table's session mask for `0x2F` or the
   DID's minimum session refuses the new session, not only if the DID needs a security level. After a `0x27` unlock,

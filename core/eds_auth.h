@@ -138,14 +138,18 @@ bool eds_auth_is_authenticated(uint8_t src);
 /** @brief A request arrived from src: restart its inactivity timer. */
 void eds_auth_on_request(uint8_t src);
 
-/** @brief End src's state (its disconnect). */
-void eds_auth_end(uint8_t src);
+/**
+ * @brief End src's state (its disconnect, or deAuthenticate).
+ * @return true if a role ended (the source held one), so the caller hands
+ *         back the I/O control it allowed [EDS#739]; false if there was none.
+ */
+bool eds_auth_end(uint8_t src);
 
-/** @brief End every source's state (ECUReset). */
-void eds_auth_end_all(void);
+/** @brief End every source's state (ECUReset). Returns true if a role ended. */
+bool eds_auth_end_all(void);
 
-/** @brief 1 ms tick: the inactivity timeouts. */
-void eds_auth_tick_1ms(void);
+/** @brief 1 ms tick: the inactivity timeouts. Returns true if a role timed out. */
+bool eds_auth_tick_1ms(void);
 
 #if defined(EDS_TEST_HOOKS)
 /** @brief [tests] Forget the configuration and every state. */
