@@ -8,6 +8,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ---
 ## [Unreleased]
 
+## [1.34.0] — 2026-12-12
+
 ### Added
 
 - **The stack serves DID 0xFF00 UDSVersionDataIdentifier** (#651): `03 00 00 00` in every session, naming the
@@ -25,12 +27,12 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   numbers it (`0x01` default, `0x02` programming, `0x03` extended, `0x04` safety system), in every session, no
   SecurityAccess, read only. New `core/uds_core_dids.c` / `.h`, consulted by `0x22` before the generated DID table;
   **add `core/uds_core_dids.c` to your build** if you list the stack's sources yourself (INTEGRATION_GUIDE has it,
-  `cmake/eds_service_sources.cmake` does). Codegen now refuses a YAML entry for 0xF186, and reserves 0xF184 and 0xFF00
-  (served by core in later releases) with the same message; the two safeboot examples drop their F186 entry and
+  `cmake/eds_service_sources.cmake` does). Codegen now refuses a YAML entry for 0xF186, and refuses 0xF184 and 0xFF00
+  (core serves both, see the bullets here) with the same message; the two safeboot examples drop their F186 entry and
   handler. Codegen also checks the date DIDs 0xF18B, 0xF199, 0xF19B, 0xF19D (year-month-day in unsigned numeric,
   ASCII or BCD: at least 3 bytes, and a `default_value` with month 1-12 and day 1-31; the year is not checked) and the
-  RxSWIN record in 0xF18F (`<length><regulation id><space><software id>`, printable ASCII). Not served: FF00
-  (not yet), and the standard's year base and field widths are not checked.
+  RxSWIN record in 0xF18F (`<length><regulation id><space><software id>`, printable ASCII). The standard's
+  year base and field widths are not checked.
 - **I/O control ends with the session** (#654). EDS now tracks which DIDs are under tester I/O control
   (`core/uds_io_control.c`, new: **add it to your build** if you list the stack's sources yourself;
   `cmake/eds_service_sources.cmake` and INTEGRATION_GUIDE have it) and hands control back itself: on a return to the
@@ -89,7 +91,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   level used to stay under control when the role ended by `deAuthenticate`, by its inactivity timeout, or by a DoIP
   disconnect without a session end. Now each of them hands control back (`io_control_cb(0x00)`, the refusal counted) for
   every DID that what remains no longer allows: the session, the `0x27` level, and the role of any other source still
-  holding one. `eds_auth_end()`, `eds_auth_end_all()` and `eds_auth_tick_1ms()` now return `bool` (a role ended); callers
+  holding one. Under the default access table (`0x2F` needs level 1) every control ends with the last `0x29` role,
+  unless a `0x27` unlock that still allows it remains. `eds_auth_end()`, `eds_auth_end_all()` and `eds_auth_tick_1ms()` now return `bool` (a role ended); callers
   that ignored the `void` need no change.
 - **I/O control also ends when the new session or security level no longer allows `0x2F` on the DID** (#731). On a
   change between non-default sessions, control of a DID now ends if the access table's session mask for `0x2F` or the
