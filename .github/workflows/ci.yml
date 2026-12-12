@@ -263,9 +263,9 @@ env:
 jobs:
 
   # ── Runtime-smoke path filter ───────────────────────────────────────────────
-  # The six native_sim/SocketCAN jobs (example-robot-runtime, example-bms-runtime,
+  # The seven native_sim/SocketCAN jobs (example-robot-runtime, example-bms-runtime,
   # example-robot-permanent-dtc, example-canfd-runtime, response-pending-e2e,
-  # isotp-burst-e2e) take 10-15 min each and are the flakiest jobs here. They run
+  # isotp-burst-e2e, testlab-t1-campaigns) take 10-15 min each and are the flakiest jobs here. They run
   # weekly (`schedule`, Tuesdays), on demand (`workflow_dispatch`), and on a PR only
   # when that PR touches what they run: the server core, transports, platform,
   # boards, build files, the four examples they build, their smoke scripts, or this
@@ -2875,6 +2875,109 @@ jobs:
           sudo ip link add dev zcan0 type vcan
           sudo ip link set up zcan0
           python3 EDS/scripts/smoke_permanent_dtc.py build-wb128/zephyr/zephyr.exe zcan0
+
+  # TestLab's T1 campaigns against EDS: records_power_cut.yaml (DTC snapshot and
+  # extended-data records survive a SIGKILL, EDS#388) on examples/bms_ecu, and
+  # io_control_s3.yaml (I/O control handed back when S3 runs out, EDS#654) on
+  # examples/robot_joint_controller_ecu. The tester is the released xaloqi-tester
+  # from PyPI; the campaign files are examples/dtcs of the same tag of the public
+  # xaloqi-testlab-core (the wheel does not ship them). Bump both together.
+  # scripts/e2e_testlab_t1.py drives the runner's executor with a python-can bus,
+  # since the shipped SocketCAN transport is a Pro one.
+  # Fail-first (2026-12-12): with one expected value changed in each campaign
+  # (DC01C990 -> DC01C991 after the power cut; 00 -> 01 after S3) the script
+  # exits 1 at exactly those asserts.
+  # New job, not a rename; not a required status check yet.
+  testlab-t1-campaigns:
+    name: "TestLab T1 campaigns — DTC records over a power cut, I/O control at S3 (native_sim, SocketCAN)"
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    needs: changes
+    if: >-
+      github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request' && needs.changes.outputs.runtime == 'true')
+    env:
+      TESTLAB_VERSION: "1.5.15"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: EDS
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+            gcc g++ gcc-multilib g++-multilib cmake ninja-build device-tree-compiler \
+            python3 python3-pip libffi-dev libssl-dev git wget
+
+      # xaloqi-tester 1.5.x needs Python >= 3.11; ubuntu-22.04's system Python is 3.10.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install west and the released tester
+        run: pip install west python-can "xaloqi-tester==${TESTLAB_VERSION}"
+
+      - name: Fetch the campaign files of the same tag
+        run: |
+          git clone --quiet --depth 1 --branch "v${TESTLAB_VERSION}" \
+            https://github.com/Xaloqi/xaloqi-testlab-core.git testlab-core
+          test -f testlab-core/examples/dtcs/records_power_cut.yaml
+          test -f testlab-core/examples/dtcs/io_control_s3.yaml
+
+      - name: Initialize west workspace
+        run: west init -l EDS
+
+      - name: Fetch Zephyr and modules
+        run: west update
+
+      - name: Export Zephyr CMake package
+        run: west zephyr-export
+
+      - name: Install Zephyr Python requirements
+        run: pip install -r zephyr/scripts/requirements.txt
+
+      - name: West build — bms_ecu (NVS on the flash simulator) and robot_joint_controller_ecu
+        env:
+          ZEPHYR_TOOLCHAIN_VARIANT: host
+        run: |
+          B="${GITHUB_WORKSPACE}/EDS/boards/native_sim"
+          X="${GITHUB_WORKSPACE}/EDS/examples/bms_ecu/boards/native_sim"
+          R="${GITHUB_WORKSPACE}/EDS/examples/robot_joint_controller_ecu/boards/native_sim"
+          west build --pristine -d build-bms -b native_sim EDS/examples/bms_ecu -- \
+            -DDIAG_SKIP_CODEGEN=ON \
+            "-DEXTRA_CONF_FILE=${B}/native_sim.conf;${B}/native_sim_realcan.conf;${X}/native_sim_nvs.conf" \
+            "-DDTC_OVERLAY_FILE=${B}/native_sim.overlay;${B}/native_sim_realcan.overlay"
+          west build --pristine -d build-robot -b native_sim EDS/examples/robot_joint_controller_ecu -- \
+            -DDIAG_SKIP_CODEGEN=ON \
+            "-DEXTRA_CONF_FILE=${R}/native_sim_socketcan.conf" \
+            "-DDTC_OVERLAY_FILE=${R}/native_sim_socketcan.overlay"
+          test -f build-bms/zephyr/zephyr.exe
+          test -f build-robot/zephyr/zephyr.exe
+
+      - name: Load vcan
+        timeout-minutes: 12
+        run: |
+          set -euo pipefail
+          if ! { sudo modprobe vcan && sudo modprobe can_raw; } 2>/dev/null; then
+            echo "vcan/can_raw not loadable; installing linux-modules-extra-$(uname -r)"
+            sudo timeout 120 apt-get update -qq
+            for attempt in 1 2 3; do
+              sudo timeout 180 apt-get install -y --no-install-recommends "linux-modules-extra-$(uname -r)" && break
+              [ "$attempt" = 3 ] && exit 1
+              echo "apt-get install attempt $attempt failed or timed out; retrying"
+            done
+            sudo modprobe vcan
+            sudo modprobe can_raw
+          fi
+          lsmod | grep -E '^(vcan|can_raw) '
+
+      - name: Run records_power_cut.yaml and io_control_s3.yaml
+        run: |
+          sudo ip link add dev zcan0 type vcan
+          sudo ip link set up zcan0
+          python3 EDS/scripts/e2e_testlab_t1.py build-bms/zephyr/zephyr.exe \
+            build-robot/zephyr/zephyr.exe testlab-core/examples/dtcs zcan0
 
   # [EDS#557][EDS#546] CAN FD end to end: examples/canfd_ecu (can.fd: true) on
   # native_sim over an MTU-72 vcan, tested by the Linux kernel's own ISO-TP
