@@ -1840,14 +1840,15 @@ template), with no timestamp: two runs over one config and one codegen version a
 
 | Key | Holds |
 |---|---|
-| `description_version` | Semver of the format, `1.0.0` to start. A minor version adds optional keys, a major version removes or re-types one. Readers of a 1.x file ignore keys they do not know. It is not the EDS version |
+| `description_version` | Semver of the format: `1.0.0` to start, `1.1.0` adds `services` and the stack's own DIDs. A minor version adds optional keys, a major version removes or re-types one. Readers of a 1.x file ignore keys they do not know. It is not the EDS version |
 | `generator`, `ecu` | Codegen version; `metadata` of the YAML |
 | `transport` | `kind` (`can`, `doip`, `both`); `can`: request, response, functional and periodic IDs, 29-bit flags, CAN FD; `doip`: logical and source address, port, discovery |
 | `timing` | P2, P2\*, S3 in ms |
 | `sessions`, `security_levels`, `authentication` | The sessions on offer; the 0x27 levels the config uses, with their seed and key sub-functions; the SID 0x29 roles |
-| `dids` | Id, name, length, access, session, security levels, `io_control`, `write_range`, and `encoding` when the YAML has one |
+| `dids` | Id, name, length, access, session, security levels, `io_control`, `write_range`, and `encoding` when the YAML has one. Since 1.1.0 also the DIDs the stack serves itself, marked `served_by: "stack"` (§7b.4) |
 | `dtcs` | Code, `text`, description, severity name and byte, and the `snapshots` and `extended_data` the DTC stores, by record number |
 | `routines` | Id, name, session, level, sub-functions, typed `parameters` and `results` |
+| `services` | Since 1.1.0: each service the ECU serves, with its sessions and level (§7b.4) |
 
 Lists whose order has no meaning (DIDs, DTCs, routines, levels) are sorted. Lists whose order is the byte layout (`fields`,
 the DIDs of a snapshot) keep the YAML order.
@@ -1874,11 +1875,24 @@ An encoding is a typed value with its width and every default filled in, so a re
 number, the DID count, then each DID's identifier and data in the order of `dids`; an extended-data record is its number
 and `length` bytes. `scripts/e2e_description_layout.py` checks this against the running `bms_ecu` on native_sim in CI.
 
-### 7b.4 Not in 1.0.0
+### 7b.4 Services and the stack's own DIDs (1.1.0)
 
-The services the ECU serves with their sessions, and the DIDs the stack serves itself (0xF186, 0xFF00, 0xF184). Neither
-is in your YAML: the first lives only in `core/uds_access_table.c`. They arrive in a later minor version, once the table
-has a source of truth that is not C.
+`services` lists each service with the `sessions` it is allowed in and the `security_level` it needs, as the stack's
+default access table (`core/uds_access_table.c`) has them. Two keys say more:
+
+- `item_access`: `did` or `routine` when the service also applies the item's own gate. 0x22 is allowed in every session,
+  but each DID's `min_session` and `read_security_level` still apply; 0x31's row is open, and each routine carries its
+  own.
+- `kconfig`: the option a service is compiled under. 0x29 is listed with `CONFIG_EDS_AUTH` when your YAML enables
+  `authentication:`; the build decides (`auth.conf`), and a build without it answers NRC 0x11.
+
+The DIDs the stack serves itself are in `dids` with `served_by: "stack"`: 0xF186 (the active session, an `enum`),
+0xFF00 (UDS version, 4 bytes) and, with `programming.fingerprint`, 0xF184. They are read only, in every session, with
+no SecurityAccess.
+
+Both lists come from `tools/uds_services.yaml`, which codegen reads; the firmware does not. `tests/test_uds_services_data.py`
+parses the access table, the service registration table and `core/uds_core_dids.h`, and fails when the file differs.
+A project that passes its own table to the stack (`uds_server_cfg_t.access_table`) is not described by `services`.
 
 ### 7b.5 Licence
 

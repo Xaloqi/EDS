@@ -121,7 +121,7 @@ def test_schema_documents_every_field() -> None:
 def test_description_version_is_semver_and_matches_the_code() -> None:
     import re
     assert re.fullmatch(r"\d+\.\d+\.\d+", codegen.DESCRIPTION_VERSION)
-    assert codegen.DESCRIPTION_VERSION == "1.0.0"
+    assert codegen.DESCRIPTION_VERSION == "1.1.0"
 
 
 # ── every example ────────────────────────────────────────────────────────────
@@ -132,7 +132,9 @@ def test_example_description_validates(name: str) -> None:
     desc = codegen.build_description(_load(name))
     _validate(desc)
     assert desc["description_version"] == codegen.DESCRIPTION_VERSION
-    assert len(desc["dids"]) == len(_load(name)["dids"])
+    configured = [d for d in desc["dids"] if "served_by" not in d]
+    assert len(configured) == len(_load(name)["dids"])
+    assert {d["id"] for d in desc["dids"] if d.get("served_by") == "stack"} >= {"0xF186", "0xFF00"}
 
 
 @pytest.mark.parametrize("name", _EXAMPLES)
@@ -163,7 +165,7 @@ def test_untyped_did_has_no_encoding_and_typed_does() -> None:
     assert "encoding" in robot["0xA000"] and "encoding" in robot["0xA003"]
     assert "encoding" not in robot["0xF190"]
     basic = codegen.build_description(_load("basic_ecu"))
-    assert not any("encoding" in d for d in basic["dids"])
+    assert not any("encoding" in d for d in basic["dids"] if "served_by" not in d)
 
 
 def test_transport_blocks_follow_the_kind() -> None:
@@ -194,6 +196,60 @@ def test_security_levels_and_authentication() -> None:
     assert levels[1] == {"level": 1, "request_seed": "0x01", "send_key": "0x02"}
     assert levels[3]["send_key"] == "0x04"
     assert [s["level"] for s in desc["security_levels"]] == sorted(levels)
+
+
+# ── 1.1.0: services and the DIDs the stack serves ────────────────────────────
+
+def test_services_are_the_default_table() -> None:
+    services = {s["sid"]: s for s in codegen.build_description(_load("basic_ecu"))["services"]}
+    assert list(services) == sorted(services)
+    assert "0x29" not in services            # no authentication in the YAML
+    assert services["0x22"] == {"sid": "0x22", "name": "ReadDataByIdentifier",
+                                "sessions": ["default", "programming", "extended"],
+                                "security_level": 0, "item_access": "did"}
+    assert services["0x2E"]["sessions"] == ["programming", "extended"]
+    assert services["0x2E"]["security_level"] == 1
+    assert services["0x34"]["sessions"] == ["programming"]
+    assert services["0x31"]["item_access"] == "routine"
+    assert len(services) == 19
+
+
+def test_safety_session_appears_only_when_enabled() -> None:
+    plain = codegen.build_description(_load("basic_ecu"))
+    assert not any("safety_system" in s["sessions"] for s in plain["services"])
+    cfg = _load("basic_ecu")
+    cfg.setdefault("ecu", {}).setdefault("sessions", {})["safety_system"] = True
+    safety = {s["sid"]: s for s in codegen.build_description(cfg)["services"]}
+    assert safety["0x10"]["sessions"][-1] == "safety_system"
+    f186 = {d["id"]: d for d in codegen.build_description(cfg)["dids"]}["0xF186"]
+    assert {"value": 4, "name": "safety_system"} in f186["encoding"]["values"]
+
+
+def test_authentication_lists_0x29_with_its_kconfig() -> None:
+    services = {s["sid"]: s for s in codegen.build_description(_load("basic_ecu_doip"))["services"]}
+    assert services["0x29"]["kconfig"] == "CONFIG_EDS_AUTH"
+    assert services["0x29"]["sessions"] == ["default", "programming", "extended"]
+    assert len(services) == 20
+
+
+def test_stack_dids() -> None:
+    dids = {d["id"]: d for d in codegen.build_description(_load("basic_ecu"))["dids"]}
+    assert dids["0xF186"]["served_by"] == "stack" and dids["0xF186"]["length"] == 1
+    assert dids["0xF186"]["encoding"]["type"] == "enum"
+    assert dids["0xFF00"]["length"] == 4 and dids["0xFF00"]["access"] == ["read"]
+    assert "0xF184" not in dids               # no programming.fingerprint
+    safeboot = codegen.load_config(_REPO_ROOT / "examples" / "safeboot_ecu" / "diagnostics_config.yaml")
+    codegen.validate_config(safeboot)
+    sb = {d["id"]: d for d in codegen.build_description(safeboot)["dids"]}
+    fp = safeboot["programming"]["fingerprint"]
+    assert sb["0xF184"]["length"] == fp["length"] and sb["0xF184"]["served_by"] == "stack"
+
+
+def test_stack_did_decodes_like_the_stack_answers() -> None:
+    # uds_core_dids.c: F186 is the session byte, FF00 is 03 00 00 00.
+    dids = {d["id"]: d for d in codegen.build_description(_load("basic_ecu"))["dids"]}
+    assert _decode(dids["0xF186"]["encoding"], bytes([0x03])) == "extended"
+    assert _decode(dids["0xFF00"]["encoding"], bytes([3, 0, 0, 0])) == "03000000"
 
 
 def test_io_control_and_write_range_are_described() -> None:

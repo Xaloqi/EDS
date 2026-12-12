@@ -29,8 +29,13 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   typed parameters. Built from the YAML alone, sorted where order carries no meaning and with no timestamp, so two runs are
   byte-identical. Every example's description validates against the schema; a decode round trip per encoding type uses a
   reference decoder that lives in the test, not in codegen; `scripts/e2e_description_layout.py` (CI, native_sim `bms_ecu`)
-  checks the DTC record layout against what `0x19 0x03`, `0x04` and `0x06` answer. Not in 1.0.0: the services served and the
-  DIDs the stack serves itself. Reference: `docs/INTEGRATION_GUIDE.md` §7b.
+  checks the DTC record layout against what `0x19 0x03`, `0x04` and `0x06` answer. Reference: `docs/INTEGRATION_GUIDE.md` §7b.
+- **Description 1.1.0: `services` and the stack's own DIDs.** Each service with its sessions and level from the default
+  access table, `item_access` where the DID's or routine's own gate applies, `kconfig` for 0x29 (`CONFIG_EDS_AUTH`); and
+  0xF186, 0xFF00 and (with a programming fingerprint) 0xF184 in `dids` with `served_by: "stack"`. Codegen reads them from
+  the new `tools/uds_services.yaml`; `tests/test_uds_services_data.py` parses `core/uds_access_table.c`,
+  `service_registration.c` and `uds_core_dids.h` and fails when the file differs. The C is unchanged and the generated C is
+  byte-identical (16 examples, every output flag).
 
 ### Deprecated
 

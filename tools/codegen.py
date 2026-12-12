@@ -1914,10 +1914,14 @@ def render_sovd_cda(cfg, output_dir):
 
 #: Semver of the eds_description.json FORMAT (not of EDS). A new optional key
 #: is a minor bump, a removed or re-typed key a major bump.
-DESCRIPTION_VERSION = "1.0.0"
+DESCRIPTION_VERSION = "1.1.0"
 DESCRIPTION_FILENAME = "eds_description.json"
 #: The JSON Schema of the format, relative to the repository root.
 DESCRIPTION_SCHEMA_PATH = "schema/eds_description.schema.json"
+#: The services served and the DIDs the stack serves itself, as data
+#: (description 1.1.0). tests/test_uds_services_data.py keeps it equal to
+#: core/uds_access_table.c, service_registration.c and uds_core_dids.h.
+UDS_SERVICES_PATH = Path(__file__).resolve().parent / "uds_services.yaml"
 
 _DESCRIPTION_SUPPORT_ORDER = ("start", "stop", "results")
 
@@ -2030,6 +2034,81 @@ def _description_dtc_records(cfg: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
     return out
 
 
+def load_uds_services() -> Dict[str, Any]:
+    """tools/uds_services.yaml: {services: [...], stack_dids: [...]}."""
+    try:
+        return yaml.safe_load(UDS_SERVICES_PATH.read_text(encoding="utf-8"))
+    except OSError as exc:
+        _fatal(f"{UDS_SERVICES_PATH}: {exc}. It ships next to codegen.py; restore it "
+               "from the EDS repository.")
+        raise  # unreachable: _fatal exits
+
+
+def _description_sessions(cfg: Dict[str, Any]) -> List[str]:
+    names = ["default", "programming", "extended"]
+    if _safety_session_enabled(cfg):
+        names.append("safety_system")
+    return names
+
+
+def _auth_enabled(cfg: Dict[str, Any]) -> bool:
+    auth = cfg.get("authentication")
+    return isinstance(auth, dict) and auth.get("enabled", True) is True
+
+
+def _description_services(cfg: Dict[str, Any], data: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """The services the ECU serves, from the default access table.
+
+    A row compiled only under a Kconfig option (0x29: CONFIG_EDS_AUTH) is listed
+    when the YAML configures it (`authentication:` enabled) and carries the
+    option, since the build decides: the YAML cannot see prj.conf or auth.conf.
+    Sessions the ECU does not enable (safety_system) are left out of a row.
+    """
+    present = set(_description_sessions(cfg))
+    out = []
+    for row in data["services"]:
+        kconfig = row.get("kconfig")
+        if kconfig == "CONFIG_EDS_AUTH" and not _auth_enabled(cfg):
+            continue
+        entry: Dict[str, Any] = {
+            "sid": row["sid"],
+            "name": row["name"],
+            "sessions": [s for s in row["sessions"] if s in present],
+            "security_level": row["security_level"],
+        }
+        if kconfig:
+            entry["kconfig"] = kconfig
+        if row.get("item_access"):
+            entry["item_access"] = row["item_access"]
+        out.append(entry)
+    return sorted(out, key=lambda r: r["sid"])
+
+
+def _description_stack_dids(cfg: Dict[str, Any], data: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """The DIDs core/uds_core_dids.c serves, in the shape of a YAML DID entry."""
+    fingerprint = _programming_fingerprint(cfg)
+    out = []
+    for row in data["stack_dids"]:
+        if row.get("when") == "fingerprint" and fingerprint is None:
+            continue
+        length = fingerprint["length"] if row["length"] == "fingerprint" else row["length"]
+        enc = dict(row["encoding"])
+        if enc["type"] == "enum":
+            enc["values"] = {k: v for k, v in enc["values"].items()
+                             if v in _description_sessions(cfg)}
+        out.append({
+            "id": row["id"],
+            "name": row["name"],
+            "length": length,
+            "access": ["read"],
+            "min_session": "default",
+            "read_security_level": 0,
+            "served_by": "stack",
+            "encoding": _description_encoding(enc, length),
+        })
+    return out
+
+
 def build_description(cfg: Dict[str, Any]) -> Dict[str, Any]:
     """Build the machine-readable ECU description from a validated config.
 
@@ -2043,9 +2122,8 @@ def build_description(cfg: Dict[str, Any]) -> Dict[str, Any]:
     DTCs, routines, levels) is sorted, so CI can diff two runs. Lists whose
     order is the byte layout (fields, a snapshot's DIDs) keep the YAML order.
 
-    Not in 1.0.0: the services served and their sessions (that table exists
-    only in core/uds_access_table.c) and the DIDs the stack serves itself
-    (0xF186, 0xFF00, 0xF184). See the schema's `description`.
+    1.1.0 adds `services` (the default access table) and the DIDs the stack
+    serves itself (`served_by: "stack"`), both from tools/uds_services.yaml.
 
     Every string is the raw config value; json.dumps owns the escaping (the
     build_sovd_cda() lesson, tests/test_codegen_structured_output_fidelity.py).
@@ -2086,12 +2164,8 @@ def build_description(cfg: Dict[str, Any]) -> Dict[str, Any]:
             },
         }
 
-    sessions = [{"name": "default", "id": _hex2(SESSION_ORDINAL["default"])},
-                {"name": "programming", "id": _hex2(SESSION_ORDINAL["programming"])},
-                {"name": "extended", "id": _hex2(SESSION_ORDINAL["extended"])}]
-    if _safety_session_enabled(cfg):
-        sessions.append({"name": "safety_system",
-                         "id": _hex2(SESSION_ORDINAL["safety_system"])})
+    sessions = [{"name": name, "id": _hex2(SESSION_ORDINAL[name])}
+                for name in _description_sessions(cfg)]
 
     did_entries = []
     for did in cfg.get("dids", []) or []:
@@ -2118,6 +2192,9 @@ def build_description(cfg: Dict[str, Any]) -> Dict[str, Any]:
         if "encoding" in did:
             entry["encoding"] = _description_encoding(did["encoding"], length)
         did_entries.append(entry)
+
+    services_data = load_uds_services()
+    did_entries.extend(_description_stack_dids(cfg, services_data))
 
     records = _description_dtc_records(cfg)
     dtc_entries = []
@@ -2171,6 +2248,7 @@ def build_description(cfg: Dict[str, Any]) -> Dict[str, Any]:
         "dids": sorted(did_entries, key=lambda d: d["id"]),
         "dtcs": sorted(dtc_entries, key=lambda d: d["code"]),
         "routines": sorted(routine_entries, key=lambda r: r["id"]),
+        "services": _description_services(cfg, services_data),
     }
     if meta.get("description"):
         desc["ecu"]["description"] = meta["description"].strip()
