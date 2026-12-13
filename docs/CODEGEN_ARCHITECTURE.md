@@ -533,7 +533,10 @@ target_sources(app PRIVATE
 Each Zephyr example's `CMakeLists.txt` (for example `examples/basic_ecu/CMakeLists.txt`) defines a `run_codegen` custom target that re-runs `codegen.py` when any `.j2` template or the YAML changes (via `CODEGEN_SENTINEL` dependency tracking). To skip codegen during iterative builds:
 
 ```bash
-west build -b native_sim examples/basic_ecu -- -DDIAG_SKIP_CODEGEN=ON
+# from the EDS directory of your west workspace
+west build -b native_sim examples/basic_ecu -- -DDIAG_SKIP_CODEGEN=ON \
+  -DEXTRA_CONF_FILE=$PWD/boards/native_sim/native_sim.conf \
+  -DDTC_OVERLAY_FILE=$PWD/boards/native_sim/native_sim.overlay
 ```
 
 `-DDIAG_SKIP_CODEGEN=ON` is also used in public CI where the Jinja2 templates are not

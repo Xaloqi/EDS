@@ -71,6 +71,13 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **The printed `west build` commands in `docs/llms.txt`, `docs/PERFORMANCE.md` §8, `docs/CODEGEN_ARCHITECTURE.md` and the
+  hint at the end of `docs/setup_zephyr_env.sh` build on a clean checkout** (#747). They used overlay and conf paths relative
+  to the EDS root (CMake resolves them from the build directory), left out `-DDIAG_SKIP_CODEGEN=ON` or the native_sim
+  overlay (no `watchdog0` alias, so `zephyr_wdt.c` failed its static assertion), or passed `-DEDS_DOIP_ONLY_BUILD` without a
+  value (the example's `CMakeLists.txt` sets it). Each now uses `$PWD`-absolute paths to the real files. Run as printed from
+  the EDS directory of a fresh Zephyr v3.7.0 workspace with an empty `HOME` and no licence: 6 commands, all exit 1 before,
+  all exit 0 after.
 - **Offset-encoded temperature DIDs are `uint8`, not `int8`** (#748): `robot_joint_controller_ecu` 0xA003, `bms_ecu` 0xDD00-0xDD03
   and `motor_controller_ecu` 0xE301-0xE305 said "int8 offset-encoded, raw = T + 40" and a range of -40 to +215 degC. `int8`
   cannot hold that range (raw 127 = 87 degC), and the simulators store `uint8_t`. The descriptions now say `uint8` and the DIDs
