@@ -584,7 +584,8 @@ Generated files must not be manually edited. Any manual change will be overwritt
    (only the TODO [APPLICATION] bodies — the rest is generated)
          │
          ▼
-5. Rebuild firmware: west build -b native_sim examples/basic_ecu
+5. Rebuild firmware: west build -b native_sim examples/basic_ecu -- -DDIAG_SKIP_CODEGEN=ON \
+     -DEXTRA_CONF_FILE=$PWD/boards/native_sim/native_sim.conf -DDTC_OVERLAY_FILE=$PWD/boards/native_sim/native_sim.overlay
 ```
 
 ---
@@ -612,7 +613,7 @@ implementation.
 ```json
 {
   "edsCdaSchemaVersion": "1.0.0",
-  "generatedBy":  "Xaloqi EDS codegen v1.34.0",
+  "generatedBy":  "Xaloqi EDS codegen v1.35.0",
   "generatedAt":  "<ISO 8601 UTC>",
   "ecuIdentification": {
     "name":    "<ecu_name>",
