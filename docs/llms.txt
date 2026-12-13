@@ -26,7 +26,7 @@ EDS implements:
 - MCP server: exposes generate_did_config, run_codegen, validate_asil_b, explain_uds_error
 - React/TypeScript live dashboard GUI
 - VS Code extension (YAML validation, hover docs, one-click codegen)
-- 41-job CI pipeline, among others: unit tests (74 modules) · integration (simulator) · static analysis + MISRA · Zephyr native_sim · Zephyr STM32 (nucleo_h743zi2) · Zephyr NXP MCX (frdm_mcxn947) · Zephyr NXP S32K (mr_canhubk3) · FreeRTOS QEMU ARM · FreeRTOS safeboot QEMU · DoIP integration (native_sim + DoipBus) · SOVD CDA generation · robustness campaign (439 tests) · harness tests (68)
+- 43-job CI pipeline, among others: unit tests (76 modules) · integration (simulator) · static analysis + MISRA · Zephyr native_sim · Zephyr STM32 (nucleo_h743zi2) · Zephyr NXP MCX (frdm_mcxn947) · Zephyr NXP S32K (mr_canhubk3) · FreeRTOS QEMU ARM · FreeRTOS safeboot QEMU · DoIP integration (native_sim + DoipBus) · SOVD CDA generation · robustness campaign (439 tests) · harness tests (68)
 
 ## Licensing
 
@@ -42,7 +42,8 @@ Professional tier: Commercial €1,990/yr (Developer + Safety Manual + MISRA log
          --out your_ecu/generated/ --safety-wrappers --asil-level B --test-gen
 3. Implement DID handler functions declared in your_ecu/generated/did_handlers.h
 4. Wire EDS sources into your CMakeLists.txt (see docs/INTEGRATION_GUIDE.md Step 3)
-5. Build: west build -b native_sim examples/basic_ecu
+5. Build (from the EDS directory of your west workspace): west build -b native_sim examples/basic_ecu -- -DDIAG_SKIP_CODEGEN=ON \
+         -DEXTRA_CONF_FILE=$PWD/boards/native_sim/native_sim.conf -DDTC_OVERLAY_FILE=$PWD/boards/native_sim/native_sim.overlay
 
 ## Quick Integration (Zephyr, DoIP/Ethernet)
 
@@ -190,7 +191,7 @@ west build -b native_sim examples/basic_ecu_doip -- -DDIAG_SKIP_CODEGEN=ON \
 cmake -B build -DEDS_PLATFORM=freertos -DFREERTOS_DIR=/opt/freertos-kernel \
   -GNinja examples/basic_ecu_freertos && ninja -C build
 
-# Run unit tests (74 modules, DoIP included):
+# Run unit tests (76 modules, DoIP included):
 bash build_tests.sh
 
 # Run harness tests (68 tests):
@@ -215,7 +216,7 @@ platform/
 tools/              codegen.py, testgen.py, mcp_server.py, 18 Jinja2 templates
 examples/           12 ECU examples — each with diagnostics_config.yaml + generated/
 gui/                React/TypeScript configurator and live dashboard
-tests/              74 Unity unit tests, Python integration tests, harness (68 tests)
+tests/              76 Unity unit tests, Python integration tests, harness (68 tests)
 ide/vscode-extension/  YAML validation, hover docs, Run Codegen command
 
 ## Requirements

@@ -8,6 +8,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ---
 ## [Unreleased]
 
+## [1.35.0] — 2026-12-13
+
 ### Added
 
 - **Optional typed `encoding:` on DIDs, `parameters:`/`results:` on routines, `text:` on DTCs**: what the bytes mean
@@ -42,8 +44,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   (bitfields raw); DTCs with text; snapshot and extended-data records as ENV-DATA; CAN and DoIP comparams. odxtools is
   optional (`tools/requirements-odx.txt`, pinned to 11.x, Python ≥ 3.10) and only `--odx` imports it. `tests/test_odx_export.py`
   has odxtools read every example back and decode a value of every typed DID and snapshot DID as the description's
-  reference decoder does, and compares element kinds and comparam names with the OpenSOVD CDA's FLXC1000 fixture. Not
-  checked against the ISO 22901-1 schema. Reference: `docs/INTEGRATION_GUIDE.md` §7c.
+  reference decoder does, and compares element kinds and comparam names with the OpenSOVD CDA's FLXC1000 fixture. The PDX
+  is not checked against the ISO 22901-1 schema and has not been read by the CDA. Reference: `docs/INTEGRATION_GUIDE.md` §7c.
 
 - **`examples/robot_arm_three_joints`: three joint controllers from one template.** `make_joints.py` writes each joint's
   YAML from `robot_joint_controller_ecu`'s and `joints.yaml` (name, CAN IDs 0x7E1-0x7E3 / 0x7E9-0x7EB, periodic
@@ -60,9 +62,17 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   I/O-control checks unchanged). `scripts/smoke_robot_joint_ecu.py` sets, reads, heals and sets the fault again.
 - **`robot_joint_controller_ecu`: DTC 0xA00101 stores a snapshot (0xA003, 0xA000) and an occurrence counter** (#756), so
   the ROS 2 bridge's snapshot path shows on the robot example. The smoke checks `19 04` against the layout in
-  `eds_description.json` and the counter after a second occurrence.
+  `eds_description.json` and the counter after a second occurrence. A copy of this example's `prj.conf` needs
+  `CONFIG_EDS_DTC_SNAPSHOT_POOL_BYTES=6` and `CONFIG_EDS_DTC_EXTDATA_POOL_BYTES=2`; the generated `uds_init.c` stops the build
+  with the sizes it needs if they are smaller.
 - **`docs/INTEGRATION_GUIDE.md` §7d "Description and ODX export"**: the workflow from `encoding:` to a file another tool
   reads, several ECUs from one template, and which readers exist today.
+
+### Changed
+
+- **Professional package: Safety Manual EDS-SM-001 Rev 1.7, with no erratum** (`INSTALL.md`). Rev 1.7 takes Erratum E1's
+  corrections into the text, adds REQ-SAFE-008 (`write_range`) and numbers the check chain as `docs/Safety_Model.md` §5 does.
+  v1.34.0 shipped Rev 1.5 with Erratum E1.
 
 ### Deprecated
 
@@ -103,6 +113,9 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   generated C is unchanged (16 examples, empty `diff -r` apart from the timestamp line).
 - **`core/uds_access_table.c` header comment** (#754): it said 0x14 was refused in the default session and counted 10
   services; it now summarises the 19 rows (20 with 0x29) by access tier. Comment only.
+- **Two more printed build lines and the stale counts in the docs** (#747 follow-up): `docs/llms.txt` step 5 and the flow chart in
+  `docs/CODEGEN_ARCHITECTURE.md` now print the `$PWD`-absolute `west build` that builds on a clean checkout. `llms.txt` and
+  `docs/TESTING_STRATEGY.md` said 74 unit test modules and a 41-job pipeline; CI asserts 76 and `ci.yml` has 43 jobs.
 
 ## [1.34.0] — 2026-12-12
 
