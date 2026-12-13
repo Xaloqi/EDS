@@ -1,0 +1,109 @@
+# examples/robot_arm_three_joints/testlab/campaign.yaml
+#
+# One campaign, run once per joint against that joint's YAML. Over VirtualBus
+# (TestLab's in-process bus and simulated ECU, built from the YAML with
+# --sim-from-config) it needs no CAN interface and no firmware:
+#
+#   for n in 1 2 3; do
+#     testlab-run --config examples/robot_arm_three_joints/joint$n/diagnostics_config.yaml \
+#                 --campaign examples/robot_arm_three_joints/testlab/campaign.yaml \
+#                 --job joint --virtual --sim-from-config --json joint$n.json
+#   done
+#
+# What this shows: the three YAMLs carry the same DIDs, sessions, security
+# levels and routines as the template, and a campaign written once runs against
+# each. The simulated ECU answers from the YAML; it is not the firmware. The
+# firmware's runtime is checked by scripts/smoke_robot_arm_three_joints.py on
+# native_sim.
+#
+# SPDX-License-Identifier: Apache-2.0
+
+jobs:
+  joint:
+    description: >
+      Identity, live joint DIDs, the calibration write gate (default session,
+      then extended without and with security level 1) and a routine, on one
+      joint controller.
+    timeout_ms: 20000
+    on_failure: abort
+    steps:
+      - action: read_did
+        did: "0xF190"
+        save_as: robot_serial
+        expect_ok: true
+      - action: assert
+        variable: robot_serial
+        length: 17
+
+      - action: read_did
+        did: "0xF18C"
+        save_as: controller_serial
+        expect_ok: true
+      - action: assert
+        variable: controller_serial
+        length: 8
+
+      - action: read_did
+        did: "0xA000"
+        expect_ok: true
+        description: position
+      - action: read_did
+        did: "0xA001"
+        expect_ok: true
+        description: velocity
+      - action: read_did
+        did: "0xA002"
+        expect_ok: true
+        description: torque
+      - action: read_did
+        did: "0xA003"
+        expect_ok: true
+        description: motor temperature
+      - action: read_did
+        did: "0xA004"
+        expect_ok: true
+        description: status bitmask
+
+      - action: write_did
+        did: "0xA010"
+        data: "00000064"
+        expect_nrc: 0x7F
+        description: calibration write refused in the default session
+
+      - action: session
+        value: extended
+
+      - action: write_did
+        did: "0xA010"
+        data: "00000064"
+        expect_nrc: 0x33
+        description: extended session, no security access yet
+
+      - action: security_access
+        level: 1
+
+      - action: write_did
+        did: "0xA010"
+        data: "00000064"
+
+      - action: read_did
+        did: "0xA010"
+        save_as: offset
+        expect_ok: true
+      - action: assert
+        variable: offset
+        contains: "00000064"
+
+      - action: routine
+        id: "0xFF00"
+        sub_fn: start
+        description: HomeAxis0 starts in the extended session at level 1
+
+      - action: read_dtc
+        save_as: dtcs
+      - action: assert
+        variable: dtcs
+        not_nrc: true
+
+      - action: session
+        value: default

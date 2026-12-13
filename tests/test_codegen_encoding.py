@@ -228,7 +228,10 @@ def test_c_side_builders_ignore_the_description() -> None:
 
 # ── the shipped examples ─────────────────────────────────────────────────────
 
-_TYPED_EXAMPLES = ("robot_joint_controller_ecu", "motor_controller_ecu", "bms_ecu")
+_TYPED_EXAMPLES = ("robot_joint_controller_ecu", "motor_controller_ecu", "bms_ecu",
+                   "sensor_ecu", "sensor_ecu_freertos", "basic_ecu", "basic_ecu_freertos",
+                   "basic_ecu_doip", "basic_ecu_doip_freertos", "dual_transport_ecu",
+                   "basic_ecu_cda_demo", "ardep_ecu")
 
 
 def _example(name: str) -> dict:
@@ -240,7 +243,7 @@ def _dids(name: str) -> dict:
     return {d["id"]: d for d in _example(name)["dids"]}
 
 
-@pytest.mark.parametrize("name", _TYPED_EXAMPLES + ("basic_ecu",))
+@pytest.mark.parametrize("name", _TYPED_EXAMPLES)
 def test_example_encodings_are_valid(name: str) -> None:
     assert _errors(_example(name)) == []
     assert config_parser.validate_config(_example(name)) == []
@@ -251,9 +254,43 @@ def test_example_types_some_dids(name: str) -> None:
     assert any("encoding" in d for d in _example(name)["dids"])
 
 
-def test_basic_ecu_stays_untyped() -> None:
-    # Its DIDs carry a name and a length and nothing else: nothing to type.
-    assert not any("encoding" in d for d in _example("basic_ecu")["dids"])
+# EDS#749: these said nothing about their type; each description now says it
+# in one line, and the DID is typed to match.
+_ONCE_SILENT = (
+    ("motor_controller_ecu", ["0xF190", "0xF18C", "0xF187", "0xF189", "0xE102", "0xE103"]),
+    ("bms_ecu", ["0xF190", "0xF187", "0xDC02", "0xDC03", "0xDC04"]),
+    ("robot_joint_controller_ecu", ["0xF190", "0xF18C"]),
+    ("basic_ecu", ["0xF190", "0xF18C", "0xF187", "0x0C00", "0x0500"]),
+)
+
+
+@pytest.mark.parametrize("name,ids", _ONCE_SILENT)
+def test_once_silent_dids_are_described_and_typed(name: str, ids: list) -> None:
+    text = (_REPO_ROOT / "examples" / name / "diagnostics_config.yaml").read_text(
+        encoding="utf-8")
+    dids = _dids(name)
+    for did_id in ids:
+        assert "encoding" in dids[did_id], (name, did_id)
+        block = text[text.index(f'"{did_id}"'):]
+        block = block[:block.find("\n  - ", 1)]
+        assert "description:" in block or "#" in block, (name, did_id)
+
+
+@pytest.mark.parametrize("name", ["basic_ecu_freertos", "basic_ecu_doip",
+                                  "basic_ecu_doip_freertos", "dual_transport_ecu",
+                                  "basic_ecu_cda_demo"])
+def test_basic_ecu_variants_type_their_dids_like_basic_ecu(name: str) -> None:
+    base = _dids("basic_ecu")
+    for did_id, did in _dids(name).items():
+        if did_id in base:
+            assert did.get("encoding") == base[did_id]["encoding"], (name, did_id)
+
+
+def test_motor_routine_results_are_typed() -> None:
+    routines = {r["id"]: r for r in _example("motor_controller_ecu")["routines"]}
+    assert [f["type"] for f in routines["0xCC01"]["results"]] == ["uint8"] * 3
+    assert routines["0xCC02"]["results"][0]["bits"] == {
+        0: "UH", 1: "UL", 2: "VH", 3: "VL", 4: "WH", 5: "WL"}
 
 
 def test_robot_joint_encodings_match_the_description() -> None:
@@ -271,6 +308,11 @@ _TEMPERATURE_DIDS = (
     ("robot_joint_controller_ecu", ["0xA003"]),
     ("bms_ecu", ["0xDD00", "0xDD01", "0xDD02", "0xDD03"]),
     ("motor_controller_ecu", ["0xE301", "0xE302", "0xE303", "0xE304", "0xE305"]),
+    # EDS#751
+    ("sensor_ecu", ["0xD001", "0xD010", "0xD011"]),
+    ("sensor_ecu_freertos", ["0xD001", "0xD010", "0xD011"]),
+    ("ardep_ecu", ["0x2302"]),
+    ("basic_ecu", ["0x0500"]),
 )
 
 

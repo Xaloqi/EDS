@@ -5,7 +5,7 @@
  *
  * ECU       : RobotJointController
  * Version   : 1.0.0
- * Generated : 2026-12-11T09:43:49Z
+ * Generated : 2026-12-12T20:57:00Z
  *
  * PURPOSE: Generated UDS stack initialisation. Wires all sub-modules together
  *          using timing constants and database entries derived from YAML.
@@ -66,6 +66,7 @@
 #include "did_database.h"
 #include "dtc_database.h"
 #include "dtc_mirror.h"
+#include "dtc_data_store.h"      /* [EDS#388] snapshot / extended-data records */
 #include "routine_database.h"
 #ifndef EDS_DOIP_ONLY_BUILD
 #include "isotp.h"
@@ -100,6 +101,45 @@ static isotp_ctx_t        s_isotp_ctx;
 /** Guard: true once uds_generated_init() has completed successfully. */
 static bool s_initialized = false;
 
+/* ── [Xaloqi/EDS#388] DTC snapshot and extended-data layout ────────────────
+ *
+ * From dtc_snapshots / dtc_extended_data and the dtcs[] references in
+ * diagnostics_config.yaml. Records of one DTC are contiguous and in
+ * ascending record-number order; offsets pack each pool from 0 (1 "stored"
+ * byte + data per record). tools/codegen.py checked the record-number
+ * ranges, per-DTC limits and response sizes; dtc_data_store_set_layout()
+ * checks them again at boot. The pools themselves are Kconfig-sized: */
+#if (EDS_DTC_SNAPSHOT_POOL_BYTES < 6)
+#error "diagnostics_config.yaml: set CONFIG_EDS_DTC_SNAPSHOT_POOL_BYTES to at least 6 (EDS#388)"
+#endif
+#if (EDS_DTC_EXTDATA_POOL_BYTES < 2)
+#error "diagnostics_config.yaml: set CONFIG_EDS_DTC_EXTDATA_POOL_BYTES to at least 2 (EDS#388)"
+#endif
+#if (EDS_DTC_CAPTURE_MAX_BYTES < 5)
+#error "diagnostics_config.yaml: set CONFIG_EDS_DTC_CAPTURE_MAX_BYTES to at least 5 (EDS#388)"
+#endif
+
+/* Snapshot DIDs, one array per dtc_snapshots entry, in record order. */
+static const uint16_t s_dtc_snap_dids_joint[2] = { 0xA003U, 0xA000U };
+
+/* { DTC, record number, update rule, DID count, DIDs, pool offset, data bytes } */
+static const dtc_snapshot_layout_t s_dtc_snapshot_layout[1] = {
+    { (uint32_t)0xA00101UL, (uint8_t)0x01U, DTC_SNAPSHOT_UPDATE_LATEST, (uint8_t)2U, s_dtc_snap_dids_joint, (uint16_t)0U, (uint16_t)5U },
+};
+
+/* { DTC, record number, content, pool offset, data bytes } */
+static const dtc_extdata_layout_t s_dtc_extdata_layout[1] = {
+    { (uint32_t)0xA00101UL, (uint8_t)0x01U, DTC_EXTDATA_OCCURRENCE_COUNTER, (uint16_t)0U, (uint16_t)1U },
+};
+
+static const dtc_data_store_layout_t s_dtc_data_layout = {
+    .snapshots         = s_dtc_snapshot_layout,
+    .snapshot_count    = (uint16_t)1U,
+    .snapshots_persist = true,
+    .extdata           = s_dtc_extdata_layout,
+    .extdata_count     = (uint16_t)1U,
+    .extdata_persist   = true,
+};
 
 /* =============================================================================
  * Public API
@@ -300,6 +340,18 @@ uds_status_t uds_generated_init(
             return status;
         }
 
+    }
+
+    /* ── Step 5.4: DTC snapshot / extended-data layout [Xaloqi/EDS#388] ──────
+     *
+     * After every DID and DTC is registered (the layout names both) and
+     * before Step 5.5, which also restores the persisted records. A refusal
+     * is fatal: codegen accepted this layout, so a refusal means the build
+     * and the YAML disagree.
+     */
+    status = dtc_data_store_set_layout(&s_dtc_data_layout);
+    if (status != UDS_STATUS_OK) {
+        return status;
     }
 
     /* ── Step 5.5: Restore DTC status bytes from NVM ──────────────────────────

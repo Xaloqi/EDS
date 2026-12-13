@@ -16,7 +16,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   without it (all 16 examples, every output flag: empty `diff -r`). `codegen.py` and `config_parser.py` refuse a width
   that differs from `data_length`, fields that do not add up, an unknown type, a scale of 0, an enum value or bit index
   that does not fit, and duplicate field names. `robot_joint_controller_ecu`, `motor_controller_ecu` and `bms_ecu`
-  type the DIDs their descriptions already describe; `basic_ecu` states nothing and stays untyped. Reference:
+  type the DIDs their descriptions already describe (more examples since #749/#751, see Fixed). Reference:
   `docs/INTEGRATION_GUIDE.md` Step 2.
 - **CI job `testlab-t1-campaigns`**: TestLab's `records_power_cut.yaml` (DTC records over a SIGKILL, `bms_ecu`) and
   `io_control_s3.yaml` (I/O control handed back at S3, `robot_joint_controller_ecu`) run against native_sim with
@@ -45,6 +45,25 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   reference decoder does, and compares element kinds and comparam names with the OpenSOVD CDA's FLXC1000 fixture. Not
   checked against the ISO 22901-1 schema. Reference: `docs/INTEGRATION_GUIDE.md` §7c.
 
+- **`examples/robot_arm_three_joints`: three joint controllers from one template.** `make_joints.py` writes each joint's
+  YAML from `robot_joint_controller_ecu`'s and `joints.yaml` (name, CAN IDs 0x7E1-0x7E3 / 0x7E9-0x7EB, periodic
+  0x5E9-0x5EB, controller serial); each joint is a build of `robot_joint_controller_ecu` with the new
+  `-DROBOT_JOINT_CONFIG_DIR`. `tests/test_robot_arm_three_joints.py` fails when a joint YAML is not what the template
+  gives or two IDs collide. CI job `example-robot-arm-three-joints`: the three on one vcan
+  (`scripts/smoke_robot_arm_three_joints.py`: own IDs and serial, functional `3E 00` answered by all three, per-joint
+  fault memory), and the example's TestLab campaign over VirtualBus against each joint's YAML (`xaloqi-tester` 1.5.15,
+  `--virtual --sim-from-config`). With one expected NRC changed the campaign fails at that step.
+- **`robot_joint_controller_ecu`: inject and heal the over-temperature fault on native_sim** (#755):
+  `-joint_fault=<auto|on|off>` and `-joint_fault_file=<path>` (read every 100 ms), `src/joint_fault_native_sim.c`, no UDS
+  service. When the temperature falls back the monitor reports a passing test: testFailed clears and confirmedDTC stays.
+  With the default ramp the temperature never falls, so the default build answers as before (robot smoke, 0x2A and
+  I/O-control checks unchanged). `scripts/smoke_robot_joint_ecu.py` sets, reads, heals and sets the fault again.
+- **`robot_joint_controller_ecu`: DTC 0xA00101 stores a snapshot (0xA003, 0xA000) and an occurrence counter** (#756), so
+  the ROS 2 bridge's snapshot path shows on the robot example. The smoke checks `19 04` against the layout in
+  `eds_description.json` and the counter after a second occurrence.
+- **`docs/INTEGRATION_GUIDE.md` §7d "Description and ODX export"**: the workflow from `encoding:` to a file another tool
+  reads, several ECUs from one template, and which readers exist today.
+
 ### Deprecated
 
 - **`--sovd` and `sovd_cda.json`**: use `--description`. The output is unchanged and stays until nothing reads it (TestLab's
@@ -56,6 +75,17 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   and `motor_controller_ecu` 0xE301-0xE305 said "int8 offset-encoded, raw = T + 40" and a range of -40 to +215 degC. `int8`
   cannot hold that range (raw 127 = 87 degC), and the simulators store `uint8_t`. The descriptions now say `uint8` and the DIDs
   carry `encoding: {type: uint8, offset: -40, unit: degC}`. The generated C is unchanged (all 16 examples, empty `diff -r`).
+- **The sensor and ARDEP temperature DIDs say `uint8` too** (#751): `sensor_ecu` and `sensor_ecu_freertos` 0xD001, 0xD010,
+  0xD011 and `ardep_ecu` 0x2302 said `int8`; they are typed `uint8` with offset -40 like the others, and the two sensor
+  examples also type 0xD002 (uint16 mV) and 0xD003 (bitfield).
+- **DIDs whose descriptions stated no type now state one, and are typed to match** (#749): the identity DIDs of
+  `motor_controller_ecu`, `bms_ecu` and `robot_joint_controller_ecu` (`ascii` where the default is ASCII text, else `bytes`),
+  `motor_controller_ecu` 0xF189 (four `uint8` fields), 0xE102/0xE103 (like 0xE101) and the results of routines 0xCC01/0xCC02,
+  `bms_ecu` 0xDC02-0xDC04 (like 0xDC01), and the five DIDs of `basic_ecu` and its five variants (0x0C00 and 0x0500 with the
+  OBD-II PID 0x0C / 0x05 scaling). Each description gets one line, so no section header stands in for a description. The
+  generated C is unchanged (16 examples, empty `diff -r` apart from the timestamp line).
+- **`core/uds_access_table.c` header comment** (#754): it said 0x14 was refused in the default session and counted 10
+  services; it now summarises the 19 rows (20 with 0x29) by access tier. Comment only.
 
 ## [1.34.0] — 2026-12-12
 

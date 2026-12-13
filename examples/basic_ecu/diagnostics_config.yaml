@@ -39,24 +39,29 @@ timing:
 dids:
   - id:   "0xF190"
     name: "Vehicle Identification Number"
+    description: "17 ASCII characters (ISO 3779 VIN)."
     access:
       - read
     min_session: "default"
     read_security_level:  0
     write_security_level: 1
     data_length: 17
+    encoding: {type: ascii}
 
   - id:   "0xF18C"
     name: "ECU Serial Number"
+    description: "4 bytes, raw: serial number, format not fixed."
     access:
       - read
     min_session: "default"
     read_security_level:  0
     write_security_level: 1
     data_length: 4
+    encoding: {type: bytes}
 
   - id:   "0xF187"
     name: "Vehicle Manufacturer Spare Part Number"
+    description: "11 bytes, raw: part number, format not fixed."
     access:
       - read
       - write
@@ -64,27 +69,32 @@ dids:
     read_security_level:  0
     write_security_level: 1
     data_length: 11
+    encoding: {type: bytes}
 
   # ── Live sensor DIDs ──────────────────────────────────────────────────────
   # These were previously misplaced under 'dtcs:' — moved here (Issue C1).
 
   - id:   "0x0C00"
     name: "Engine Speed"
+    description: "uint16 big-endian, 0.25 rpm per bit (the OBD-II PID 0x0C scaling)."
     access:
       - read
     min_session: "default"
     read_security_level:  0
     write_security_level: 0
     data_length: 2
+    encoding: {type: uint16, scale: 0.25, unit: rpm}
 
   - id:   "0x0500"
     name: "Coolant Temperature"
+    description: "uint8: raw = T_°C + 40 (the OBD-II PID 0x05 scaling)."
     access:
       - read
     min_session: "default"
     read_security_level:  0
     write_security_level: 0
     data_length: 1
+    encoding: {type: uint8, offset: -40, unit: degC}
 
 dtcs:
   - code:        "0xC00100"

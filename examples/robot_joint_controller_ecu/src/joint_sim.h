@@ -37,6 +37,23 @@
 #define JOINT_SIM_TEMP_FAULT_C        (85)
 #define JOINT_SIM_TEMP_FAULT_AT_MS    (56000U)
 
+/** [EDS#755] Who sets the motor temperature. */
+typedef enum {
+    JOINT_FAULT_AUTO = 0,   /**< the ramp above (the default, and the only mode off native_sim) */
+    JOINT_FAULT_ON,         /**< held at JOINT_SIM_TEMP_MAX_C: over temperature */
+    JOINT_FAULT_OFF         /**< held at JOINT_SIM_TEMP_START_C: below the threshold */
+} joint_fault_mode_t;
+
+/**
+ * @brief [EDS#755] The fault mode now. Defined by src/joint_fault_native_sim.c
+ *        on native_sim (the -joint_fault / -joint_fault_file options) and by
+ *        src/joint_fault_fixed.c elsewhere (always JOINT_FAULT_AUTO). Not a
+ *        UDS service: the diagnostic surface is the same in every mode.
+ *
+ * @param[in] now_ms  uptime, for implementations that poll something.
+ */
+joint_fault_mode_t joint_fault_mode(uint32_t now_ms);
+
 /** DTC 0xA00101, Axis 0 motor over-temperature (diagnostics_config.yaml). */
 #define JOINT_SIM_DTC_OVERTEMP        (0xA00101UL)
 

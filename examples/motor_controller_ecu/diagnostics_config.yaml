@@ -93,24 +93,29 @@ dids:
 
   - id:   "0xF190"
     name: "VehicleIdentificationNumber"
+    description: "17 ASCII characters (ISO 3779 VIN)."
     access:
       - read
     min_session: "default"
     read_security_level:  0
     write_security_level: 1
     data_length: 17
+    encoding: {type: ascii}
 
   - id:   "0xF18C"
     name: "ECUSerialNumber"
+    description: "8 bytes, raw: the board's serial, format not fixed."
     access:
       - read
     min_session: "default"
     read_security_level:  0
     write_security_level: 1
     data_length: 8
+    encoding: {type: bytes}
 
   - id:   "0xF187"
     name: "VehicleManufacturerSparePartNumber"
+    description: "11 bytes, raw: the OEM part number, format not fixed."
     access:
       - read
       - write
@@ -118,6 +123,7 @@ dids:
     read_security_level:  0
     write_security_level: 1
     data_length: 11
+    encoding: {type: bytes}
 
   - id:   "0xF189"
     name: "ECUSoftwareVersionNumber"
@@ -126,7 +132,13 @@ dids:
     min_session: "default"
     read_security_level:  0
     write_security_level: 0
-    data_length: 4            # Major.Minor.Patch.Build
+    data_length: 4            # Major.Minor.Patch.Build, one uint8 each
+    encoding:
+      fields:
+        - {name: Major, type: uint8}
+        - {name: Minor, type: uint8}
+        - {name: Patch, type: uint8}
+        - {name: Build, type: uint8}
 
   # ── B. Motor Electrical Measurements (0xE001 range) ────────────────────────
   # Primary signals for torque/speed control monitoring.
@@ -221,6 +233,8 @@ dids:
     read_security_level:  0
     write_security_level: 0
     data_length: 2
+    encoding: {type: int16, scale: 100, unit: mA}
+    # int16 signed. LSB = 100 mA, like 0xE101.
 
   - id:   "0xE103"
     name: "MC_PhaseC_Current_100mA"
@@ -230,6 +244,8 @@ dids:
     read_security_level:  0
     write_security_level: 0
     data_length: 2
+    encoding: {type: int16, scale: 100, unit: mA}
+    # int16 signed. LSB = 100 mA, like 0xE101.
     # Derived: Ic = -(Ia + Ib). Stored for diagnostic readability.
 
   - id:   "0xE104"
@@ -587,9 +603,14 @@ routines:
       from the mean as a 3-byte result record [A_delta, B_delta, C_delta]
       in units of 100 mA. Used at EOL to detect winding asymmetry and
       current sensor calibration errors.
+      Result: three uint8, A_delta, B_delta, C_delta (an RMS value, never negative), 100 mA per bit.
     min_session:    "extended"
     security_level: 1
     support:        ["start", "results"]
+    results:
+      - {name: PhaseA_Delta, type: uint8, scale: 100, unit: mA}
+      - {name: PhaseB_Delta, type: uint8, scale: 100, unit: mA}
+      - {name: PhaseC_Delta, type: uint8, scale: 100, unit: mA}
 
   - id:   "0xCC02"
     name: "MC_GateDriverFunctionalTest"
@@ -598,9 +619,15 @@ routines:
       HV present (pre-charge not required). Verifies DESAT comparator response,
       Miller clamp, and gate-drive undervoltage lockout. Returns a 6-bit
       pass/fail bitmask (one bit per switch: UH, UL, VH, VL, WH, WL).
+      Result: one uint8, bit 0 UH, 1 UL, 2 VH, 3 VL, 4 WH, 5 WL; a set bit is a channel that passed.
     min_session:    "extended"
     security_level: 1
     support:        ["start", "results"]
+    results:
+      - name: GateDriverPassed
+        type: bitfield
+        length: 1
+        bits: {0: UH, 1: UL, 2: VH, 3: VL, 4: WH, 5: WL}
 
   - id:   "0xCC10"
     name: "MC_ResolverOffsetCalibration"
