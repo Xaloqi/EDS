@@ -52,6 +52,9 @@
  *                via the per-level AES key, not a seed byte)
  *   TC-ALGO-032  AES-128 known-answer test (NIST FIPS 197 Appendix B)
  *   TC-ALGO-033  AES-CMAC known-answer test (RFC 4493 D.1 empty message)
+ *   TC-ALGO-038  AES-CMAC known-answer test (RFC 4493 Example 2, 16 bytes)
+ *   TC-ALGO-039  AES-CMAC known-answer test (RFC 4493 Example 3, 40 bytes)
+ *   TC-ALGO-040  AES-CMAC known-answer test (RFC 4493 Example 4, 64 bytes)
  *
  * FRAMEWORK: Zephyr Ztest (via ztest_shim.h)
  * =============================================================================
@@ -434,6 +437,60 @@ ZTEST(test_phase5_security_algo, tc033_aes_cmac_rfc4493_empty)
     zassert_mem_equal(mac, exp, 16U, "RFC 4493 D.1 empty CMAC KAT failed");
 }
 
+/* RFC 4493 section 4, Examples 2 to 4: the same key as D.1 over the first 16,
+ * 40 and 64 bytes of this message. 16 and 64 bytes are whole blocks (K1);
+ * 40 bytes ends in a partial block, padded with K2. */
+static const uint8_t s_rfc4493_key[16U] = {
+    0x2BU,0x7EU,0x15U,0x16U,0x28U,0xAEU,0xD2U,0xA6U,
+    0xABU,0xF7U,0x15U,0x88U,0x09U,0xCFU,0x4FU,0x3CU
+};
+static const uint8_t s_rfc4493_msg[64U] = {
+    0x6BU,0xC1U,0xBEU,0xE2U,0x2EU,0x40U,0x9FU,0x96U,
+    0xE9U,0x3DU,0x7EU,0x11U,0x73U,0x93U,0x17U,0x2AU,
+    0xAEU,0x2DU,0x8AU,0x57U,0x1EU,0x03U,0xACU,0x9CU,
+    0x9EU,0xB7U,0x6FU,0xACU,0x45U,0xAFU,0x8EU,0x51U,
+    0x30U,0xC8U,0x1CU,0x46U,0xA3U,0x5CU,0xE4U,0x11U,
+    0xE5U,0xFBU,0xC1U,0x19U,0x1AU,0x0AU,0x52U,0xEFU,
+    0xF6U,0x9FU,0x24U,0x45U,0xDFU,0x4FU,0x9BU,0x17U,
+    0xADU,0x2BU,0x41U,0x7BU,0xE6U,0x6CU,0x37U,0x10U
+};
+
+/* RFC 4493 Example 2: Mlen = 16 */
+ZTEST(test_phase5_security_algo, tc038_aes_cmac_rfc4493_16_bytes)
+{
+    static const uint8_t exp[16U] = {
+        0x07U,0x0AU,0x16U,0xB4U,0x6BU,0x4DU,0x41U,0x44U,
+        0xF7U,0x9BU,0xDDU,0x9DU,0xD0U,0x4AU,0x28U,0x7CU
+    };
+    uint8_t mac[16U];
+    zassert_equal(uds_aes_cmac(s_rfc4493_key, s_rfc4493_msg, 16U, mac), 0, "CMAC must return 0");
+    zassert_mem_equal(mac, exp, 16U, "RFC 4493 Example 2 (16-byte) CMAC KAT failed");
+}
+
+/* RFC 4493 Example 3: Mlen = 40 */
+ZTEST(test_phase5_security_algo, tc039_aes_cmac_rfc4493_40_bytes)
+{
+    static const uint8_t exp[16U] = {
+        0xDFU,0xA6U,0x67U,0x47U,0xDEU,0x9AU,0xE6U,0x30U,
+        0x30U,0xCAU,0x32U,0x61U,0x14U,0x97U,0xC8U,0x27U
+    };
+    uint8_t mac[16U];
+    zassert_equal(uds_aes_cmac(s_rfc4493_key, s_rfc4493_msg, 40U, mac), 0, "CMAC must return 0");
+    zassert_mem_equal(mac, exp, 16U, "RFC 4493 Example 3 (40-byte) CMAC KAT failed");
+}
+
+/* RFC 4493 Example 4: Mlen = 64 */
+ZTEST(test_phase5_security_algo, tc040_aes_cmac_rfc4493_64_bytes)
+{
+    static const uint8_t exp[16U] = {
+        0x51U,0xF0U,0xBEU,0xBFU,0x7EU,0x3BU,0x9DU,0x92U,
+        0xFCU,0x49U,0x74U,0x17U,0x79U,0x36U,0x3CU,0xFEU
+    };
+    uint8_t mac[16U];
+    zassert_equal(uds_aes_cmac(s_rfc4493_key, s_rfc4493_msg, 64U, mac), 0, "CMAC must return 0");
+    zassert_mem_equal(mac, exp, 16U, "RFC 4493 Example 4 (64-byte) CMAC KAT failed");
+}
+
 /* =============================================================================
  * [SEC-TRNG-FAILCLOSED-01] Regression guard
  *
@@ -582,6 +639,9 @@ extern void test_phase5_security_algo__tc033_aes_cmac_rfc4493_empty(void);
 extern void test_phase5_security_algo__tc034_no_rng_cb_dev_mode_uses_lfsr(void);
 extern void test_phase5_security_algo__tc035_trng_failure_dev_mode_soft_fallback(void);
 extern void test_phase5_security_algo__tc036_lfsr_determinism_guard(void);
+extern void test_phase5_security_algo__tc038_aes_cmac_rfc4493_16_bytes(void);
+extern void test_phase5_security_algo__tc039_aes_cmac_rfc4493_40_bytes(void);
+extern void test_phase5_security_algo__tc040_aes_cmac_rfc4493_64_bytes(void);
 
 void run_all_tests(void)
 {
@@ -621,5 +681,8 @@ void run_all_tests(void)
     RUN_TEST(test_phase5_security_algo__tc034_no_rng_cb_dev_mode_uses_lfsr);
     RUN_TEST(test_phase5_security_algo__tc035_trng_failure_dev_mode_soft_fallback);
     RUN_TEST(test_phase5_security_algo__tc036_lfsr_determinism_guard);
+    RUN_TEST(test_phase5_security_algo__tc038_aes_cmac_rfc4493_16_bytes);
+    RUN_TEST(test_phase5_security_algo__tc039_aes_cmac_rfc4493_40_bytes);
+    RUN_TEST(test_phase5_security_algo__tc040_aes_cmac_rfc4493_64_bytes);
     RUN_TEST(test_phase5_security_algo__tc037_generate_undefined_level_is_subfunction_not_sup);
 }
