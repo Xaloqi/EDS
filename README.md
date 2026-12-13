@@ -402,6 +402,7 @@ bash build_tests.sh
 cd examples/basic_ecu/generated/tests
 pip install -r requirements_testgen.txt   # xaloqi-tester (free) — separate from tools/requirements.txt
 pytest test_services.py test_did_*.py -v --can-interface=simulator
+cd -    # back to the repo root
 
 # Whole Python suite (repo tests/ + every example, each correctly scoped) —
 # the canonical entrypoint; prints a PASS/BLOCKED/FAIL summary per suite

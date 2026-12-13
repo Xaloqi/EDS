@@ -71,6 +71,16 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **README "Run the test suite" runs as pasted** (#760): the block ran `bash run_python_tests.sh` from
+  `examples/basic_ecu/generated/tests`, where the script is not (exit 127). It now `cd -`s back to the repo root first.
+  Found once Xaloqi/EDS-toolchain#316's shipped-doc check read README's shell fences instead of the prose between them.
+- **`docs/Safety_Model.md` §5 said both callers run the chain in the same order** (#762, Refs Xaloqi/EDS-Safety#88). On a
+  write they do not: `s_did_safe_write()` checks length before security (so a locked tester sending a wrong length gets
+  0x13), the generated `did_safe_write_<name>()` wrappers check security before length. Doc only; whether the two orders
+  should be the same is #763.
+- **AES-CMAC known-answer tests cover RFC 4493 Examples 2 to 4** (16, 40 and 64 bytes) in
+  `test_phase5_security_algo` (tc038 to tc040), not only the empty message: whole blocks (K1) and a padded partial block
+  (K2). One flipped expected byte fails the module.
 - **The printed `west build` commands in `docs/llms.txt`, `docs/PERFORMANCE.md` §8, `docs/CODEGEN_ARCHITECTURE.md` and the
   hint at the end of `docs/setup_zephyr_env.sh` build on a clean checkout** (#747). They used overlay and conf paths relative
   to the EDS root (CMake resolves them from the build directory), left out `-DDIAG_SKIP_CODEGEN=ON` or the native_sim
