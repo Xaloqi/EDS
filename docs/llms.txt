@@ -173,14 +173,18 @@ Not implemented (return NRC 0x11): 0x24 0x29 0x2C 0x38 0x86 0x87
 
 ## Build Commands
 
-# Zephyr native_sim (CAN/ISO-TP, no hardware):
-west build -b native_sim examples/basic_ecu \
-  -- -DDTC_OVERLAY_FILE=boards/native_sim/native_sim.overlay
+# Run these from the EDS directory of your west workspace. -DDIAG_SKIP_CODEGEN=ON
+# builds from the committed generated/ files (no licence needed).
 
-# Zephyr native_sim (DoIP, no hardware):
-west build -b native_sim examples/basic_ecu_doip \
-  -- -DEDS_DOIP_ONLY_BUILD \
-     -DEXTRA_CONF_FILE=boards/native_sim/native_sim_doip.conf
+# Zephyr native_sim (CAN/ISO-TP, no hardware):
+west build -b native_sim examples/basic_ecu -- -DDIAG_SKIP_CODEGEN=ON \
+  -DEXTRA_CONF_FILE=$PWD/boards/native_sim/native_sim.conf \
+  -DDTC_OVERLAY_FILE=$PWD/boards/native_sim/native_sim.overlay
+
+# Zephyr native_sim (DoIP, no hardware); EDS_DOIP_ONLY_BUILD is set by the
+# example's CMakeLists.txt, not on the command line:
+west build -b native_sim examples/basic_ecu_doip -- -DDIAG_SKIP_CODEGEN=ON \
+  -DEXTRA_CONF_FILE=$PWD/examples/basic_ecu_doip/boards/native_sim/native_sim_doip.conf
 
 # FreeRTOS QEMU Cortex-M4:
 cmake -B build -DEDS_PLATFORM=freertos -DFREERTOS_DIR=/opt/freertos-kernel \

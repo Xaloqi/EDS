@@ -328,23 +328,26 @@ The DoIP rows are measured against `basic_ecu_doip`'s own P2 (25 ms,
 
 ## 8. Reproducing this campaign
 
+Run from the EDS directory of your west workspace (the paths are `$PWD`-absolute because
+CMake resolves them from the build directory, not from where you typed the command).
+
 ```sh
 # CAN path (uds_server_process_request + isotp_process_rx_frame):
+B=$PWD/examples/safeboot_ecu/boards/nucleo_h753zi
 west build -b nucleo_h753zi examples/safeboot_ecu -- \
     -DDIAG_SKIP_CODEGEN=ON -DEXTRA_CFLAGS=-DDIAG_WCET_MEASURE=1 \
-    "-DEXTRA_CONF_FILE=examples/safeboot_ecu/boards/nucleo_h753zi/nucleo_h753zi.conf;\
-examples/safeboot_ecu/boards/nucleo_h753zi/wcet_measurement.conf" \
-    -DDTC_OVERLAY_FILE=examples/safeboot_ecu/boards/nucleo_h753zi/nucleo_h753zi.overlay
+    "-DEXTRA_CONF_FILE=$B/nucleo_h753zi.conf;$B/wcet_measurement.conf" \
+    -DDTC_OVERLAY_FILE=$B/nucleo_h753zi.overlay
 # sign + flash as documented in examples/safeboot_ecu/README.md, then watch
 # the serial console for "[WCET]" lines while driving stimulus over CAN.
 
 # DoIP path (doip_handle_frame):
+B=$PWD/examples/basic_ecu_doip/boards/nucleo_h753zi
 west build -b nucleo_h753zi examples/basic_ecu_doip -- \
     -DDIAG_SKIP_CODEGEN=ON -DDIAG_USE_MOCK_NVM=ON \
     -DEXTRA_CFLAGS=-DDIAG_WCET_MEASURE=1 \
-    "-DEXTRA_CONF_FILE=examples/basic_ecu_doip/boards/nucleo_h753zi/nucleo_h753zi_doip.conf;\
-examples/basic_ecu_doip/boards/nucleo_h753zi/wcet_measurement.conf" \
-    -DEXTRA_DTC_OVERLAY_FILE=examples/basic_ecu_doip/boards/nucleo_h753zi/nucleo_h753zi_doip.overlay
+    "-DEXTRA_CONF_FILE=$B/nucleo_h753zi_doip.conf;$B/wcet_measurement.conf" \
+    -DEXTRA_DTC_OVERLAY_FILE=$B/nucleo_h753zi_doip.overlay
 # flash directly (west flash / openocd — no MCUboot involved), connect a
 # host NIC with a static IP on the same /24 as CONFIG_NET_CONFIG_MY_IPV4_ADDR,
 # then watch the console for "[WCET]" lines while driving stimulus over DoIP.
