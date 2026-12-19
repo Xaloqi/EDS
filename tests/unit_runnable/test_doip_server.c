@@ -24,6 +24,8 @@
  *     - test_doip_handle_routing_activation_default
  *     - test_doip_handle_routing_activation_already_active
  *     - test_doip_routing_activation_wrong_type_denied
+ *     - test_doip_772_regulation_activation_type_accepted
+ *     - test_doip_772_repeat_with_other_type_is_0x02_and_close
  *     - test_doip_routing_activation_wrong_source_addr (address stored correctly)
  *
  *   Alive Check:
@@ -568,6 +570,51 @@ ZTEST(doip_server_suite, test_doip_726_repeat_activation_other_sa_is_0x02_and_cl
     zassert_equal(s.tester_address, 0x0E00U, "the registered SA is not overwritten");
 }
 
+/* [EDS#772] ISO 13400-2:2025 Table 54: type 0x01 (diagnostic communication
+ * required by regulation) is processed like the default, no further action. */
+ZTEST(doip_server_suite, test_doip_772_regulation_activation_type_accepted)
+{
+    setup_mock_platform();
+    uds_server_ctx_t *uds = init_uds_server();
+    doip_server_state_t s = init_state(0xE400U);
+
+    uint8_t payload[7];
+    build_routing_req_payload(payload, 0x0E00U, 0x01U);
+    (void)doip_handle_frame(&s, uds, DOIP_PT_ROUTING_ACT_REQ, payload, 7U);
+
+    zassert_true(s.routing_active, "type 0x01 must activate routing");
+    zassert_equal(g_mock_tx_buf[DOIP_HEADER_LEN + 4], 0x10U, "type 0x01: success");
+    zassert_false(s.close_requested, "type 0x01: socket stays open");
+    zassert_equal(s.activation_type, 0x01U, "type registered on the socket");
+}
+
+/* Table 56 0x02 / DoIP-106: another activation type on an activated socket is
+ * refused and the socket closed; the same type again is 0x10. */
+ZTEST(doip_server_suite, test_doip_772_repeat_with_other_type_is_0x02_and_close)
+{
+    setup_mock_platform();
+    uds_server_ctx_t *uds = init_uds_server();
+    doip_server_state_t s = init_state(0xE400U);
+
+    uint8_t payload[7];
+    build_routing_req_payload(payload, 0x0E00U, 0x01U);
+    (void)doip_handle_frame(&s, uds, DOIP_PT_ROUTING_ACT_REQ, payload, 7U);
+
+    memset(g_mock_tx_buf, 0, sizeof(g_mock_tx_buf));
+    g_mock_tx_len = 0U;
+    (void)doip_handle_frame(&s, uds, DOIP_PT_ROUTING_ACT_REQ, payload, 7U);
+    zassert_equal(g_mock_tx_buf[DOIP_HEADER_LEN + 4], 0x10U, "same SA and type: 0x10");
+    zassert_false(s.close_requested, "same SA and type: no close");
+
+    build_routing_req_payload(payload, 0x0E00U, 0x00U);
+    memset(g_mock_tx_buf, 0, sizeof(g_mock_tx_buf));
+    g_mock_tx_len = 0U;
+    (void)doip_handle_frame(&s, uds, DOIP_PT_ROUTING_ACT_REQ, payload, 7U);
+    zassert_equal(g_mock_tx_buf[DOIP_HEADER_LEN + 4], 0x02U, "other type: 0x02");
+    zassert_true(s.close_requested, "other type: socket closed");
+    zassert_equal(s.activation_type, 0x01U, "registered type is not overwritten");
+}
+
 ZTEST(doip_server_suite, test_doip_routing_activation_wrong_type_denied)
 {
     setup_mock_platform();
@@ -575,7 +622,7 @@ ZTEST(doip_server_suite, test_doip_routing_activation_wrong_type_denied)
     doip_server_state_t s = init_state(0xE400U);
 
     uint8_t payload[7];
-    build_routing_req_payload(payload, 0x0E00U, 0x01U); /* non-default activation type */
+    build_routing_req_payload(payload, 0x0E00U, 0x02U); /* reserved by Table 54 [EDS#772] */
 
     (void)doip_handle_frame(&s, uds, DOIP_PT_ROUTING_ACT_REQ, payload, 7U);
 
@@ -1420,6 +1467,8 @@ void run_all_tests(void)
     RUN_TEST(doip_server_suite__test_doip_handle_routing_activation_already_active);
     RUN_TEST(doip_server_suite__test_doip_726_repeat_activation_other_sa_is_0x02_and_close);
     RUN_TEST(doip_server_suite__test_doip_770_diagnostic_nack_code_values);
+    RUN_TEST(doip_server_suite__test_doip_772_regulation_activation_type_accepted);
+    RUN_TEST(doip_server_suite__test_doip_772_repeat_with_other_type_is_0x02_and_close);
     RUN_TEST(doip_server_suite__test_doip_routing_activation_wrong_type_denied);
     RUN_TEST(doip_server_suite__test_doip_routing_activation_wrong_source_addr);
     /* Alive Check */

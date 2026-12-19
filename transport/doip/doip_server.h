@@ -89,6 +89,11 @@ extern "C" {
 #define DOIP_HEADER_LEN         (8U)     /**< Generic header size in bytes. */
 #define DOIP_PORT               (13400U) /**< Standard TCP port (ISO 13400). */
 
+/** Routing activation types a server processes (ISO 13400-2:2025 Table 54,
+ * both mandatory, required action none). [EDS#772] */
+#define DOIP_ACT_TYPE_DEFAULT      (0x00U)
+#define DOIP_ACT_TYPE_REGULATION   (0x01U) /**< Diagnostic communication required by regulation. */
+
 /** Payload type codes (ISO 13400-2 Table 17). */
 #define DOIP_PT_ROUTING_ACT_REQ    (0x0005U)
 #define DOIP_PT_ROUTING_ACT_RESP   (0x0006U)
@@ -703,6 +708,7 @@ typedef struct doip_server_state {
     uint16_t logical_address;     /**< This ECU's logical address. */
     uint16_t tester_address;      /**< Tester logical address (from routing activation). */
     bool     routing_active;      /**< True after successful routing activation. */
+    uint8_t  activation_type;     /**< [EDS#772] Activation type of the routing activation on this socket (DOIP_ACT_TYPE_*). */
     bool     close_requested;     /**< [EDS#726] A handler refused in a way ISO 13400-2 answers by closing the socket; the server loop closes it after the response. */
     void    *conn_ctx;            /**< Current active connection handle (NULL if none). */
     uint8_t  rx_buf[DOIP_MAX_PDU_SIZE]; /**< Static TCP receive buffer — no malloc. */

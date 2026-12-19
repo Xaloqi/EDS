@@ -383,7 +383,7 @@ ZTEST(test_doip_conformance_vectors, vec_ra_002_non_default_activation_denied)
     uds_server_ctx_t *uds = init_uds_server();
     doip_server_state_t s = init_state(0x0001U);
 
-    uint8_t req_payload[] = { 0x0EU, 0x00U, 0x01U, 0x00U, 0x00U, 0x00U, 0x00U }; /* type=0x01 */
+    uint8_t req_payload[] = { 0x0EU, 0x00U, 0x02U, 0x00U, 0x00U, 0x00U, 0x00U }; /* type=0x02, reserved (Table 54) [EDS#772] */
     uds_status_t rc = doip_handle_frame(&s, uds, DOIP_PT_ROUTING_ACT_REQ,
                                          req_payload, (uint32_t)sizeof(req_payload));
     zassert_equal(rc, UDS_STATUS_OK, "routing activation handling failed");

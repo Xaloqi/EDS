@@ -10,6 +10,12 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- **DoIP routing activation type 0x01 is accepted** (ISO 13400-2:2025 Table 54: 0x00 default and 0x01 "diagnostic communication required
+  by regulation" are both mandatory to process, no further action). It was refused with 0x06 before. A repeated activation on an
+  activated socket with another type is 0x02 and the socket is closed (Table 56, DoIP-106), like another source address; the same type
+  again is 0x10. Any other type stays 0x06 (0x02..0xDF are reserved by the standard, 0xE0.. are optional and OEM-specific). Tests:
+  `test_doip_server.c` (`..._772_...`), `scripts/doip_version_probe.py` (native_sim). (#772)
+
 - **The DoIP protocol version is a build option** (`CONFIG_EDS_DOIP_PROTOCOL_VERSION`, or `-DEDS_DOIP_PROTOCOL_VERSION=n`): 2 (default, what
   EDS has always sent), 3 or 4 (ISO 13400-2 Table 16: 2012, 2019, 2019/Amd1 and 2025). The server supports exactly that one version
   (DoIP-195): every response and announcement carries it, and a header with another version is refused as an incorrect pattern (NACK
@@ -51,6 +57,12 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   else). `docs/Safety_Model.md` §5 no longer has an exception. Tests: `test_did_safety_wrappers.c` tc023 to tc025. (#763)
 
 ### Added
+
+- **The ODX export is checked against the ISO 22901-1 Annex B checker rules it can break** (`tests/odx_checker_rules.py`,
+  `tests/test_odx_checker_rules.py`): 20 rules about the elements the export emits (data object and DTC-DOP types, compu methods,
+  limits, short-name uniqueness, state charts, SNREFs and others), each with a mutation case, run over the PDX of every example (no
+  finding). This is not a schema validation, and not the whole rule list (the rules for elements we never emit, and the ID ranges missing
+  from the extract we had, are not covered). The public claim stays "generated with odxtools".
 
 - **`docs/INTEGRATION_GUIDE.md` §1.5, Several testers on one CAN bus**: one session per ECU on CAN, every recognised
   request restarts S3 (negatively answered and functional ones too, measured), and how a monitor stays out of a

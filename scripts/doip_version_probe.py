@@ -85,6 +85,19 @@ def tcp_scenarios(v):
           f is not None and (f[0], f[1]) == (v, v ^ 0xFF))
     s.close()
     time.sleep(0.5)
+    # EDS#772: activation type 0x01 (regulation) is processed like the default
+    # (Table 54); a reserved type is refused 0x06 and the socket closed.
+    for typ, want in ((0x01, 0x10), (0x02, 0x06)):
+        s = socket.create_connection((ECU_IP, PORT), timeout=5.0)
+        s.settimeout(3.0)
+        s.sendall(frame(v, 0x0005, struct.pack(">HBI", 0x0E00, typ, 0)))
+        f = read_frame(s)
+        check(f"TCP activation type 0x{typ:02X}: response code 0x{want:02X}",
+              f is not None and f[2] == 0x0006 and f[3][4] == want)
+        if want != 0x10:
+            check(f"TCP activation type 0x{typ:02X}: socket closed", closed_by_peer(s))
+        s.close()
+        time.sleep(0.5)
     for other in (x for x in (2, 3, 4) if x != v):
         s = socket.create_connection((ECU_IP, PORT), timeout=5.0)
         s.settimeout(3.0)
