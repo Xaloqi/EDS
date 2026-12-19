@@ -10,6 +10,12 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- **DoIP routing activation type 0x01 is accepted** (ISO 13400-2:2025 Table 54: 0x00 default and 0x01 "diagnostic communication required
+  by regulation" are both mandatory to process, no further action). It was refused with 0x06 before. A repeated activation on an
+  activated socket with another type is 0x02 and the socket is closed (Table 56, DoIP-106), like another source address; the same type
+  again is 0x10. Any other type stays 0x06 (0x02..0xDF are reserved by the standard, 0xE0.. are optional and OEM-specific). Tests:
+  `test_doip_server.c` (`..._772_...`), `scripts/doip_version_probe.py` (native_sim). (#772)
+
 - **The DoIP protocol version is a build option** (`CONFIG_EDS_DOIP_PROTOCOL_VERSION`, or `-DEDS_DOIP_PROTOCOL_VERSION=n`): 2 (default, what
   EDS has always sent), 3 or 4 (ISO 13400-2 Table 16: 2012, 2019, 2019/Amd1 and 2025). The server supports exactly that one version
   (DoIP-195): every response and announcement carries it, and a header with another version is refused as an incorrect pattern (NACK

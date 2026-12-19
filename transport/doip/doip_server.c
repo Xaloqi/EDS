@@ -478,6 +478,7 @@ uds_status_t eds_doip_server_init(doip_server_state_t *s, uint16_t logical_addre
     (void)memset(s, 0, sizeof(*s));
     s->logical_address = logical_address;
     s->routing_active  = false;
+    s->activation_type = DOIP_ACT_TYPE_DEFAULT;
     s->conn_ctx        = NULL;
     return UDS_STATUS_OK;
 }
@@ -500,6 +501,13 @@ uds_status_t doip_encode_header(uint8_t *buf, uint16_t payload_type, uint32_t pa
     buf[DOIP_HDR_OFF_LEN_1]       = (uint8_t)((payload_len >>  8U) & 0xFFU);
     buf[DOIP_HDR_OFF_LEN_0]       = (uint8_t)(payload_len & 0xFFU);
     return UDS_STATUS_OK;
+}
+
+/* [EDS#772] Activation types this server processes (Table 54: 0x00 default,
+ * 0x01 regulation; 0x02..0xDF reserved, 0xE0.. optional and OEM-specific). */
+static bool doip_activation_type_supported(uint8_t act_type)
+{
+    return (act_type == DOIP_ACT_TYPE_DEFAULT) || (act_type == DOIP_ACT_TYPE_REGULATION);
 }
 
 /* ---------------------------------------------------------------------------
@@ -567,8 +575,11 @@ uds_status_t doip_handle_frame(doip_server_state_t *s,
         uint16_t src_addr = ((uint16_t)payload[0] << 8U) | (uint16_t)payload[1];
         uint8_t  act_type = payload[2];
 
-        /* Only Default activation type (0x00) supported in v1.7.0. */
-        if (act_type != 0x00U) {
+        /* [EDS#772] Types 0x00 (default) and 0x01 (diagnostic communication
+         * required by regulation) are both mandatory to process, with no
+         * further action (ISO 13400-2:2025 Table 54, DoIP-100); anything
+         * else is refused. */
+        if (!doip_activation_type_supported(act_type)) {
             /* [EDS#371] Echo the actual requesting tester's address in the
              * denial response (ISO 13400-2 Table 55 names the requester, not
              * a confirmed tester). Does not set routing_active.
@@ -581,22 +592,24 @@ uds_status_t doip_handle_frame(doip_server_state_t *s,
         }
 
         if (s->routing_active) {
-            if (src_addr != s->tester_address) {
-                /* [EDS#726] DoIP-149/106: another SA on an activated socket
-                 * is refused, 0x02, and the socket is closed. The registered
-                 * SA is not overwritten. */
+            if ((src_addr != s->tester_address) || (act_type != s->activation_type)) {
+                /* [EDS#726] DoIP-149/106: another SA, or another activation
+                 * type, on an activated socket is refused, 0x02, and the
+                 * socket is closed (Table 56). The registered SA and type
+                 * are not overwritten. */
                 uint16_t registered = s->tester_address;
                 s->tester_address = src_addr;
                 (void)doip_send_routing_activation_response(s, DOIP_RA_RESP_SA_DIFFERS);
                 s->tester_address = registered;
                 s->close_requested = true;
             } else {
-                /* [EDS#726] DoIP-089: the same SA again is accepted, 0x10
-                 * (0x11 would say "confirmation required"). */
+                /* [EDS#726] DoIP-089: the same SA and type again is accepted,
+                 * 0x10 (0x11 would say "confirmation required"). */
                 (void)doip_send_routing_activation_response(s, DOIP_RA_RESP_OK);
             }
         } else {
             s->tester_address  = src_addr;
+            s->activation_type = act_type;
             s->routing_active  = true;
             (void)doip_send_routing_activation_response(s, DOIP_RA_RESP_OK);
         }
@@ -1611,9 +1624,9 @@ static bool doip_take_waiting(doip_server_state_t *s, void *server_ctx,
               doip_tcp_length_valid(type, len) &&
               doip_read_bounded(conn, w->ra, len, &age,
                                 (uint32_t)DOIP_WAITING_RA_TIMEOUT_MS);
-    if (ok && (w->ra[2] != 0x00U)) {
-        /* Same answer as on the current connection: only the default
-         * activation type is supported. */
+    if (ok && !doip_activation_type_supported(w->ra[2])) {
+        /* Same answer as on the current connection: an activation type
+         * other than 0x00 and 0x01 is not supported. */
         doip_send_ra_on(s, conn, (uint16_t)(((uint16_t)w->ra[0] << 8U) | (uint16_t)w->ra[1]),
                         DOIP_RA_RESP_BAD_TYPE);   /* [EDS#726] */
         ok = false;
