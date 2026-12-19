@@ -339,14 +339,16 @@ had no row at all).
 | `test_doip_parse_header_inv_byte_corrupt` | Corrupt inverse-version byte → `UDS_STATUS_ERR_TP_FRAME_INVALID` |
 | `test_doip_header_too_short_rejected` | NULL buffer to `doip_parse_header()`/`doip_encode_header()` → `UDS_STATUS_ERR_NULL_PTR`, both directions |
 | `test_doip_handle_routing_activation_default` | Valid default-type Routing Activation → routing active, tester address stored, `DOIP_RA_RESP_OK` sent |
-| `test_doip_handle_routing_activation_already_active` | Second Routing Activation on an already-active connection → stays active, responds `DOIP_RA_RESP_OK_CONFIRMED` |
-| `test_doip_routing_activation_wrong_type_denied` | Non-default activation type → routing stays inactive, `DOIP_RA_RESP_DENIED` sent |
+| `test_doip_handle_routing_activation_already_active` | Second Routing Activation on an already-active connection → stays active, responds `DOIP_RA_RESP_OK` (0x10, EDS#726) |
+| `test_doip_726_repeat_activation_other_sa_is_0x02_and_close` | Routing Activation with another source address on an activated connection → 0x02, socket closed, registered address kept (EDS#726) |
+| `test_doip_770_diagnostic_nack_code_values` | The five diagnostic NACK codes are 0x02 to 0x06, ISO 13400-2:2025 Table 26 (EDS#770) |
+| `test_doip_routing_activation_wrong_type_denied` | Non-default activation type → routing stays inactive, `DOIP_RA_RESP_BAD_TYPE` (0x06) sent, socket closed (EDS#726) |
 | `test_doip_routing_activation_wrong_source_addr` | An unusual tester address is still stored correctly and activates routing |
 | `test_doip_handle_alive_check` | Alive Check Request after activation → Alive Check Response echoes the activated tester's 2-byte address (EDS#368) |
 | `test_doip_alive_check_no_routing_activation_needed` | Alive Check succeeds even before routing activation |
-| `test_doip_handle_diagnostic_msg_not_activated` | Diagnostic message before routing activation → NACK `DOIP_NACK_TGT_UNREACHABLE` |
+| `test_doip_handle_diagnostic_msg_not_activated` | Diagnostic message before routing activation → NACK `DOIP_NACK_INVALID_SRC` (0x02), socket closed (EDS#770) |
 | `test_doip_handle_diagnostic_msg_activated` | Diagnostic message after activation → positive ack sent as the first frame |
-| `test_doip_handle_diagnostic_negative_ack_invalid_src` | Diagnostic message from a source address that doesn't match the activated tester → NACK `DOIP_NACK_INVALID_SRC` |
+| `test_doip_handle_diagnostic_negative_ack_invalid_src` | Diagnostic message from a source address that doesn't match the activated tester → NACK `DOIP_NACK_INVALID_SRC` (0x02), socket closed |
 | `test_doip_diagnostic_msg_extracts_uds_pdu_correctly` | Positive-ack addressing (src = tester, tgt = ECU) is correct before UDS dispatch |
 | `test_doip_diagnostic_msg_calls_uds_core` | `frames_received` counter increments on successful dispatch to the UDS core |
 | `test_doip_response_wraps_in_doip_frame` | A UDS response is wrapped in a DiagnosticMessage frame with correct src/tgt addressing (ECU → tester) |

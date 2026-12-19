@@ -539,9 +539,33 @@ ZTEST(doip_server_suite, test_doip_handle_routing_activation_already_active)
     (void)doip_handle_frame(&s, uds, DOIP_PT_ROUTING_ACT_REQ, payload, 7U);
     zassert_true(s.routing_active, "routing should remain active");
 
-    /* Response code should be 0x11 = OK_CONFIRMED */
-    zassert_equal(g_mock_tx_buf[DOIP_HEADER_LEN + 4], DOIP_RA_RESP_OK_CONFIRMED,
-                  "expected OK_CONFIRMED on second activation");
+    /* [EDS#726] ISO 13400-2:2025 DoIP-089: the same SA again is accepted, 0x10.
+     * 0x11 means "confirmation from within the vehicle required". */
+    zassert_equal(g_mock_tx_buf[DOIP_HEADER_LEN + 4], 0x10U,
+                  "a repeated activation with the same SA must answer 0x10");
+    zassert_false(s.close_requested, "the socket stays open");
+}
+
+/* [EDS#726] DoIP-149 / DoIP-106: another SA on an already activated socket is
+ * refused with 0x02 and the socket is closed; the registered SA is kept. */
+ZTEST(doip_server_suite, test_doip_726_repeat_activation_other_sa_is_0x02_and_close)
+{
+    setup_mock_platform();
+    uds_server_ctx_t *uds = init_uds_server();
+    doip_server_state_t s = init_state(0xE400U);
+    uint8_t payload[7];
+
+    build_routing_req_payload(payload, 0x0E00U, 0x00U);
+    (void)doip_handle_frame(&s, uds, DOIP_PT_ROUTING_ACT_REQ, payload, 7U);
+    memset(g_mock_tx_buf, 0, sizeof(g_mock_tx_buf));
+    g_mock_tx_len = 0U;
+
+    build_routing_req_payload(payload, 0x0E01U, 0x00U);
+    (void)doip_handle_frame(&s, uds, DOIP_PT_ROUTING_ACT_REQ, payload, 7U);
+
+    zassert_equal(g_mock_tx_buf[DOIP_HEADER_LEN + 4], 0x02U, "other SA on an active socket: 0x02");
+    zassert_true(s.close_requested, "0x02 closes the socket");
+    zassert_equal(s.tester_address, 0x0E00U, "the registered SA is not overwritten");
 }
 
 ZTEST(doip_server_suite, test_doip_routing_activation_wrong_type_denied)
@@ -558,9 +582,11 @@ ZTEST(doip_server_suite, test_doip_routing_activation_wrong_type_denied)
     /* Routing must remain inactive */
     zassert_false(s.routing_active, "routing should be denied for non-default type");
 
-    /* Response code at payload[4]: 0x00 = DENIED */
-    zassert_equal(g_mock_tx_buf[DOIP_HEADER_LEN + 4], DOIP_RA_RESP_DENIED,
-                  "expected DENIED response code");
+    /* [EDS#726] DoIP-151: an unsupported activation type is 0x06, and
+     * Table 56 closes the socket (0x00 is "unknown source address"). */
+    zassert_equal(g_mock_tx_buf[DOIP_HEADER_LEN + 4], 0x06U,
+                  "expected 0x06 (unsupported activation type)");
+    zassert_true(s.close_requested, "0x06 closes the socket");
 
     /* [EDS#371] The response's tester-address field (payload[0..1]) must
      * echo the actual requester (0x0E00), not 0x0000 -- a denial is still
@@ -571,6 +597,17 @@ ZTEST(doip_server_suite, test_doip_routing_activation_wrong_type_denied)
                                             (uint16_t)g_mock_tx_buf[DOIP_HEADER_LEN + 1]);
     zassert_equal(resp_tester_addr, 0x0E00U,
                   "DENIED response must echo the requesting tester's address, not 0x0000");
+}
+
+/* [EDS#770] The diagnostic message NACK codes are the standard's (ISO 13400-2:2025
+ * Table 26, DoIP-070 to DoIP-073), by value. */
+ZTEST(doip_server_suite, test_doip_770_diagnostic_nack_code_values)
+{
+    zassert_equal(DOIP_NACK_INVALID_SRC, 0x02U, "invalid source address");
+    zassert_equal(DOIP_NACK_UNKNOWN_TGT, 0x03U, "unknown target address");
+    zassert_equal(DOIP_NACK_MSG_TOO_LARGE, 0x04U, "message too large");
+    zassert_equal(DOIP_NACK_OUT_OF_MEMORY, 0x05U, "out of memory");
+    zassert_equal(DOIP_NACK_TGT_UNREACHABLE, 0x06U, "target unreachable");
 }
 
 ZTEST(doip_server_suite, test_doip_routing_activation_wrong_source_addr)
@@ -675,9 +712,11 @@ ZTEST(doip_server_suite, test_doip_handle_diagnostic_msg_not_activated)
     zassert_equal(resp_type, (uint16_t)DOIP_PT_DIAG_NEGATIVE_ACK,
                   "expected negative ack when routing not active");
 
-    /* NACK code at payload[4]: DOIP_NACK_TGT_UNREACHABLE (0x07) */
-    zassert_equal(g_mock_tx_buf[DOIP_HEADER_LEN + 4], DOIP_NACK_TGT_UNREACHABLE,
+    /* [EDS#770] DoIP-070: the SA is not registered on this socket: NACK 0x02
+     * and the socket is closed. */
+    zassert_equal(g_mock_tx_buf[DOIP_HEADER_LEN + 4], 0x02U,
                   "wrong NACK code for pre-activation message");
+    zassert_true(s.close_requested, "NACK 0x02 closes the socket");
 }
 
 ZTEST(doip_server_suite, test_doip_handle_diagnostic_msg_activated)
@@ -729,8 +768,9 @@ ZTEST(doip_server_suite, test_doip_handle_diagnostic_negative_ack_invalid_src)
     uint16_t resp_type = read_be16(&g_mock_tx_buf[2]);
     zassert_equal(resp_type, (uint16_t)DOIP_PT_DIAG_NEGATIVE_ACK,
                   "expected NACK for wrong source address");
-    zassert_equal(g_mock_tx_buf[DOIP_HEADER_LEN + 4], DOIP_NACK_INVALID_SRC,
+    zassert_equal(g_mock_tx_buf[DOIP_HEADER_LEN + 4], 0x02U,
                   "wrong NACK code for invalid source address");
+    zassert_true(s.close_requested, "NACK 0x02 closes the socket (DoIP-070)");
 
     /* [EDS#369] Same ISO 13400-2 §7.8 sender/receiver rule as the positive
      * ack: this NACK is sent BY the ECU, so SA = this ECU's own logical
@@ -1127,7 +1167,7 @@ ZTEST(doip_server_suite, test_doip_max_pdu_size_boundary)
     uint16_t resp_type = read_be16(&g_mock_tx_buf[2]);
     zassert_equal(resp_type, (uint16_t)DOIP_PT_DIAG_NEGATIVE_ACK,
                   "expected NACK for oversized UDS PDU");
-    zassert_equal(g_mock_tx_buf[DOIP_HEADER_LEN + 4], DOIP_NACK_MSG_TOO_LARGE,
+    zassert_equal(g_mock_tx_buf[DOIP_HEADER_LEN + 4], 0x04U,
                   "wrong NACK code for oversized PDU");
 }
 
@@ -1378,6 +1418,8 @@ void run_all_tests(void)
     /* Routing Activation */
     RUN_TEST(doip_server_suite__test_doip_handle_routing_activation_default);
     RUN_TEST(doip_server_suite__test_doip_handle_routing_activation_already_active);
+    RUN_TEST(doip_server_suite__test_doip_726_repeat_activation_other_sa_is_0x02_and_close);
+    RUN_TEST(doip_server_suite__test_doip_770_diagnostic_nack_code_values);
     RUN_TEST(doip_server_suite__test_doip_routing_activation_wrong_type_denied);
     RUN_TEST(doip_server_suite__test_doip_routing_activation_wrong_source_addr);
     /* Alive Check */

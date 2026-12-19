@@ -201,6 +201,13 @@ def scenario_live():
     check("live: B's connection closed by the ECU", closed_by_peer(b))
     check("live: A got one alive check request", resp.alive_requests == 1,
           f"count={resp.alive_requests}")
+    # [EDS#694] A newcomer that uses A's own source address: 0x03, not 0x01.
+    b2 = connect()
+    code, secs = routing_activation(b2, TESTER_A, MAX_WAIT_S + 2.0)
+    check("live: a newcomer with A's source address refused with 0x03 (EDS#694)",
+          code == 0x03, f"code={code} after {secs:.2f} s")
+    check("live: that connection closed by the ECU too", closed_by_peer(b2))
+    b2.close()
     uds = diag_request(a, TESTER_A, bytes([0x22, 0xF1, 0x90]), frames=resp.frames)
     check("live: A still served (22 F190)", uds is not None and uds[:3] == b"\x62\xf1\x90",
           uds.hex() if uds else "no response")
