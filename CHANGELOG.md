@@ -58,6 +58,12 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **The ODX export is checked against the ISO 22901-1 Annex B checker rules it can break** (`tests/odx_checker_rules.py`,
+  `tests/test_odx_checker_rules.py`): 20 rules about the elements the export emits (data object and DTC-DOP types, compu methods,
+  limits, short-name uniqueness, state charts, SNREFs and others), each with a mutation case, run over the PDX of every example (no
+  finding). This is not a schema validation, and not the whole rule list (the rules for elements we never emit, and the ID ranges missing
+  from the extract we had, are not covered). The public claim stays "generated with odxtools".
+
 - **`docs/INTEGRATION_GUIDE.md` §1.5, Several testers on one CAN bus**: one session per ECU on CAN, every recognised
   request restarts S3 (negatively answered and functional ones too, measured), and how a monitor stays out of a
   workshop tester's session. The same in the `uds_server.h` sources comment. Text only. (Refs #757)
