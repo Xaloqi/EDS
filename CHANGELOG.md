@@ -8,6 +8,11 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ---
 ## [Unreleased]
 
+### Fixed
+
+- **`10 04 00` on an ECU without the safety-system session answers 0x12, like `10 04`** (it answered 0x13, because the
+  exact-length check of #722 ran before the session check). A supported `10 04 00` is still 0x13. (#767)
+
 ## [1.35.0] — 2026-12-13
 
 ### Added

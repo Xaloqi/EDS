@@ -92,6 +92,14 @@ uds_status_t uds_service_0x10_handler(
             new_session = UDS_SESSION_EXTENDED;
             break;
         case (uint8_t)UDS_SESSION_SAFETY_SYSTEM:
+            /* [EDS#767] An optional sub-function an ECU has not enabled is
+             * not supported: 0x12 here, before the exact-length check, so
+             * `10 04` and `10 04 00` get the same answer (Figure 6). The
+             * transition refuses it too (EDS#494); that stays the guard for
+             * every other path into a session. */
+            if (!ctx->cfg.session_ctx->safety_system_enabled) {
+                return UDS_STATUS_ERR_SUBFUNCTION_NOT_SUP;
+            }
             new_session = UDS_SESSION_SAFETY_SYSTEM;
             break;
         default:

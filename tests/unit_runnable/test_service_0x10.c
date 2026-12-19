@@ -26,6 +26,7 @@
  *   TC-0x10-012  Transition to same session (DEFAULT→DEFAULT) → OK
  *   TC-0x10-013  NULL req → ERR_NULL_PTR from validate_length
  *   TC-0x10-014  NULL resp → ERR_NULL_PTR from write_pos_sid
+ *   TC-0x10-025/026  10 04 00: 0x12 without the session, 0x13 with it [EDS#767]
  *
  * FRAMEWORK: Zephyr Ztest
  * =============================================================================
@@ -395,6 +396,39 @@ ZTEST(test_service_0x10, tc024_unsupported_subfn_with_trailing_byte_is_0x12)
                   UDS_STATUS_ERR_SUBFUNCTION_NOT_SUP, "0x12 before 0x13");
 }
 
+/**
+ * TC-0x10-025: 10 04 00 on an ECU without the safety-system session -> 0x12,
+ * the same answer as 10 04 [EDS#767]. The unsupported sub-function is refused
+ * before the exact-length check (ISO 14229-1:2026 Figure 6).
+ */
+ZTEST(test_service_0x10, tc025_disabled_0x04_with_trailing_byte_is_0x12)
+{
+    setup();
+    uds_msg_buf_t req = make_req(0x04U);
+    req.data[2] = 0x00U;
+    req.length  = 3U;
+    uds_msg_buf_t resp = {0};
+
+    zassert_equal(uds_service_0x10_handler(&g_srv, &req, &resp),
+                  UDS_STATUS_ERR_SUBFUNCTION_NOT_SUP, "0x12 before 0x13 [EDS#767]");
+}
+
+/** TC-0x10-026: 10 04 00 once the session is enabled -> 0x13 (exact length). */
+ZTEST(test_service_0x10, tc026_enabled_0x04_with_trailing_byte_is_0x13)
+{
+    setup();
+    zassert_equal(uds_session_set_safety_system_enabled(&g_sess, true), UDS_STATUS_OK,
+                  "enable 0x04");
+    uds_msg_buf_t req = make_req(0x04U);
+    req.data[2] = 0x00U;
+    req.length  = 3U;
+    uds_msg_buf_t resp = {0};
+
+    zassert_equal(uds_service_0x10_handler(&g_srv, &req, &resp),
+                  UDS_STATUS_ERR_INVALID_PARAM, "supported sub-function: 0x13");
+    zassert_equal(g_sess.active_session, UDS_SESSION_DEFAULT, "session must not change");
+}
+
 /* =========================================================================
  * AUTO-GENERATED: run_all_tests — wires ZTEST functions into Unity runner
  * ========================================================================= */
@@ -415,6 +449,8 @@ extern void test_service_0x10__tc013_null_req(void);
 extern void test_service_0x10__tc014_null_resp(void);
 extern void test_service_0x10__tc023_trailing_byte_rejected_session_unchanged(void);
 extern void test_service_0x10__tc024_unsupported_subfn_with_trailing_byte_is_0x12(void);
+extern void test_service_0x10__tc025_disabled_0x04_with_trailing_byte_is_0x12(void);
+extern void test_service_0x10__tc026_enabled_0x04_with_trailing_byte_is_0x13(void);
 
 /* =========================================================================
  * [SEC-DSC-RELOCK-01] / [SEC-SESS-COMMRESTORE-01]
@@ -571,4 +607,6 @@ void run_all_tests(void)
     RUN_TEST(test_service_0x10__tc004b_safety_system_session_disabled_by_default);
     RUN_TEST(test_service_0x10__tc023_trailing_byte_rejected_session_unchanged);
     RUN_TEST(test_service_0x10__tc024_unsupported_subfn_with_trailing_byte_is_0x12);
+    RUN_TEST(test_service_0x10__tc025_disabled_0x04_with_trailing_byte_is_0x12);
+    RUN_TEST(test_service_0x10__tc026_enabled_0x04_with_trailing_byte_is_0x13);
 }
