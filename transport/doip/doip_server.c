@@ -570,24 +570,31 @@ uds_status_t doip_handle_frame(doip_server_state_t *s,
         /* Only Default activation type (0x00) supported in v1.7.0. */
         if (act_type != 0x00U) {
             /* [EDS#371] Echo the actual requesting tester's address in the
-             * denial response, same as every other Routing Activation
-             * Response field (ISO 13400-2 Table 25's "logical address of
-             * tester" names the requester, not a confirmed/activated
-             * tester -- a request can be legibly parsed and still denied).
-             * Previously left s->tester_address at its zero-initialised
-             * value here, since only the two acceptance branches below set
-             * it -- so a denial response claimed tester address 0x0000
-             * instead of the real one. Does not set routing_active; this
-             * is purely the response's address field, not an activation. */
+             * denial response (ISO 13400-2 Table 55 names the requester, not
+             * a confirmed tester). Does not set routing_active.
+             * [EDS#726] 0x06, and the socket is closed (DoIP-151, Table 56);
+             * 0x00 is "unknown source address". */
             s->tester_address = src_addr;
-            (void)doip_send_routing_activation_response(s, DOIP_RA_RESP_DENIED);
+            (void)doip_send_routing_activation_response(s, DOIP_RA_RESP_BAD_TYPE);
+            s->close_requested = true;
             return UDS_STATUS_OK;
         }
 
         if (s->routing_active) {
-            /* Already activated — confirm and update tester address */
-            s->tester_address = src_addr;
-            (void)doip_send_routing_activation_response(s, DOIP_RA_RESP_OK_CONFIRMED);
+            if (src_addr != s->tester_address) {
+                /* [EDS#726] DoIP-149/106: another SA on an activated socket
+                 * is refused, 0x02, and the socket is closed. The registered
+                 * SA is not overwritten. */
+                uint16_t registered = s->tester_address;
+                s->tester_address = src_addr;
+                (void)doip_send_routing_activation_response(s, DOIP_RA_RESP_SA_DIFFERS);
+                s->tester_address = registered;
+                s->close_requested = true;
+            } else {
+                /* [EDS#726] DoIP-089: the same SA again is accepted, 0x10
+                 * (0x11 would say "confirmation required"). */
+                (void)doip_send_routing_activation_response(s, DOIP_RA_RESP_OK);
+            }
         } else {
             s->tester_address  = src_addr;
             s->routing_active  = true;
@@ -610,7 +617,10 @@ uds_status_t doip_handle_frame(doip_server_state_t *s,
     case DOIP_PT_DIAGNOSTIC_MSG: {
         /* Must have completed routing activation first */
         if (!s->routing_active) {
-            (void)doip_send_diagnostic_negative_ack(s, DOIP_NACK_TGT_UNREACHABLE);
+            /* [EDS#770] DoIP-070: the SA is not registered on this socket:
+             * NACK 0x02 and the socket is closed. */
+            (void)doip_send_diagnostic_negative_ack(s, DOIP_NACK_INVALID_SRC);
+            s->close_requested = true;
             return UDS_STATUS_OK;
         }
 
@@ -634,6 +644,7 @@ uds_status_t doip_handle_frame(doip_server_state_t *s,
         /* Validate source matches activated tester */
         if (src_addr != s->tester_address) {
             (void)doip_send_diagnostic_negative_ack(s, DOIP_NACK_INVALID_SRC);
+            s->close_requested = true;   /* [EDS#770] DoIP-070 */
             return UDS_STATUS_OK;
         }
 
@@ -1604,7 +1615,7 @@ static bool doip_take_waiting(doip_server_state_t *s, void *server_ctx,
         /* Same answer as on the current connection: only the default
          * activation type is supported. */
         doip_send_ra_on(s, conn, (uint16_t)(((uint16_t)w->ra[0] << 8U) | (uint16_t)w->ra[1]),
-                        DOIP_RA_RESP_DENIED);
+                        DOIP_RA_RESP_BAD_TYPE);   /* [EDS#726] */
         ok = false;
     }
     if (!ok) {
@@ -1618,13 +1629,19 @@ static bool doip_take_waiting(doip_server_state_t *s, void *server_ctx,
     return true;
 }
 
-/* The current tester answered: refuse the waiting one with 0x01. */
+/* The current tester answered: refuse the waiting one, 0x01 or 0x03 (EDS#694). */
 static void doip_refuse_waiting(doip_server_state_t *s, doip_waiting_t *w,
                                 uint32_t *rapid_reconnects,
                                 uint32_t *backoff_rejects_remaining)
 {
-    doip_send_ra_on(s, w->conn, (uint16_t)(((uint16_t)w->ra[0] << 8U) | (uint16_t)w->ra[1]),
-                    DOIP_RA_RESP_NO_SOCKET);
+    uint16_t waiting_sa = (uint16_t)(((uint16_t)w->ra[0] << 8U) | (uint16_t)w->ra[1]);
+
+    /* [EDS#694] ISO 13400-2:2025 Figure 27: the newcomer's SA is the one
+     * registered on the live socket: 0x03. Another SA, and every socket in
+     * use by a live tester: 0x01. */
+    doip_send_ra_on(s, w->conn, waiting_sa,
+                    (waiting_sa == s->tester_address) ? DOIP_RA_RESP_SA_ACTIVE
+                                                      : DOIP_RA_RESP_NO_SOCKET);
     s_ops->tcp_close(w->conn);
     w->conn = NULL;
     s->testers_refused++;
@@ -1785,9 +1802,10 @@ uds_status_t eds_doip_server_run(doip_server_state_t *s,
         }
 
         /* New connection: reset routing state */
-        s->routing_active = false;
-        s->tester_address = 0U;
-        s->conn_ctx       = conn_ctx;
+        s->routing_active  = false;
+        s->close_requested = false;
+        s->tester_address  = 0U;
+        s->conn_ctx        = conn_ctx;
 
         /* [EDS#218] Whether this connection dispatched any frame — tells
          * the rapid-reconnect tracking below whether it did real work. */
@@ -2018,6 +2036,13 @@ uds_status_t eds_doip_server_run(doip_server_state_t *s,
                                              s_doip_forward_wcet.count));
             }
 #endif
+            if (s->close_requested) {
+                /* [EDS#726] [EDS#770] The response is sent; ISO 13400-2
+                 * says close the socket (RA codes 0x00 to 0x03 and 0x06,
+                 * diagnostic NACK 0x02). */
+                s->close_requested = false;
+                goto connection_closed;
+            }
             if (dispatch_status != UDS_STATUS_OK) {
                 /* [Issue #105 follow-up] doip_handle_frame() reports non-OK
                  * here only when a response send inside it failed (s and
@@ -2259,7 +2284,7 @@ static uds_status_t doip_send_diagnostic_negative_ack(doip_server_state_t *s,
      * (s->logical_address) and TA = the tester's (s->tester_address) --
      * the reverse of the order previously used here. s->tester_address may
      * be unset (0) if routing was never activated, which is itself the
-     * reason this specific NACK (DOIP_NACK_TGT_UNREACHABLE) is being sent;
+     * reason this specific NACK (DOIP_NACK_INVALID_SRC) is being sent;
      * no stronger guarantee is available at that point.
      */
     uint8_t payload[DOIP_DIAG_NACK_PAYLOAD_LEN];

@@ -725,6 +725,12 @@ static const uint8_t k_routing_activation_b[] = {
     (uint8_t)(TEST_TESTER_B_ADDR >> 8U), (uint8_t)(TEST_TESTER_B_ADDR & 0xFFU),
     0x00U, 0x00U, 0x00U, 0x00U, 0x00U,
 };
+/* [EDS#694] A newcomer that uses the SAME source address as the current one. */
+static const uint8_t k_routing_activation_same_sa[] = {
+    0x02U, 0xFDU, 0x00U, 0x05U, 0x00U, 0x00U, 0x00U, 0x07U,
+    (uint8_t)(TEST_TESTER_ADDR >> 8U), (uint8_t)(TEST_TESTER_ADDR & 0xFFU),
+    0x00U, 0x00U, 0x00U, 0x00U, 0x00U,
+};
 static const uint8_t k_tester_present_b[] = {
     0x02U, 0xFDU, 0x80U, 0x01U, 0x00U, 0x00U, 0x00U, 0x06U,
     (uint8_t)(TEST_TESTER_B_ADDR >> 8U), (uint8_t)(TEST_TESTER_B_ADDR & 0xFFU),
@@ -1569,6 +1575,30 @@ ZTEST(doip_lifecycle_suite, test_doip_409_live_tester_kept_newcomer_refused)
     EXPECT_EQ_MSG(0U, g_b_resp_count, "the refused newcomer was served");
 }
 
+/* [EDS#694] ISO 13400-2:2025 Figure 27, DoIP-093: the SA is already
+ * registered and active on another socket and that tester answers the alive
+ * check: the newcomer is refused with 0x03 (not 0x01, which is for "all
+ * sockets in use by other source addresses") and closed. */
+ZTEST(doip_lifecycle_suite, test_doip_694_same_address_newcomer_refused_with_0x03)
+{
+    reset_observations();
+    add_data(k_routing_activation, sizeof(k_routing_activation));
+    add_timeouts(2U);
+    add_data(k_alive_check_resp, sizeof(k_alive_check_resp));
+    add_data(k_tester_present, sizeof(k_tester_present));
+    g_b_armed     = true;
+    g_b_arrive_ms = 1500U;
+    b_add(STEP_DATA, k_routing_activation_same_sa, sizeof(k_routing_activation_same_sa), 1U);
+    run_server();
+
+    EXPECT_EQ_MSG(0x03U, g_b_ra_code,
+        "a newcomer with the registered source address was not refused with 0x03 (EDS#694)");
+    EXPECT_EQ_MSG(1U, g_b_ra_count, "routing activation responses sent to the newcomer");
+    EXPECT_EQ_MSG(1U, g_b_closed, "the refused newcomer's connection was not closed");
+    EXPECT_EQ_MSG(1U, g_tp_calls, "the live tester's next request was not served");
+    EXPECT_EQ_MSG(0U, g_b_resp_count, "the refused newcomer was served");
+}
+
 /* A sends a diagnostic request instead of 0x0008 while the check runs: the
  * request is served, and it proves A alive. */
 ZTEST(doip_lifecycle_suite, test_doip_409_request_during_check_served)
@@ -1744,6 +1774,7 @@ void run_all_tests(void)
     RUN_TEST(doip_lifecycle_suite__test_doip_valid_frames_get_no_header_nack);
     RUN_TEST(doip_lifecycle_suite__test_doip_409_dead_tester_replaced);
     RUN_TEST(doip_lifecycle_suite__test_doip_409_live_tester_kept_newcomer_refused);
+    RUN_TEST(doip_lifecycle_suite__test_doip_694_same_address_newcomer_refused_with_0x03);
     RUN_TEST(doip_lifecycle_suite__test_doip_409_request_during_check_served);
     RUN_TEST(doip_lifecycle_suite__test_doip_409_newcomer_without_routing_activation_dropped);
     RUN_TEST(doip_lifecycle_suite__test_doip_409_replacement_ends_doip_session_keeps_can);

@@ -10,6 +10,22 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- **DoIP answers the way ISO 13400-2:2025 says in five places.** A tester or test tool keyed to the old numbers sees different codes.
+  - **Diagnostic message NACK codes were one too high** (Table 26, DoIP-070 to DoIP-073): invalid source address is now 0x02 (was
+    0x03), unknown target 0x03 (0x04), message too large 0x04 (0x05), out of memory 0x05 (0x06), target unreachable 0x06 (0x07).
+    (#770)
+  - **A diagnostic message from a source address not registered on the socket**, including one sent before routing activation,
+    gets NACK 0x02 and the socket is closed (it got "target unreachable" before routing activation, and no close). (#770)
+  - **An unsupported activation type is routing activation response 0x06 and the socket is closed** (0x00 is "unknown source
+    address"). (#726)
+  - **A repeated routing activation on an activated socket**: the same source address and type gets 0x10 (it got 0x11, which the
+    standard defines as "confirmation required"); another source address gets 0x02 and the socket is closed, and the registered
+    address is no longer overwritten. (#726)
+  - **A newcomer that uses the source address of a live tester** (the alive check was answered) is refused with 0x03; another
+    source address with every socket in use stays 0x01. (#694)
+  `DOIP_RA_RESP_OK_CONFIRMED` stays defined and is no longer sent. New: `DOIP_RA_RESP_SA_DIFFERS`, `_SA_ACTIVE`, `_BAD_TYPE`.
+  Tests: `test_doip_server.c`, `test_doip_lifecycle.c` (`..._694_...`), `scripts/doip_alive_check_probe.py` (native_sim, a
+  same-address newcomer). Still open from #726: the unknown-source-address code 0x00 (EDS has no table of known addresses).
 - **A tester that does not own the session can read which one is active.** A physically addressed request that is
   exactly `22 F1 86`, from a source that does not own the session (DoIP while CAN owns it, or CAN while DoIP owns it), is
   answered `62 F1 86 <session>` instead of `7F 22 21`. It changes no state, does not restart S3 (the owner's session still

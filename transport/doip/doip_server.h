@@ -82,18 +82,22 @@ extern "C" {
 #define DOIP_PT_DIAG_POSITIVE_ACK  (0x8002U)
 #define DOIP_PT_DIAG_NEGATIVE_ACK  (0x8003U)
 
-/** Routing activation response codes (ISO 13400-2 Table 25). */
-#define DOIP_RA_RESP_DENIED        (0x00U) /**< Denied — unknown source address. */
-#define DOIP_RA_RESP_NO_SOCKET     (0x01U) /**< Denied — all sockets registered and active (EDS#409). */
-#define DOIP_RA_RESP_OK            (0x10U) /**< Routing activation successful. */
-#define DOIP_RA_RESP_OK_CONFIRMED  (0x11U) /**< Already activated. */
+/** Routing activation response codes (ISO 13400-2:2025 Table 56). */
+#define DOIP_RA_RESP_DENIED        (0x00U) /**< Denied — unknown source address (closes the socket). */
+#define DOIP_RA_RESP_NO_SOCKET     (0x01U) /**< Denied — all sockets registered and active (EDS#409; closes the socket). */
+#define DOIP_RA_RESP_SA_DIFFERS    (0x02U) /**< Denied — the SA or activation type differs from the one on the already activated socket (EDS#726; closes the socket). */
+#define DOIP_RA_RESP_SA_ACTIVE     (0x03U) /**< Denied — the SA is already registered and active on a different socket (EDS#694; closes the socket). */
+#define DOIP_RA_RESP_BAD_TYPE      (0x06U) /**< Denied — unsupported activation type (EDS#726; closes the socket). */
+#define DOIP_RA_RESP_OK            (0x10U) /**< Routing activation successful; also the answer to a repeated request with the same SA (DoIP-089). */
+#define DOIP_RA_RESP_OK_CONFIRMED  (0x11U) /**< "Routing activated, confirmation from within the vehicle required". Not sent by EDS (it was sent for "already activated" before EDS#726). */
 
-/** Diagnostic negative ack codes (ISO 13400-2 Table 36). */
-#define DOIP_NACK_INVALID_SRC      (0x03U) /**< Invalid source address. */
-#define DOIP_NACK_UNKNOWN_TGT      (0x04U) /**< Unknown target address. */
-#define DOIP_NACK_MSG_TOO_LARGE    (0x05U) /**< Diagnostic message too large. */
-#define DOIP_NACK_OUT_OF_MEMORY    (0x06U) /**< Out of memory. */
-#define DOIP_NACK_TGT_UNREACHABLE  (0x07U) /**< Target unreachable (not routing-active). */
+/** Diagnostic message negative ack codes (ISO 13400-2:2025 Table 26, DoIP-070 to DoIP-073).
+ * EDS#770: they were numbered one too high before. */
+#define DOIP_NACK_INVALID_SRC      (0x02U) /**< Invalid source address (closes the socket, DoIP-070). */
+#define DOIP_NACK_UNKNOWN_TGT      (0x03U) /**< Unknown target address. */
+#define DOIP_NACK_MSG_TOO_LARGE    (0x04U) /**< Diagnostic message too large. */
+#define DOIP_NACK_OUT_OF_MEMORY    (0x05U) /**< Out of memory. */
+#define DOIP_NACK_TGT_UNREACHABLE  (0x06U) /**< Target unreachable. No longer sent for a message before routing activation (that is DOIP_NACK_INVALID_SRC). */
 
 /* [EDS#392] Vehicle discovery over UDP (ISO 13400-2 payload types). */
 #define DOIP_PT_GENERIC_NACK       (0x0000U) /**< Generic DoIP header negative ack. */
@@ -683,6 +687,7 @@ typedef struct doip_server_state {
     uint16_t logical_address;     /**< This ECU's logical address. */
     uint16_t tester_address;      /**< Tester logical address (from routing activation). */
     bool     routing_active;      /**< True after successful routing activation. */
+    bool     close_requested;     /**< [EDS#726] A handler refused in a way ISO 13400-2 answers by closing the socket; the server loop closes it after the response. */
     void    *conn_ctx;            /**< Current active connection handle (NULL if none). */
     uint8_t  rx_buf[DOIP_MAX_PDU_SIZE]; /**< Static TCP receive buffer — no malloc. */
     uint8_t  tx_buf[DOIP_MAX_PDU_SIZE]; /**< Static TCP transmit buffer — no malloc. */

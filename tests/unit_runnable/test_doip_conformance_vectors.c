@@ -364,6 +364,9 @@ ZTEST(test_doip_conformance_vectors, vec_ra_001_default_activation_success)
 
 /* =========================================================================
  * VEC-RA-002: Routing Activation, non-Default type, denied.
+ * [EDS#726] The code is 0x06 (unsupported activation type, ISO 13400-2:2025
+ * DoIP-151), not 0x00 as in the upstream fixture below: 0x00 is "unknown
+ * source address". Only the response code differs from the upstream bytes.
  * Response bytes ported from test_client.py's `unsuccessful_activation_response`
  * (lines 32-37): 02 fd 00 06 00 00 00 09 0e 00 00 01 00 00 00 00 00
  * (same tester/entity/reserved structure as VEC-RA-001, resp code 0x00
@@ -388,7 +391,7 @@ ZTEST(test_doip_conformance_vectors, vec_ra_002_non_default_activation_denied)
 
     uint8_t expected_response[] = {
         0x02U, 0xFDU, 0x00U, 0x06U, 0x00U, 0x00U, 0x00U, 0x09U, /* header */
-        0x0EU, 0x00U, 0x00U, 0x01U, 0x00U, 0x00U, 0x00U, 0x00U, 0x00U /* payload, code=DENIED */
+        0x0EU, 0x00U, 0x00U, 0x01U, 0x06U, 0x00U, 0x00U, 0x00U, 0x00U /* payload, code=0x06 [EDS#726] */
     };
     assert_frame_matches(0U, expected_response, sizeof(expected_response),
                           "routing activation denied response");
