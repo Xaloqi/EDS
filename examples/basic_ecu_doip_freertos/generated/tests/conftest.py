@@ -4,7 +4,7 @@
 #
 # ECU       : BasicECU_DoIP_FreeRTOS
 # Version   : 1.6.0
-# Generated : 2026-12-11T09:43:58Z
+# Generated : 2026-12-19T15:07:15Z
 #
 # PURPOSE: pytest conftest — shared fixtures backed by xaloqi-tester.
 #
@@ -111,6 +111,13 @@ _LEVEL_KEYS: dict = {
     2: bytes([0x10,0x11,0x12,0x13,0x14,0x15,0x16,0x17,
               0x18,0x19,0x1A,0x1B,0x1C,0x1D,0x1E,0x1F]),
 }
+#: [Xaloqi/EDS#769] The DTC snapshot / extended-data records the layout gives each
+#: DTC, as (DTC code, record number) in layout order. The model has no fault
+#: monitor, so a record is supported but never stored: 0x19 0x04/0x06 answer the
+#: DTCAndStatusRecord alone, 0x16 the record number alone.
+_DTC_SNAPSHOT_RECORDS: tuple = ()
+_DTC_EXTDATA_RECORDS: tuple = ()
+
 _SESSION_ORDINALS: dict = {0x01: 1, 0x02: 2, 0x03: 3}
 
 #: EDS-toolchain#187. The memory services answer for the firmware the harness
@@ -476,14 +483,34 @@ def _inline_handle(pdu: bytes, state: _InlineEcuState, verbose: bool) -> Optiona
             if suppress: return None
             return bytes([0x59, 0x03])
         if sub in (0x04, 0x06):
-            # Snapshot / extended data by DTC: only record 0xFF, answered with the
-            # DTCAndStatusRecord alone; any other record, or an unknown DTC, is 0x31.
+            # Snapshot / extended data by DTC: record 0xFF (all) or one the DTC's
+            # layout gives it, answered with the DTCAndStatusRecord alone (nothing
+            # is ever stored); any other record, or an unknown DTC, is 0x31.
             if len(pdu) != 6: return nrc(0x19, 0x13)
             code = (pdu[2] << 16) | (pdu[3] << 8) | pdu[4]
             d = next((x for x in state.dtcs if x['code'] == code), None)
-            if d is None or pdu[5] != 0xFF: return nrc(0x19, 0x31)
+            records = _DTC_SNAPSHOT_RECORDS if sub == 0x04 else _DTC_EXTDATA_RECORDS
+            if d is None or (pdu[5] != 0xFF and (code, pdu[5]) not in records): return nrc(0x19, 0x31)
             if suppress: return None
             return bytes([0x59, sub, pdu[2], pdu[3], pdu[4], d['status']])
+        if sub in (0x16, 0x1A) and _DTC_EXTDATA_RECORDS:
+            # [EDS#145] by record number / supported record: served only when the layout
+            # has extended-data records (NRC 0x12 otherwise, below).
+            if len(pdu) != 3: return nrc(0x19, 0x13)
+            rec = pdu[2]
+            if sub == 0x16:
+                if rec > 0xEF or not any(r == rec for _, r in _DTC_EXTDATA_RECORDS): return nrc(0x19, 0x31)
+                if suppress: return None
+                return bytes([0x59, 0x16, rec])
+            if rec < 0x01 or rec > 0xFD: return nrc(0x19, 0x31)
+            if suppress: return None
+            resp = bytearray([0x59, 0x1A, _DTC_AVAILABILITY_MASK])
+            for c, r in _DTC_EXTDATA_RECORDS:
+                d = next((x for x in state.dtcs if x['code'] == c), None)
+                if r != rec or d is None: continue
+                if len(resp) == 3: resp.append(rec)
+                resp.extend([(c >> 16) & 0xFF, (c >> 8) & 0xFF, c & 0xFF, d['status']])
+            return bytes(resp)
         if sub == 0x14:   # reportDTCFaultDetectionCounter: no fault monitor, so none in 1..126
             if len(pdu) != 2: return nrc(0x19, 0x13)
             if suppress: return None
