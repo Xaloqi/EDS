@@ -5,7 +5,7 @@
  *
  * ECU       : RobotArmJoint3
  * Version   : 1.0.0
- * Generated : 2026-12-12T21:00:17Z
+ * Generated : 2026-12-19T14:43:28Z
  *
  * PURPOSE: Per-example DTC table, exposed as an X-macro list so any
  *          translation unit that already links against this example's
@@ -61,4 +61,41 @@
     X((uint32_t)10486019UL, (uint8_t)0x81U, "Axis 0 encoder signal loss (no valid position update > 50 ms)") \
     X((uint32_t)10486529UL, (uint8_t)0x41U, "Axis 0 positive soft limit exceeded") \
     X((uint32_t)10486530UL, (uint8_t)0x41U, "Axis 0 negative soft limit exceeded")
+
+/* [Xaloqi/EDS#769] DTC snapshot / extended-data layout, as uds_init.c
+ * (Step 5.4, Xaloqi/EDS#388) registers it with dtc_data_store_set_layout();
+ * harness_ecu.c does the same. build_harness.sh sizes the pools from the two
+ * macros below. Keep in step with the block in uds_init.c.j2
+ * (tests/test_harness_dtc_layout.py compares the two). */
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include "dtc_data_store.h"
+
+#define GEN_DTC_SNAPSHOT_POOL_BYTES 6U
+#define GEN_DTC_EXTDATA_POOL_BYTES  2U
+#define GEN_HAVE_DTC_DATA_LAYOUT    1
+
+/* Snapshot DIDs, one array per dtc_snapshots entry, in record order. */
+static const uint16_t s_dtc_snap_dids_joint[2] = { 0xA003U, 0xA000U };
+
+/* { DTC, record number, update rule, DID count, DIDs, pool offset, data bytes } */
+static const dtc_snapshot_layout_t s_dtc_snapshot_layout[1] = {
+    { (uint32_t)0xA00101UL, (uint8_t)0x01U, DTC_SNAPSHOT_UPDATE_LATEST, (uint8_t)2U, s_dtc_snap_dids_joint, (uint16_t)0U, (uint16_t)5U },
+};
+
+/* { DTC, record number, content, pool offset, data bytes } */
+static const dtc_extdata_layout_t s_dtc_extdata_layout[1] = {
+    { (uint32_t)0xA00101UL, (uint8_t)0x01U, DTC_EXTDATA_OCCURRENCE_COUNTER, (uint16_t)0U, (uint16_t)1U },
+};
+
+static const dtc_data_store_layout_t s_dtc_data_layout = {
+    .snapshots         = s_dtc_snapshot_layout,
+    .snapshot_count    = (uint16_t)1U,
+    .snapshots_persist = true,
+    .extdata           = s_dtc_extdata_layout,
+    .extdata_count     = (uint16_t)1U,
+    .extdata_persist   = true,
+};
 #endif /* DTC_CONFIG_H */

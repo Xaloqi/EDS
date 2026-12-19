@@ -275,6 +275,18 @@ CFLAGS=(
     "-DEDS_MSG_BUF_MAX_STACK_BYTES=8192"
 )
 
+# [EDS#769] The snapshot / extended-data pools are sized at build time, in every
+# translation unit (config/dtc_data_store.c included). A layout in dtc_config.h
+# needs them at least as large as the generated uds_init.c asks for; without a
+# layout the macros are absent and the store stays disabled, as before.
+for pool in SNAPSHOT EXTDATA; do
+    bytes=$(sed -n "s/^#define GEN_DTC_${pool}_POOL_BYTES  *\\([0-9][0-9]*\\)U*\$/\\1/p" \
+            "${EXAMPLE_GENERATED}/dtc_config.h")
+    if [[ -n "${bytes}" ]]; then
+        CFLAGS+=("-DEDS_DTC_${pool}_POOL_BYTES=${bytes}")
+    fi
+done
+
 if [[ $FAST_MODE -eq 0 ]]; then
     CFLAGS+=("-Wpedantic")
 fi
