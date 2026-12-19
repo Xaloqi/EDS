@@ -942,9 +942,14 @@ def validate_config(cfg: Dict[str, Any]) -> None:
             if raw is not None:
                 val = _parse_can_id(raw, f"can.{field}")
                 if val > CAN_ID_11BIT_MAX:
-                    _warn(
-                        f"can.{field} = {raw} ({val}) is a 29-bit extended CAN ID. "
-                        "Ensure the CAN controller is configured for extended addressing."
+                    # [EDS#766] Refused until real 29-bit support exists: ISO-TP
+                    # never sets the extended-ID flag on a frame it sends, so the
+                    # ECU would build and then answer nothing.
+                    _fatal(
+                        f"VALIDATION: can.{field} = {raw} is a 29-bit CAN ID. "
+                        "29-bit CAN IDs are not supported: INTEGRATION_GUIDE §1.2 "
+                        "(Extended addressing, out of scope). Use an 11-bit ID "
+                        "(0x000-0x7FF)."
                     )
         rx = can_cfg.get("rx_can_id")
         tx = can_cfg.get("tx_can_id")

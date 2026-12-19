@@ -26,6 +26,11 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **`codegen.py` refuses a CAN ID above 0x7FF** ("29-bit CAN IDs are not supported: INTEGRATION_GUIDE §1.2") for
+  `can.rx_can_id`, `tx_can_id`, `functional_rx_can_id` and `periodic_tx_can_id`. It used to print a warning that read as
+  if a controller setting would make it work, and the ECU then answered nothing (ISO-TP never sets the extended-ID flag
+  on a frame it sends, and the Zephyr port installs standard-ID filters). The description keeps its
+  `request_id_extended`/`response_id_extended` flags, always false until 29-bit is supported. (#766)
 - **`10 04 00` on an ECU without the safety-system session answers 0x12, like `10 04`** (it answered 0x13, because the
   exact-length check of #722 ran before the session check). A supported `10 04 00` is still 0x13. (#767)
 
