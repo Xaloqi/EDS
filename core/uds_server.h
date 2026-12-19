@@ -254,7 +254,9 @@ _Static_assert(offsetof(uds_server_ctx_t, cfg) == _Alignof(uds_server_cfg_t),
  * uds_server_end_session() from that source). While it is owned, a request
  * from any other source changes no state and does not restart S3: a
  * physically addressed one is answered NRC 0x21 (busyRepeatRequest), a
- * functionally addressed one gets no response. A non-default session that
+ * functionally addressed one gets no response. One exception [EDS#757]: a
+ * physical request that is exactly `22 F1 86` is answered 62 F1 86 <session>,
+ * with no state change and no S3 restart. A non-default session that
  * no request opened (the application called uds_session_transition()) has
  * no owner and serves every source, as before.
  * -------------------------------------------------------------------------- */

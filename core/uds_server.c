@@ -27,6 +27,7 @@
 #include "uds_session.h"
 #include "uds_security.h"
 #include "uds_access_table.h"
+#include "uds_core_dids.h"   /* [EDS#757] UDS_CORE_DID_ACTIVE_SESSION */
 #include "uds_safety.h"
 #if EDS_AUTH_ENABLED
 #include "eds_auth.h"       /* [EDS#52 A3] */
@@ -88,6 +89,9 @@ static void srv_pending_run_step(uds_server_ctx_t *ctx);
 /* [EDS#197] Session ownership helpers. */
 static bool srv_session_is_default(const uds_server_ctx_t *ctx);
 static bool srv_session_held_by_other(uds_server_ctx_t *ctx);
+static bool srv_is_session_poll(const uds_server_ctx_t *ctx, const uds_msg_buf_t *req);
+static uds_status_t srv_build_session_poll_response(const uds_server_ctx_t *ctx,
+                                                    uds_msg_buf_t *resp);
 static void srv_end_session_resets(uds_server_ctx_t *ctx, bool abort_job);
 static uds_nrc_t srv_auth_required_nrc(const uds_server_ctx_t *ctx,
                                        uint8_t service_id, uds_nrc_t nrc);
@@ -255,6 +259,12 @@ static uds_status_t srv_process(
         if (ctx->rx_addressing == UDS_ADDRESSING_FUNCTIONAL) {
             resp->length = (uint16_t)0U;
             return UDS_STATUS_OK;
+        }
+        /* [EDS#757] The one exception: a physical request that is exactly
+         * `22 F1 86` is answered with the active session. It changes no
+         * state and restarts no S3 (the restart is below this block). */
+        if (srv_is_session_poll(ctx, req)) {
+            return srv_build_session_poll_response(ctx, resp);
         }
         ctx->negative_response_count++;
         return uds_server_build_negative_response(
@@ -645,6 +655,36 @@ static bool srv_session_held_by_other(uds_server_ctx_t *ctx)
         return false;
     }
     return (ctx->session_owner != ctx->rx_src);
+}
+
+/* [EDS#757] Exactly 22 F1 86, with 0x22 registered: what a second tester
+ * sends to learn which session is active without disturbing it. Anything
+ * else from a non-owner stays NRC 0x21. */
+static bool srv_is_session_poll(const uds_server_ctx_t *ctx, const uds_msg_buf_t *req)
+{
+    return (req->length == (uint16_t)3U) &&
+           (req->data[1] == (uint8_t)(UDS_CORE_DID_ACTIVE_SESSION >> 8U)) &&
+           (req->data[2] == (uint8_t)(UDS_CORE_DID_ACTIVE_SESSION & 0xFFU)) &&
+           (srv_find_handler(ctx, (uint8_t)UDS_SID_READ_DATA_BY_ID) != NULL);
+}
+
+static uds_status_t srv_build_session_poll_response(const uds_server_ctx_t *ctx,
+                                                    uds_msg_buf_t *resp)
+{
+    uint16_t     len = (uint16_t)0U;
+    uds_status_t status;
+
+    resp->data[0] = (uint8_t)((uint8_t)UDS_SID_READ_DATA_BY_ID +
+                              (uint8_t)UDS_SID_POSITIVE_RESPONSE_OFFSET);
+    resp->data[1] = (uint8_t)(UDS_CORE_DID_ACTIVE_SESSION >> 8U);
+    resp->data[2] = (uint8_t)(UDS_CORE_DID_ACTIVE_SESSION & 0xFFU);
+    status = uds_core_did_read(ctx->cfg.session_ctx, (uint16_t)UDS_CORE_DID_ACTIVE_SESSION,
+                               &resp->data[3], (uint16_t)1U, &len);
+    if (status != UDS_STATUS_OK) {
+        return status;
+    }
+    resp->length = (uint16_t)(3U + len);
+    return UDS_STATUS_OK;
 }
 
 #if defined(UNIT_TEST) || defined(EDS_RACE_POINTS)

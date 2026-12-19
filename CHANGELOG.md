@@ -8,6 +8,16 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ---
 ## [Unreleased]
 
+### Changed
+
+- **A tester that does not own the session can read which one is active.** A physically addressed request that is
+  exactly `22 F1 86`, from a source that does not own the session (DoIP while CAN owns it, or CAN while DoIP owns it), is
+  answered `62 F1 86 <session>` instead of `7F 22 21`. It changes no state, does not restart S3 (the owner's session still
+  runs out when the owner goes silent) and counts as a request. Everything else from a non-owner stays `7F sid 21`, and a
+  functionally addressed `22 F1 86` from a non-owner stays unanswered. Tests: `test_uds_server.c` TC-SRV-OWN-009 to 011;
+  `scripts/smoke_dual_transport_ecu.py` (ownership phase, and a phase that polls `22 F1 86` once a second past S3).
+  (Refs #757)
+
 ### Fixed
 
 - **`10 04 00` on an ECU without the safety-system session answers 0x12, like `10 04`** (it answered 0x13, because the

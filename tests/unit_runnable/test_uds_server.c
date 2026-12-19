@@ -741,11 +741,13 @@ static const uds_service_entry_t g_owner_service_table[] = {
     { 0x10U, uds_service_0x10_handler, true },
     { 0x3EU, stub_handler_ok,          true },
     { 0xFDU, stub_handler_cfg,         true },
+    { 0x22U, stub_handler_ok,          false },
 };
 static const uds_access_entry_t g_owner_access_table[] = {
     { 0x10U, UDS_ACL_SESSION_ALL,         0U, false },
     { 0x3EU, UDS_ACL_SESSION_ALL,         0U, false },
     { 0xFDU, UDS_ACL_SESSION_NON_DEFAULT, 0U, false },
+    { 0x22U, UDS_ACL_SESSION_ALL,         0U, false },
 };
 
 #define SRC_CAN   (0U)
@@ -761,9 +763,9 @@ static void owner_setup(void)
         .session_ctx           = &g_sess,
         .security_ctx          = &g_sec,
         .service_table         = g_owner_service_table,
-        .service_table_count   = 3U,
+        .service_table_count   = 4U,
         .access_table          = g_owner_access_table,
-        .access_table_count    = 3U,
+        .access_table_count    = 4U,
     };
     ctx_init_all();
     memset(&g_sess, 0, sizeof(g_sess));
@@ -855,6 +857,85 @@ ZTEST(test_uds_server_owner, test_refused_request_does_not_restart_s3)
     for (ms = 60U; ms < 100U; ms++) {
         zassert_equal(uds_server_tick_1ms(&g_srv), UDS_STATUS_OK, "S3 restarted by the owner");
     }
+}
+
+/* Send a raw request from src; same return convention as owner_send(). */
+static uint8_t owner_send_raw(const uint8_t *bytes, uint16_t n, uds_addressing_t a, uint8_t src)
+{
+    uds_msg_buf_t req;
+
+    memset(&req, 0, sizeof(req));
+    memcpy(req.data, bytes, n);
+    req.length = n;
+    memset(&s_owner_resp, 0, sizeof(s_owner_resp));
+    if (uds_server_process_request_src(&g_srv, &req, &s_owner_resp, a, src) != UDS_STATUS_OK) {
+        return 0xEEU;
+    }
+    return (s_owner_resp.length > 0U) ? s_owner_resp.data[0] : 0U;
+}
+
+/** TC-SRV-OWN-009: a physical `22 F1 86` from a source that does not own the
+ *  session is answered with the active session, changes nothing and is
+ *  counted [EDS#757]. */
+ZTEST(test_uds_server_owner, test_non_owner_reads_active_session)
+{
+    static const uint8_t f186[] = { 0x22U, 0xF1U, 0x86U };
+    uint32_t before;
+
+    owner_setup();
+    zassert_equal(owner_send(0x10U, 0x03U, UDS_ADDRESSING_PHYSICAL, SRC_CAN), 0x50U, "10 03");
+    before = g_srv.request_count;
+
+    zassert_equal(owner_send_raw(f186, 3U, UDS_ADDRESSING_PHYSICAL, SRC_OTHER), 0x62U,
+                  "22 F1 86 from the non-owner is served");
+    zassert_equal(s_owner_resp.length, 4U, "62 F1 86 <session>");
+    zassert_equal(s_owner_resp.data[1], 0xF1U, "DID high");
+    zassert_equal(s_owner_resp.data[2], 0x86U, "DID low");
+    zassert_equal(s_owner_resp.data[3], 0x03U, "extended session");
+    zassert_equal(owner_session(), UDS_SESSION_EXTENDED, "session unchanged");
+    zassert_equal(g_srv.request_count, before + 1U, "counted as a request");
+    zassert_equal(g_srv.negative_response_count, 0U, "not a negative response");
+}
+
+/** TC-SRV-OWN-010: everything else from a non-owner stays 0x21: another DID,
+ *  two DIDs, a longer request, and a functional F186 stays silent. */
+ZTEST(test_uds_server_owner, test_non_owner_other_reads_stay_0x21)
+{
+    static const uint8_t other_did[] = { 0x22U, 0xF1U, 0x90U };
+    static const uint8_t two_dids[]  = { 0x22U, 0xF1U, 0x86U, 0xF1U, 0x90U };
+    static const uint8_t f186[]      = { 0x22U, 0xF1U, 0x86U };
+
+    owner_setup();
+    zassert_equal(owner_send(0x10U, 0x03U, UDS_ADDRESSING_PHYSICAL, SRC_CAN), 0x50U, "10 03");
+
+    zassert_equal(owner_send_raw(other_did, 3U, UDS_ADDRESSING_PHYSICAL, SRC_OTHER), 0x7FU, "F190");
+    zassert_equal(s_owner_resp.data[2], 0x21U, "F190: 0x21");
+    zassert_equal(owner_send_raw(two_dids, 5U, UDS_ADDRESSING_PHYSICAL, SRC_OTHER), 0x7FU, "two");
+    zassert_equal(s_owner_resp.data[2], 0x21U, "two DIDs: 0x21");
+    zassert_equal(owner_send_raw(f186, 3U, UDS_ADDRESSING_FUNCTIONAL, SRC_OTHER), 0U,
+                  "functional F186 from a non-owner: no response");
+}
+
+/** TC-SRV-OWN-011: a non-owner polling F186 every second does not keep the
+ *  owner's session alive: S3 runs out on the owner's clock [EDS#757]. */
+ZTEST(test_uds_server_owner, test_f186_poll_does_not_restart_s3)
+{
+    static const uint8_t f186[] = { 0x22U, 0xF1U, 0x86U };
+    uint32_t ms;
+    uds_status_t rc = UDS_STATUS_OK;
+
+    owner_setup();
+    zassert_equal(owner_send(0x10U, 0x03U, UDS_ADDRESSING_PHYSICAL, SRC_CAN), 0x50U, "10 03");
+    for (ms = 0U; (ms < 100U) && (rc == UDS_STATUS_OK); ms++) {
+        if ((ms % 20U) == 10U) {                      /* the "1 s" poll, scaled to S3 = 100 ms */
+            zassert_equal(owner_send_raw(f186, 3U, UDS_ADDRESSING_PHYSICAL, SRC_OTHER), 0x62U,
+                          "poll served");
+        }
+        rc = uds_server_tick_1ms(&g_srv);
+    }
+    zassert_equal(rc, UDS_STATUS_ERR_SESSION_TIMEOUT, "S3 expired");
+    zassert_equal(ms, 100U, "at 100 ms: the polls did not restart it");
+    zassert_equal(owner_session(), UDS_SESSION_DEFAULT, "back to DEFAULT");
 }
 
 /** TC-SRV-OWN-004: the owner's 10 01, and an S3 timeout, free the session
@@ -1307,6 +1388,9 @@ extern void test_uds_server_functional__test_five_nrcs_suppressed(void);
 extern void test_uds_server_functional__test_other_nrcs_still_sent(void);
 extern void test_uds_server_functional__test_positive_unaffected(void);
 extern void test_uds_server_owner__test_other_src_physical_gets_0x21(void);
+extern void test_uds_server_owner__test_non_owner_reads_active_session(void);
+extern void test_uds_server_owner__test_non_owner_other_reads_stay_0x21(void);
+extern void test_uds_server_owner__test_f186_poll_does_not_restart_s3(void);
 extern void test_uds_server_owner__test_other_src_functional_is_silent(void);
 extern void test_uds_server_owner__test_refused_request_does_not_restart_s3(void);
 extern void test_uds_server_owner__test_owner_released_by_10_01_and_s3(void);
@@ -1364,5 +1448,8 @@ void run_all_tests(void)
     RUN_TEST(test_uds_server_owner__test_unowned_session_serves_every_src);
     RUN_TEST(test_uds_server_owner__test_src_none_rejected_and_ex_is_src_0);
     RUN_TEST(test_uds_server_owner__test_s3_then_end_session_notifies_once);
+    RUN_TEST(test_uds_server_owner__test_non_owner_reads_active_session);
+    RUN_TEST(test_uds_server_owner__test_non_owner_other_reads_stay_0x21);
+    RUN_TEST(test_uds_server_owner__test_f186_poll_does_not_restart_s3);
 
 }
