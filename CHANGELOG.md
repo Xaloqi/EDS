@@ -52,7 +52,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 - **`build_dtc_config_context()` hands `dtc_data` to `dtc_config.h`**, the DTC snapshot / extended-data layout that `uds_init.c`
   already gets from the same builder. The Professional host harness can then register it, so `19 04` / `19 06` / `19 16` /
-  `19 1A` on a harness build answer as the generated ECU does (Refs #769; the harness change is in EDS-toolchain).
+  `19 1A` on a harness build answer as the generated ECU does `build_harness.sh` sizes the two pools from the macros that `dtc_config.h` then carries, so the store is enabled in the
+  harness build (it compiled to stubs there). (Refs #769; the harness change is in EDS-toolchain)
 - **`codegen.py` refuses a CAN ID above 0x7FF** ("29-bit CAN IDs are not supported: INTEGRATION_GUIDE §1.2") for
   `can.rx_can_id`, `tx_can_id`, `functional_rx_can_id` and `periodic_tx_can_id`. It used to print a warning that read as
   if a controller setting would make it work, and the ECU then answered nothing (ISO-TP never sets the extended-ID flag
