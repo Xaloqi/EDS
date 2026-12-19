@@ -2381,6 +2381,9 @@ def build_dtc_config_context(cfg: Dict[str, Any]) -> Dict[str, Any]:
         "dtcs":      _build_dtc_list(cfg),
         # [EDS#602] the harness sets it as uds_init.c does (Step 5).
         "wwh_obd_functional_group": _wwh_obd_functional_group(cfg),
+        # [EDS#769] the harness sets the snapshot / extended-data layout as
+        # uds_init.c does (Step 5.4); same builder, so the two cannot differ.
+        "dtc_data": _dtc_data_layout(cfg),
     }
 
 
