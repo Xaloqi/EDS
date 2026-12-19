@@ -142,7 +142,8 @@ the DoIP thread.
 
 - **A session belongs to the transport that opened it.** The transport whose request leaves the
   default session owns it until its own `10 01`, S3, or its disconnect. While it is open, the
-  other transport's physical requests get NRC 0x21 and its functional requests no response; they
+  other transport's physical requests get NRC 0x21 (except a request that is exactly `22 F1 86`,
+  which is answered with the active session) and its functional requests no response; they
   change no state and do not restart S3. A DoIP disconnect ends the session only if DoIP owns it. A
   session the application opened itself with `uds_session_transition()` has no owner and serves both.
 - **A job another transport started keeps running** when DoIP disconnects (EDS#664); a job DoIP

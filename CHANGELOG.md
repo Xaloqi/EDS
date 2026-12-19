@@ -18,6 +18,12 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   `scripts/smoke_dual_transport_ecu.py` (ownership phase, and a phase that polls `22 F1 86` once a second past S3).
   (Refs #757)
 
+### Added
+
+- **`docs/INTEGRATION_GUIDE.md` §1.5, Several testers on one CAN bus**: one session per ECU on CAN, every recognised
+  request restarts S3 (negatively answered and functional ones too, measured), and how a monitor stays out of a
+  workshop tester's session. The same in the `uds_server.h` sources comment. Text only. (Refs #757)
+
 ### Fixed
 
 - **`10 04 00` on an ECU without the safety-system session answers 0x12, like `10 04`** (it answered 0x13, because the

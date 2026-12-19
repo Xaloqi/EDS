@@ -188,6 +188,27 @@ The following table covers every service defined in ISO 14229-1:2020. "Implement
     path on its own monitor status.
 - **SID 0x19/0x55 — reportWWHOBDDTCWithPermanentStatus (EDS#602).** Declare the ECU's FunctionalGroupIdentifier in `diagnostics_config.yaml` with `wwh_obd: { functional_group: "0x33" }` (a byte, `0x00`-`0xFE`; the values are defined in ISO 14229-1 Annex D.5). `uds_generated_init()` passes it to `dtc_database_set_functional_group()`. `19 55 <group>` then reports the same permanent DTCs as 0x15, with the group, the availability mask and DTCFormatIdentifier 0x04; any other group is NRC 0x31. Without the key, 0x55 is NRC 0x12. A declared group also makes 0x01 and 0x07 report DTCFormatIdentifier 0x04, because a server reports one format. One group per ECU; per-DTC groups are not supported.
 
+### 1.5 Several testers on one CAN bus
+
+An 11-bit request/response pair carries no tester identity, so on CAN there is one session per ECU, not one per
+tester. Every request goes to the server as source 0, and the session ownership rule of EDS#197 (§5b.2a) never
+applies between two CAN testers.
+
+- **Every recognised request restarts S3**, from whichever tester sent it: a negative answer (an unknown DID, a service
+  refused in the session) restarts it, and so does a functionally addressed one. The restart happens before the access
+  check. Measured on `dual_transport_ecu` (native_sim, S3 = 5000 ms, CAN on a vcan): a second tester that polled
+  `22 F1 90` every 2 s, an unknown DID every 2 s, or `22 F1 90` on 0x7DF every 2 s kept a first tester's extended session
+  open for as long as it kept polling. This describes EDS's behaviour only; it is not a statement about the standard.
+- **A monitor that must not hold a session open** reads `22 F1 86` first in every cycle. When the answer is not `01`
+  (default session), it sends nothing else for S3 + 1 s. The ROS 2 bridge does this. `22 F1 86` is answered in every
+  session without SecurityAccess, and a request that is exactly `22 F1 86` does not restart S3 when it comes from a
+  source that does not own the session (CAN and DoIP on one ECU, §5b.2a). On a CAN-only ECU it is one more request on
+  the same session, so it does restart S3: the pause is what keeps the owner's session free to run out.
+- **Keeping a second tester from holding a workshop session open** is the integrator's job today: keep a monitor
+  silent while a session is open (the pause above), or put it on its own bus. Treat this as an assumption about how the
+  ECU is used.
+- **29-bit CAN IDs** do not give a per-tester source today either: §1.2, "Extended addressing (29-bit)", is out of scope.
+
 ---
 
 ## 2. RAM and Flash Footprint
