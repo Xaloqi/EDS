@@ -5,7 +5,7 @@
  *
  * ECU       : BMS_MainController
  * Version   : 1.0.0
- * Generated : 2026-12-11T09:31:38Z
+ * Generated : 2026-12-19T14:41:01Z
  *
  * PURPOSE: Per-example DTC table, exposed as an X-macro list so any
  *          translation unit that already links against this example's
@@ -66,4 +66,64 @@
     X((uint32_t)13699072UL, (uint8_t)0x41U, "Current sensor fault — sensor output out of plausibility range or open circuit") \
     X((uint32_t)12583168UL, (uint8_t)0x41U, "CAN communication loss — no frames received from VSC/BCM for > 500 ms") \
     X((uint32_t)13699328UL, (uint8_t)0x41U, "BMS internal MCU fault — watchdog reset or RAM check failure on startup")
+
+/* [Xaloqi/EDS#769] DTC snapshot / extended-data layout, as uds_init.c
+ * (Step 5.4, Xaloqi/EDS#388) registers it with dtc_data_store_set_layout();
+ * harness_ecu.c does the same. build_harness.sh sizes the pools from the two
+ * macros below. Keep in step with the block in uds_init.c.j2
+ * (tests/test_harness_dtc_layout.py compares the two). */
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include "dtc_data_store.h"
+
+#define GEN_DTC_SNAPSHOT_POOL_BYTES 108U
+#define GEN_DTC_EXTDATA_POOL_BYTES  24U
+#define GEN_HAVE_DTC_DATA_LAYOUT    1
+
+/* Snapshot DIDs, one array per dtc_snapshots entry, in record order. */
+static const uint16_t s_dtc_snap_dids_pack[4] = { 0xDB00U, 0xDB01U, 0xDD00U, 0xDE00U };
+static const uint16_t s_dtc_snap_dids_cells[4] = { 0xDC01U, 0xDC02U, 0xDC03U, 0xDC04U };
+
+/* { DTC, record number, update rule, DID count, DIDs, pool offset, data bytes } */
+static const dtc_snapshot_layout_t s_dtc_snapshot_layout[12] = {
+    { (uint32_t)0xD10100UL, (uint8_t)0x01U, DTC_SNAPSHOT_UPDATE_LATEST, (uint8_t)4U, s_dtc_snap_dids_pack, (uint16_t)0U, (uint16_t)8U },
+    { (uint32_t)0xD10100UL, (uint8_t)0x02U, DTC_SNAPSHOT_UPDATE_FIRST, (uint8_t)4U, s_dtc_snap_dids_cells, (uint16_t)9U, (uint16_t)8U },
+    { (uint32_t)0xD10200UL, (uint8_t)0x01U, DTC_SNAPSHOT_UPDATE_LATEST, (uint8_t)4U, s_dtc_snap_dids_pack, (uint16_t)18U, (uint16_t)8U },
+    { (uint32_t)0xD10200UL, (uint8_t)0x02U, DTC_SNAPSHOT_UPDATE_FIRST, (uint8_t)4U, s_dtc_snap_dids_cells, (uint16_t)27U, (uint16_t)8U },
+    { (uint32_t)0xD10300UL, (uint8_t)0x01U, DTC_SNAPSHOT_UPDATE_LATEST, (uint8_t)4U, s_dtc_snap_dids_pack, (uint16_t)36U, (uint16_t)8U },
+    { (uint32_t)0xD10400UL, (uint8_t)0x01U, DTC_SNAPSHOT_UPDATE_LATEST, (uint8_t)4U, s_dtc_snap_dids_pack, (uint16_t)45U, (uint16_t)8U },
+    { (uint32_t)0xD10500UL, (uint8_t)0x01U, DTC_SNAPSHOT_UPDATE_LATEST, (uint8_t)4U, s_dtc_snap_dids_pack, (uint16_t)54U, (uint16_t)8U },
+    { (uint32_t)0xD10600UL, (uint8_t)0x01U, DTC_SNAPSHOT_UPDATE_LATEST, (uint8_t)4U, s_dtc_snap_dids_pack, (uint16_t)63U, (uint16_t)8U },
+    { (uint32_t)0xD10700UL, (uint8_t)0x01U, DTC_SNAPSHOT_UPDATE_LATEST, (uint8_t)4U, s_dtc_snap_dids_pack, (uint16_t)72U, (uint16_t)8U },
+    { (uint32_t)0xD10800UL, (uint8_t)0x01U, DTC_SNAPSHOT_UPDATE_LATEST, (uint8_t)4U, s_dtc_snap_dids_pack, (uint16_t)81U, (uint16_t)8U },
+    { (uint32_t)0xC00100UL, (uint8_t)0x01U, DTC_SNAPSHOT_UPDATE_LATEST, (uint8_t)4U, s_dtc_snap_dids_pack, (uint16_t)90U, (uint16_t)8U },
+    { (uint32_t)0xD10900UL, (uint8_t)0x01U, DTC_SNAPSHOT_UPDATE_LATEST, (uint8_t)4U, s_dtc_snap_dids_pack, (uint16_t)99U, (uint16_t)8U },
+};
+
+/* { DTC, record number, content, pool offset, data bytes } */
+static const dtc_extdata_layout_t s_dtc_extdata_layout[12] = {
+    { (uint32_t)0xD10100UL, (uint8_t)0x01U, DTC_EXTDATA_OCCURRENCE_COUNTER, (uint16_t)0U, (uint16_t)1U },
+    { (uint32_t)0xD10100UL, (uint8_t)0x10U, DTC_EXTDATA_APP, (uint16_t)2U, (uint16_t)1U },
+    { (uint32_t)0xD10200UL, (uint8_t)0x01U, DTC_EXTDATA_OCCURRENCE_COUNTER, (uint16_t)4U, (uint16_t)1U },
+    { (uint32_t)0xD10200UL, (uint8_t)0x10U, DTC_EXTDATA_APP, (uint16_t)6U, (uint16_t)1U },
+    { (uint32_t)0xD10300UL, (uint8_t)0x01U, DTC_EXTDATA_OCCURRENCE_COUNTER, (uint16_t)8U, (uint16_t)1U },
+    { (uint32_t)0xD10400UL, (uint8_t)0x01U, DTC_EXTDATA_OCCURRENCE_COUNTER, (uint16_t)10U, (uint16_t)1U },
+    { (uint32_t)0xD10500UL, (uint8_t)0x01U, DTC_EXTDATA_OCCURRENCE_COUNTER, (uint16_t)12U, (uint16_t)1U },
+    { (uint32_t)0xD10600UL, (uint8_t)0x01U, DTC_EXTDATA_OCCURRENCE_COUNTER, (uint16_t)14U, (uint16_t)1U },
+    { (uint32_t)0xD10700UL, (uint8_t)0x01U, DTC_EXTDATA_OCCURRENCE_COUNTER, (uint16_t)16U, (uint16_t)1U },
+    { (uint32_t)0xD10800UL, (uint8_t)0x01U, DTC_EXTDATA_OCCURRENCE_COUNTER, (uint16_t)18U, (uint16_t)1U },
+    { (uint32_t)0xC00100UL, (uint8_t)0x01U, DTC_EXTDATA_OCCURRENCE_COUNTER, (uint16_t)20U, (uint16_t)1U },
+    { (uint32_t)0xD10900UL, (uint8_t)0x01U, DTC_EXTDATA_OCCURRENCE_COUNTER, (uint16_t)22U, (uint16_t)1U },
+};
+
+static const dtc_data_store_layout_t s_dtc_data_layout = {
+    .snapshots         = s_dtc_snapshot_layout,
+    .snapshot_count    = (uint16_t)12U,
+    .snapshots_persist = true,
+    .extdata           = s_dtc_extdata_layout,
+    .extdata_count     = (uint16_t)12U,
+    .extdata_persist   = true,
+};
 #endif /* DTC_CONFIG_H */
