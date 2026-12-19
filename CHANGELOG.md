@@ -50,6 +50,10 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **The generated simulator (`conftest.py`) models the DTC snapshot / extended-data records of the layout** (Refs #769). `19 04` / `19 06`
+  accept a record the DTC's layout gives it (answering the DTCAndStatusRecord alone, nothing is ever stored in the model), and
+  `19 16` / `19 1A` answer as `service_0x19.c` does with the layout. They answered NRC 0x31 / 0x12 before, which was what a
+  harness without the layout answered too. Generated copies regenerated from the toolchain's templates.
 - **`build_dtc_config_context()` hands `dtc_data` to `dtc_config.h`**, the DTC snapshot / extended-data layout that `uds_init.c`
   already gets from the same builder. The Professional host harness can then register it, so `19 04` / `19 06` / `19 16` /
   `19 1A` on a harness build answer as the generated ECU does `build_harness.sh` sizes the two pools from the macros that `dtc_config.h` then carries, so the store is enabled in the
