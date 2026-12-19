@@ -58,6 +58,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **CI cross-checks the ODX export with odx-rs** (`scripts/odx_rs_validate.py`, job "ODX export cross-check (odx-rs)", not a required check; on a PR only when it touches the ODX export or the examples, plus weekly against the latest odx-rs): `odx validate --strict` on the PDX of every example, 0 findings. odx-rs applies its own partial subset of the ISO 22901-1 checker rules and does not run the schema; it overlaps our 20 rules on 14 and checks others. Not a schema validation.
+
 - **The ODX export is checked against the ISO 22901-1 Annex B checker rules it can break** (`tests/odx_checker_rules.py`,
   `tests/test_odx_checker_rules.py`): 20 rules about the elements the export emits (data object and DTC-DOP types, compu methods,
   limits, short-name uniqueness, state charts, SNREFs and others), each with a mutation case, run over the PDX of every example (no

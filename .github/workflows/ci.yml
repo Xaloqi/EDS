@@ -278,6 +278,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       runtime: ${{ steps.filter.outputs.runtime }}
+      odx: ${{ steps.filter.outputs.odx }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -289,10 +290,17 @@ jobs:
           HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           if [ "$EVENT" != "pull_request" ]; then
-            echo "runtime=true" >> "$GITHUB_OUTPUT"; exit 0
+            echo "runtime=true" >> "$GITHUB_OUTPUT"
+            echo "odx=true" >> "$GITHUB_OUTPUT"; exit 0
           fi
           git diff --name-only "$BASE...$HEAD" > changed.txt
           cat changed.txt
+          # ODX cross-check: only what changes an exported PDX or how it is checked.
+          if grep -E -q '^(tools/(odx_export|codegen|config_parser)\.py$|tools/requirements-odx\.txt$|schema/|scripts/odx_rs_validate\.py$|tests/(test_)?odx_|examples/|\.github/workflows/ci\.yml$)' changed.txt; then
+            echo "odx=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "odx=false" >> "$GITHUB_OUTPUT"
+          fi
           if grep -E -q '^(core/|transport/|platform/|boards/|cmake/|examples/(robot_joint_controller_ecu|robot_arm_three_joints|bms_ecu|canfd_ecu|basic_ecu|basic_ecu_doip|dual_transport_ecu|common)/|scripts/(smoke_|e2e_)[a-z0-9_]+\.py$|Kconfig$|west\.yml$|\.github/workflows/ci\.yml$)' changed.txt; then
             echo "runtime=true" >> "$GITHUB_OUTPUT"
           else
@@ -4638,6 +4646,45 @@ jobs:
           grep -q "ALL ${HARNESS_FLOOR} HARNESS TESTS PASSED" /tmp/harness_output.txt \
             || (echo "ERROR: Expected ALL ${HARNESS_FLOOR} HARNESS TESTS PASSED (declared floor) — got a different count or a failure" && exit 1)
           echo "PASS: executed >= declared floor of ${HARNESS_FLOOR} harness tests"
+
+  # ---------------------------------------------------------------------------
+  # ODX export cross-check with odx-rs (partial ISO 22901-1 profile, MIT).
+  # `odx validate --strict` on the PDX of every example. Not a schema
+  # validation (odx-rs does not run the Annex C XSD); it complements
+  # tests/test_odx_checker_rules.py. Not a required check: a young tool, so a
+  # change on its side must not block a merge.
+  # When it runs: on a PR only if the PR touches what feeds or checks the PDX
+  # (see `changes`), and weekly (`schedule`) / on demand. A PR and a manual run
+  # use the pinned version, so a red PR is always ours. The weekly run installs
+  # the LATEST odx-rs and latest odxtools, which is what catches an upstream
+  # change in strictness; a red weekly run is a prompt to look, not to block.
+  # ---------------------------------------------------------------------------
+  odx-rs-crosscheck:
+    name: "ODX export cross-check (odx-rs)"
+    needs: changes
+    runs-on: ubuntu-22.04
+    if: >-
+      github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request' && needs.changes.outputs.odx == 'true')
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Python dependencies
+        run: pip install pyyaml jinja2 -r tools/requirements-odx.txt
+
+      - name: Install odx-rs (pinned on PR / manual, latest on the weekly run)
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT" = "schedule" ]; then
+            cargo install odx-rs --locked
+          else
+            cargo install odx-rs --locked --version 0.39.0
+          fi
+          odx --version
+
+      - name: odx validate --strict on every example's PDX
+        run: python3 scripts/odx_rs_validate.py
 
   # ---------------------------------------------------------------------------
   # [#296] The canonical ADR-005 runner, in CI at last.
