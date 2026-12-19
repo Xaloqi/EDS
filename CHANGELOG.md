@@ -10,6 +10,14 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- **The DoIP protocol version is a build option** (`CONFIG_EDS_DOIP_PROTOCOL_VERSION`, or `-DEDS_DOIP_PROTOCOL_VERSION=n`): 2 (default, what
+  EDS has always sent), 3 or 4 (ISO 13400-2 Table 16: 2012, 2019, 2019/Amd1 and 2025). The server supports exactly that one version
+  (DoIP-195): every response and announcement carries it, and a header with another version is refused as an incorrect pattern (NACK
+  0x00, socket closed on TCP), as before; only a vehicle identification request may carry 0xFF. The default build changes nothing on
+  the wire. The server does not accept a second version on receive and does not answer in the tester's version, as the standard
+  allows one version only. Tests: `test_doip_protocol_version.c` (built with version 4), `scripts/doip_version_probe.py` (native_sim,
+  TCP and UDP, versions 2 and 4). (#777)
+
 - **DoIP answers the way ISO 13400-2:2025 says in five places.** A tester or test tool keyed to the old numbers sees different codes.
   - **Diagnostic message NACK codes were one too high** (Table 26, DoIP-070 to DoIP-073): invalid source address is now 0x02 (was
     0x03), unknown target 0x03 (0x04), message too large 0x04 (0x05), out of memory 0x05 (0x06), target unreachable 0x06 (0x07).

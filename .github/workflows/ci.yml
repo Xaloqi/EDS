@@ -359,8 +359,8 @@ jobs:
         run: |
           result=$(bash build_tests.sh 2>&1 | tail -3)
           echo "$result"
-          echo "$result" | grep -q "76 passed, 0 failed" || \
-            (echo "ERROR: Expected '76 passed, 0 failed'" && exit 1)
+          echo "$result" | grep -q "77 passed, 0 failed" || \
+            (echo "ERROR: Expected '77 passed, 0 failed'" && exit 1)
 
       # [#119] Prose-side counterpart of the step above. The step above keeps
       # this workflow honest about the module count; nothing used to keep the
@@ -4302,6 +4302,22 @@ jobs:
       # newcomer takes over. Same TAP as the step above.
       - name: Alive check on contention, two testers over the TAP (EDS#409)
         run: python3 scripts/doip_alive_check_probe.py build-zeth-on/zephyr/zephyr.exe
+
+      # [EDS#777] One protocol version per server (ISO 13400-2 DoIP-195): the
+      # default 0x02 and CONFIG_EDS_DOIP_PROTOCOL_VERSION=4. The probe checks
+      # the answers carry it and that the other listed versions are refused
+      # with NACK 0x00 (TCP: socket closed). Same TAP as the steps above.
+      - name: Protocol version probe, 0x02 and 0x04 (EDS#777)
+        run: |
+          C="${GITHUB_WORKSPACE}/examples/basic_ecu_doip/boards/native_sim"
+          west build -b native_sim examples/basic_ecu_doip -p always -d build-zeth-v4 -- \
+            "-DEXTRA_CONF_FILE=$C/native_sim_doip.conf;$C/native_sim_doip_realzeth.conf" \
+            -DDIAG_SKIP_CODEGEN=ON -DZEPHYR_TOOLCHAIN_VARIANT=host -DCONFIG_EDS_DOIP_PROTOCOL_VERSION=4
+          grep -q "^CONFIG_EDS_DOIP_PROTOCOL_VERSION=4" build-zeth-v4/zephyr/.config
+          python3 scripts/doip_version_probe.py build-zeth-on/zephyr/zephyr.exe 2
+          python3 scripts/doip_version_probe.py build-zeth-v4/zephyr/zephyr.exe 4
+        env:
+          ZEPHYR_BASE: ${{ env.ZEPHYR_BASE }}
 
       - name: Upload ECU binary artifact
         uses: actions/upload-artifact@v4
