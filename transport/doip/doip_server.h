@@ -65,11 +65,27 @@ extern "C" {
  * Symmetric with xaloqi-tester transport/doip.py — do not change values.
  * ========================================================================== */
 
-/** Protocol version byte. 0x02 is the ISO 13400-2:2012 value (2019 is 0x03),
- * what EDS has always sent and what testers default to; parsing and the
- * message layout follow the 2019 text. [EDS#571] */
-#define DOIP_VERSION            (0x02U)
-#define DOIP_VERSION_INV        (0xFDU)  /**< Inverse byte (0xFF XOR 0x02). */
+/** Protocol version byte, the one version this server supports (ISO 13400-2
+ * Table 16, DoIP-195: exactly one, used in every response and announcement).
+ * 0x02 (the 2012 edition) is what EDS has always sent and what testers
+ * default to, so it stays the default; 0x03 (2019) and 0x04 (2019/Amd1 and
+ * 2025) are selected with CONFIG_EDS_DOIP_PROTOCOL_VERSION (Zephyr) or
+ * -DEDS_DOIP_PROTOCOL_VERSION=n (other builds). A header carrying any other
+ * version is answered as an incorrect pattern (Figure 16): NACK 0x00 and the
+ * socket closed on TCP, NACK 0x00 on UDP. Only a vehicle identification
+ * request may carry 0xFF. Parsing and the message layout follow the 2019
+ * text. [EDS#571, EDS#777] */
+#if defined(CONFIG_EDS_DOIP_PROTOCOL_VERSION) && !defined(EDS_DOIP_PROTOCOL_VERSION)
+#define EDS_DOIP_PROTOCOL_VERSION CONFIG_EDS_DOIP_PROTOCOL_VERSION
+#endif
+#ifndef EDS_DOIP_PROTOCOL_VERSION
+#define EDS_DOIP_PROTOCOL_VERSION 2
+#endif
+#if (EDS_DOIP_PROTOCOL_VERSION < 2) || (EDS_DOIP_PROTOCOL_VERSION > 4)
+#error "EDS_DOIP_PROTOCOL_VERSION must be 2, 3 or 4 (ISO 13400-2 Table 16)"
+#endif
+#define DOIP_VERSION            ((uint8_t)EDS_DOIP_PROTOCOL_VERSION)
+#define DOIP_VERSION_INV        ((uint8_t)(0xFFU ^ (uint8_t)EDS_DOIP_PROTOCOL_VERSION)) /**< Inverse byte. */
 #define DOIP_HEADER_LEN         (8U)     /**< Generic header size in bytes. */
 #define DOIP_PORT               (13400U) /**< Standard TCP port (ISO 13400). */
 

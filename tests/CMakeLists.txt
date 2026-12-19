@@ -712,6 +712,14 @@ add_diag_test(test_doip_lifecycle
         "${TEST_UNIT_DIR}/test_doip_lifecycle.c"
 )
 
+# [EDS#777] The one DoIP protocol version is a build option; this build uses 0x04.
+add_diag_test(test_doip_protocol_version
+    SOURCES
+        "${TEST_UNIT_DIR}/test_doip_protocol_version.c"
+    DEFINES
+        EDS_DOIP_PROTOCOL_VERSION=4
+)
+
 # [EDS#392] Vehicle discovery over UDP.
 add_diag_test(test_doip_discovery
     SOURCES

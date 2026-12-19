@@ -53,6 +53,19 @@ config EDS_DOIP_DISCOVERY
 	  only the announcements, use eds_doip_set_discovery() (YAML:
 	  ecu.doip.discovery.enabled / .announce).
 
+config EDS_DOIP_PROTOCOL_VERSION
+	int "DoIP protocol version byte the server supports (2, 3 or 4)"
+	default 2
+	range 2 4
+	help
+	  ISO 13400-2 Table 16: 2 = 2012 edition, 3 = 2019, 4 = 2019/Amd1 and
+	  2025. DoIP-195: a server supports exactly one version and uses it in
+	  every response and announcement. A header with another version is
+	  refused as an incorrect pattern (NACK 0x00, socket closed on TCP);
+	  only vehicle identification requests may carry 0xFF. The default
+	  stays 2, what EDS has always sent and testers default to. Change it
+	  only when every tester on the network sends the new value.
+
 config EDS_DOIP_EXAMPLE_NET_IF_MTU
 	int "basic_ecu_doip: network interface MTU to set before the DoIP server starts"
 	default 0

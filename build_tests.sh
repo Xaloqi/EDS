@@ -246,6 +246,11 @@ extra_flags_for_test() {
             # test module compiles against the fail-closed default.
             echo "-DUDS_ACL_ALLOW_UNLISTED_SERVICES=1"
             ;;
+        test_doip_protocol_version)
+            # [EDS#777] The non-default DoIP protocol version (0x04, the 2025
+            # edition); every other DoIP module runs at the default 0x02.
+            echo "-DEDS_DOIP_PROTOCOL_VERSION=4"
+            ;;
         test_service_0x29)
             # [EDS#52 A3] SID 0x29 is compiled in only with EDS_AUTH_ENABLED
             # (CONFIG_EDS_AUTH). The default archive has no 0x29 and
@@ -448,6 +453,9 @@ TESTS=(
     # itself (inactivity bounds, the EDS#193/#218 guards at loop level,
     # supervision check-in) -- the two modules above never enter the loop.
     test_doip_lifecycle
+    # [EDS#777] The one DoIP protocol version is a build option; this module
+    # is built with version 4 (see extra_flags_for_test).
+    test_doip_protocol_version
     # [EDS#392] Vehicle discovery over UDP: datagram handling byte-exact,
     # and the server loop's announcements, opt-outs and UDP wakes.
     test_doip_discovery

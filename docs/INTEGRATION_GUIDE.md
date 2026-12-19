@@ -1563,6 +1563,14 @@ only). At build time, compiling the UDP code out: `CONFIG_EDS_DOIP_DISCOVERY=n` 
 `-DEDS_DOIP_DISCOVERY=0` (FreeRTOS). Compiled out, the server makes exactly the socket
 calls it made before EDS#392.
 
+**Protocol version.** The server supports one DoIP protocol version, 0x02 by default (the 2012
+edition, what testers default to). `CONFIG_EDS_DOIP_PROTOCOL_VERSION` (Zephyr) or
+`-DEDS_DOIP_PROTOCOL_VERSION=n` (FreeRTOS) selects 3 (2019) or 4 (2019/Amd1, 2025) for a network
+whose testers send it. All responses and announcements carry that version; a header with any other
+version is answered with a generic header NACK 0x00 and, on TCP, the socket is closed. Only vehicle
+identification requests may carry 0xFF. Change it only when every tester on the network sends the
+new value (ISO 13400-2 DoIP-195).
+
 **What it exposes, and the bounds.** Discovery answers anyone on the segment, without
 authentication: the VIN, logical address, MAC and whether a tester holds the slot. A reply
 is about 5× its request, so replies (NACKs included) are capped at 16 per second
