@@ -17,6 +17,14 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   functionally addressed `22 F1 86` from a non-owner stays unanswered. Tests: `test_uds_server.c` TC-SRV-OWN-009 to 011;
   `scripts/smoke_dual_transport_ecu.py` (ownership phase, and a phase that polls `22 F1 86` once a second past S3).
   (Refs #757)
+- **The generated `did_safe_write_<name>()` wrappers run the 0x2E handler's order** (ISO 14229-1:2026 Figure 27): NULL,
+  DID and session, length, security, value, callback. They ran security before length, so a caller with a locked DID and
+  a wrong length got `UDS_STATUS_ERR_SEC_NOT_UNLOCKED` and a `security_check_violations` count; it now gets
+  `UDS_STATUS_ERR_INVALID_PARAM` and `bounds_check_violations`, as a tester gets 0x13. Nothing in the examples or in ZRE
+  calls a write wrapper, so no example behaves differently; application code that calls one and tells the two errors
+  apart is affected. Changed in `tools/codegen.py` (the built-in generator) and in the toolchain's template; all 19
+  examples' `generated/did_safety_wrappers.c` regenerated (the write function's check order and a comment, nothing
+  else). `docs/Safety_Model.md` §5 no longer has an exception. Tests: `test_did_safety_wrappers.c` tc023 to tc025. (#763)
 
 ### Added
 
