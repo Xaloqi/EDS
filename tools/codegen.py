@@ -942,9 +942,14 @@ def validate_config(cfg: Dict[str, Any]) -> None:
             if raw is not None:
                 val = _parse_can_id(raw, f"can.{field}")
                 if val > CAN_ID_11BIT_MAX:
-                    _warn(
-                        f"can.{field} = {raw} ({val}) is a 29-bit extended CAN ID. "
-                        "Ensure the CAN controller is configured for extended addressing."
+                    # [EDS#766] Refused until real 29-bit support exists: ISO-TP
+                    # never sets the extended-ID flag on a frame it sends, so the
+                    # ECU would build and then answer nothing.
+                    _fatal(
+                        f"VALIDATION: can.{field} = {raw} is a 29-bit CAN ID. "
+                        "29-bit CAN IDs are not supported: INTEGRATION_GUIDE §1.2 "
+                        "(Extended addressing, out of scope). Use an 11-bit ID "
+                        "(0x000-0x7FF)."
                     )
         rx = can_cfg.get("rx_can_id")
         tx = can_cfg.get("tx_can_id")
@@ -3586,6 +3591,8 @@ def _write_safety_fallback(
             " *   4. Checks buffer length against DID data_length (REQ-SAFE-006)",
             " *      and, on write, the value against write_range (REQ-SAFE-008).",
             " *   5. Invokes the DID read/write callback.",
+            " *   A write runs the 0x2E handler's order (ISO 14229-1:2026 Figure 27, EDS#763):",
+            " *   NULL, DID + session, length, security, value, callback.",
             " * ================================================================ */",
             "",
         ]
@@ -3635,9 +3642,14 @@ def _write_safety_fallback(
                     "    UDS_SAFETY_RETURN_IF_ERR(uds_safety_check_null_ptr(security_ctx, \"security_ctx\"));",
                     "    UDS_SAFETY_RETURN_IF_ERR(uds_safety_check_null_ptr(buf,          \"buf\"));",
                     f"    UDS_SAFETY_RETURN_IF_ERR(uds_safety_find_did({did_id_u}, &entry));",
+                    "    /* [EDS#763] The 0x2E handler's order: session, length, security, value. */",
+                    "#if UDS_SAFETY_ENABLE_SESSION_CHECKS",
+                    "    UDS_SAFETY_RETURN_IF_ERR(uds_safety_validate_session(",
+                    "        session_ctx, (uds_session_type_t)entry->min_session));",
+                    "#endif",
+                    "    UDS_SAFETY_RETURN_IF_ERR(uds_safety_check_write_data_length(entry, len));",
                     "    UDS_SAFETY_RETURN_IF_ERR(uds_safety_validate_did_access(",
                     "        entry, session_ctx, security_ctx, UDS_SAFETY_ACCESS_WRITE));",
-                    "    UDS_SAFETY_RETURN_IF_ERR(uds_safety_check_write_data_length(entry, len));",
                     "    UDS_SAFETY_RETURN_IF_ERR(uds_safety_check_write_range(entry, buf, len));",
                     "",
                     f"    return did_write_{c_name}(buf, len);",

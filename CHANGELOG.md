@@ -8,6 +8,40 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ---
 ## [Unreleased]
 
+### Changed
+
+- **A tester that does not own the session can read which one is active.** A physically addressed request that is
+  exactly `22 F1 86`, from a source that does not own the session (DoIP while CAN owns it, or CAN while DoIP owns it), is
+  answered `62 F1 86 <session>` instead of `7F 22 21`. It changes no state, does not restart S3 (the owner's session still
+  runs out when the owner goes silent) and counts as a request. Everything else from a non-owner stays `7F sid 21`, and a
+  functionally addressed `22 F1 86` from a non-owner stays unanswered. Tests: `test_uds_server.c` TC-SRV-OWN-009 to 011;
+  `scripts/smoke_dual_transport_ecu.py` (ownership phase, and a phase that polls `22 F1 86` once a second past S3).
+  (Refs #757)
+- **The generated `did_safe_write_<name>()` wrappers run the 0x2E handler's order** (ISO 14229-1:2026 Figure 27): NULL,
+  DID and session, length, security, value, callback. They ran security before length, so a caller with a locked DID and
+  a wrong length got `UDS_STATUS_ERR_SEC_NOT_UNLOCKED` and a `security_check_violations` count; it now gets
+  `UDS_STATUS_ERR_INVALID_PARAM` and `bounds_check_violations`, as a tester gets 0x13. Nothing in the examples or in ZRE
+  calls a write wrapper, so no example behaves differently; application code that calls one and tells the two errors
+  apart is affected. Changed in `tools/codegen.py` (the built-in generator) and in the toolchain's template; all 19
+  examples' `generated/did_safety_wrappers.c` regenerated (the write function's check order and a comment, nothing
+  else). `docs/Safety_Model.md` §5 no longer has an exception. Tests: `test_did_safety_wrappers.c` tc023 to tc025. (#763)
+
+### Added
+
+- **`docs/INTEGRATION_GUIDE.md` §1.5, Several testers on one CAN bus**: one session per ECU on CAN, every recognised
+  request restarts S3 (negatively answered and functional ones too, measured), and how a monitor stays out of a
+  workshop tester's session. The same in the `uds_server.h` sources comment. Text only. (Refs #757)
+
+### Fixed
+
+- **`codegen.py` refuses a CAN ID above 0x7FF** ("29-bit CAN IDs are not supported: INTEGRATION_GUIDE §1.2") for
+  `can.rx_can_id`, `tx_can_id`, `functional_rx_can_id` and `periodic_tx_can_id`. It used to print a warning that read as
+  if a controller setting would make it work, and the ECU then answered nothing (ISO-TP never sets the extended-ID flag
+  on a frame it sends, and the Zephyr port installs standard-ID filters). The description keeps its
+  `request_id_extended`/`response_id_extended` flags, always false until 29-bit is supported. (#766)
+- **`10 04 00` on an ECU without the safety-system session answers 0x12, like `10 04`** (it answered 0x13, because the
+  exact-length check of #722 ran before the session check). A supported `10 04 00` is still 0x13. (#767)
+
 ## [1.35.0] — 2026-12-13
 
 ### Added

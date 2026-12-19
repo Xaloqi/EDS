@@ -28,6 +28,8 @@
  *   4. Checks buffer length against DID data_length (REQ-SAFE-006) and,
  *      on write, the value against the DID's write_range (REQ-SAFE-008).
  *   5. Invokes the DID read/write callback.
+ *   A write runs the 0x2E handler's order (ISO 14229-1:2026 Figure 27, EDS#763):
+ *   NULL, DID + session, length, security, value, callback.
  * STANDARD: MISRA C:2012 alignment intended.
  * =============================================================================
  */

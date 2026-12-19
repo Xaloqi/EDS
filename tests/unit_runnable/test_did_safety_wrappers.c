@@ -46,6 +46,7 @@
  *   TC-WRAP-020  EXTENDED, sec unlocked → OK
  *   TC-WRAP-021  EXTENDED, unlocked, len != 11 → ERR_INVALID_PARAM
  *   TC-WRAP-022  Write then read confirms data stored
+ *   TC-WRAP-023..025  one write order: session, length, security [EDS#763]
  *
  * FRAMEWORK: Zephyr Ztest
  * =============================================================================
@@ -428,6 +429,60 @@ ZTEST(test_did_safety_wrappers, tc021_spare_write_wrong_len)
 }
 
 /**
+ * TC-WRAP-023: EXTENDED, security LOCKED, len != 11 -> ERR_INVALID_PARAM and
+ * bounds_check_violations, as the 0x2E handler answers 0x13 for the same
+ * request [EDS#763]. One order on a write: session, length, security.
+ */
+ZTEST(test_did_safety_wrappers, tc023_locked_wrong_len_is_a_length_error)
+{
+    stack_init();
+    go_extended();
+
+    uint8_t buf[12] = { 0 };
+    uds_status_t rc = did_safe_write_vehicle_manufacturer_spare_part_number(
+        &g_sess, &g_sec, buf, 10U);
+
+    zassert_equal(rc, UDS_STATUS_ERR_INVALID_PARAM,
+                  "wrong length is checked before security [EDS#763]");
+    zassert_equal(uds_safety_get_ctx()->bounds_check_violations, 1U, "bounds counter");
+    zassert_equal(uds_safety_get_ctx()->security_check_violations, 0U, "security counter untouched");
+}
+
+/**
+ * TC-WRAP-024: EXTENDED, LOCKED, right length -> ERR_SEC_NOT_UNLOCKED and
+ * security_check_violations (the control for tc023).
+ */
+ZTEST(test_did_safety_wrappers, tc024_locked_right_len_is_a_security_error)
+{
+    stack_init();
+    go_extended();
+
+    uint8_t buf[11] = { 0 };
+    uds_status_t rc = did_safe_write_vehicle_manufacturer_spare_part_number(
+        &g_sess, &g_sec, buf, 11U);
+
+    zassert_equal(rc, UDS_STATUS_ERR_SEC_NOT_UNLOCKED, "locked");
+    zassert_equal(uds_safety_get_ctx()->security_check_violations, 1U, "security counter");
+    zassert_equal(uds_safety_get_ctx()->bounds_check_violations, 0U, "bounds counter untouched");
+}
+
+/**
+ * TC-WRAP-025: DEFAULT session, wrong length -> the session error: the DID is
+ * checked for the active session before the length, as in the handler.
+ */
+ZTEST(test_did_safety_wrappers, tc025_default_session_wrong_len_is_a_session_error)
+{
+    stack_init();   /* DEFAULT */
+
+    uint8_t buf[12] = { 0 };
+    uds_status_t rc = did_safe_write_vehicle_manufacturer_spare_part_number(
+        &g_sess, &g_sec, buf, 10U);
+
+    zassert_equal(rc, UDS_STATUS_ERR_SESSION_INVALID, "session before length");
+    zassert_equal(uds_safety_get_ctx()->bounds_check_violations, 0U, "bounds counter untouched");
+}
+
+/**
  * TC-WRAP-022: Write 11 bytes → read back confirms same data stored.
  */
 ZTEST(test_did_safety_wrappers, tc022_write_then_read_back)
@@ -480,6 +535,9 @@ extern void test_did_safety_wrappers__tc019_spare_write_not_unlocked(void);
 extern void test_did_safety_wrappers__tc020_spare_write_ok(void);
 extern void test_did_safety_wrappers__tc021_spare_write_wrong_len(void);
 extern void test_did_safety_wrappers__tc022_write_then_read_back(void);
+extern void test_did_safety_wrappers__tc023_locked_wrong_len_is_a_length_error(void);
+extern void test_did_safety_wrappers__tc024_locked_right_len_is_a_security_error(void);
+extern void test_did_safety_wrappers__tc025_default_session_wrong_len_is_a_session_error(void);
 
 void run_all_tests(void)
 {
@@ -505,4 +563,7 @@ void run_all_tests(void)
     RUN_TEST(test_did_safety_wrappers__tc020_spare_write_ok);
     RUN_TEST(test_did_safety_wrappers__tc021_spare_write_wrong_len);
     RUN_TEST(test_did_safety_wrappers__tc022_write_then_read_back);
+    RUN_TEST(test_did_safety_wrappers__tc023_locked_wrong_len_is_a_length_error);
+    RUN_TEST(test_did_safety_wrappers__tc024_locked_right_len_is_a_security_error);
+    RUN_TEST(test_did_safety_wrappers__tc025_default_session_wrong_len_is_a_session_error);
 }

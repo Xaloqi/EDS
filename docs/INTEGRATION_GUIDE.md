@@ -85,7 +85,7 @@ The following table covers every service defined in ISO 14229-1:2020. "Implement
 | Periodic messages (SID 0x2A, ISO 14229-3:2022 §8.5) | **Implemented, needs a CAN ID** | Periodic data is a UUDT frame `[pDID, data]` (no PCI, no 0x6A; at most 8 bytes on classic CAN, up to TX_DL (64) as one CAN FD frame on an FD channel (`can.fd`), so a periodic DID's record may be TX_DL - 1 bytes, DLC rounded up to a valid FD length and padded) on its own CAN ID, written to the driver without ISO-TP: drain `uds_periodic_pop_due()` into `isotp_transmit_uudt()` (the examples do). Set `can.periodic_tx_can_id` (becomes `isotp_cfg_t.periodic_tx_can_id` and `uds_periodic_set_tx_can_id()`); **there is no default**: without it 0x2A answers NRC 0x22 to a subscription, and codegen refuses a 0xF2xx DID in a config without it. |
 | Functional addressing (ISO 14229-1:2026 §7.7) | **Implemented, opt-in** | Set `isotp_cfg_t.functional_rx_can_id` (0x7DF) and, in the ISO-TP rx callback, pass `isotp_get_rx_addressing()` to `uds_server_process_request_ex()`. Functional requests then get no NRC 0x11/0x12/0x31/0x7E/0x7F (Table 4); a functional Single Frame such as the `3E 80` keep-alive no longer aborts a physical multi-frame reception (§7.7.6); a functional FF/CF/FC is ignored. Default 0: behaviour unchanged. The bundled FreeRTOS poll task is already wired. |
 | Receive validation (ISO 15765-2:2024 §9.6) | **Implemented** | Ignored without an FC: FF with CAN_DL < 8, FF_DL below FF_DLmin, escape FF with FF_DL <= 4095. A CF shorter than RX_DL is ignored unless it is the last one and carries every remaining byte. Classic CAN SF must be padded (CAN_DL 8) or optimised (CAN_DL = SF_DL + 1); `CONFIG_ISOTP_RX_PADDING_MODE` / `ISOTP_RX_PADDING_MODE` narrows this to one form. The escape FF is accepted on Classic CAN too (FF_DL > buffer → FC.Overflow). |
-| Extended addressing (29-bit) | **Out of scope** | `is_extended_id` field exists in `uds_can_frame_t` but 29-bit addressing is not tested and not officially supported. |
+| Extended addressing (29-bit) | **Out of scope** | `is_extended_id` field exists in `uds_can_frame_t` but 29-bit addressing is not tested and not officially supported: ISO-TP never sets the flag on a frame it sends, and the Zephyr port installs standard-ID filters, so an ECU configured with one would answer nothing. `codegen.py` refuses a CAN ID above 0x7FF (EDS#766). |
 | Mixed addressing | **Out of scope** | — |
 | CAN FD (ISO 15765-2 §9.8) | **Implemented** | YAML `can.fd: true` (optional `can.fd_tx_dl`, default 64; `can.fd_brs`, default false); build with `ISOTP_ENABLE_CAN_FD=1` and, on Zephyr, `CONFIG_CAN_FD_MODE=y` (the generated `uds_init.c` refuses to build without the first). On an FD channel **every** frame the ECU sends is a CAN FD frame: SF up to 7 bytes with the 4-bit PCI, 8..TX_DL-2 bytes as an escape SF, longer messages as FF + CFs of TX_DL bytes, the last CF padded to the next valid FD length, the Flow Control too (a receiver bound to CAN FD, e.g. Linux can-isotp with an MTU-72 socket, ignores classic frames). BRS (`fd_brs`) sets the bit rate switch on every frame; the data bit rate is the board's (Zephyr devicetree `bus-speed-data`). Reception follows the sender's RX_DL either way. Hand-written integrations: `isotp_cfg_t.use_fd`, `.tx_dl`, `.brs`. Interop with Linux can-isotp in both directions is a CI job (`examples/canfd_ecu`, EDS#557). **This is a transport-layer limit only** — the UDS application-layer buffer (`uds_msg_buf_t` in `core/uds_types.h`, `data[UDS_MAX_PAYLOAD_LEN]` + `uint16_t length`) is still capped at 4095 data bytes regardless of what CAN FD ISO-TP can reassemble underneath; see "Max PDU length" below. |
 | Max PDU length | **4095 bytes** | Defined by `UDS_MAX_PAYLOAD_LEN` in `core/uds_types.h`. Reducible at compile time to save RAM (see §2). |
@@ -187,6 +187,27 @@ The following table covers every service defined in ISO 14229-1:2020. "Implement
     failsafe reaction, and neither must a snapshot. The capture runs after your monitor has decided; keep the failsafe
     path on its own monitor status.
 - **SID 0x19/0x55 — reportWWHOBDDTCWithPermanentStatus (EDS#602).** Declare the ECU's FunctionalGroupIdentifier in `diagnostics_config.yaml` with `wwh_obd: { functional_group: "0x33" }` (a byte, `0x00`-`0xFE`; the values are defined in ISO 14229-1 Annex D.5). `uds_generated_init()` passes it to `dtc_database_set_functional_group()`. `19 55 <group>` then reports the same permanent DTCs as 0x15, with the group, the availability mask and DTCFormatIdentifier 0x04; any other group is NRC 0x31. Without the key, 0x55 is NRC 0x12. A declared group also makes 0x01 and 0x07 report DTCFormatIdentifier 0x04, because a server reports one format. One group per ECU; per-DTC groups are not supported.
+
+### 1.5 Several testers on one CAN bus
+
+An 11-bit request/response pair carries no tester identity, so on CAN there is one session per ECU, not one per
+tester. Every request goes to the server as source 0, and the session ownership rule of EDS#197 (§5b.2a) never
+applies between two CAN testers.
+
+- **Every recognised request restarts S3**, from whichever tester sent it: a negative answer (an unknown DID, a service
+  refused in the session) restarts it, and so does a functionally addressed one. The restart happens before the access
+  check. Measured on `dual_transport_ecu` (native_sim, S3 = 5000 ms, CAN on a vcan): a second tester that polled
+  `22 F1 90` every 2 s, an unknown DID every 2 s, or `22 F1 90` on 0x7DF every 2 s kept a first tester's extended session
+  open for as long as it kept polling. This describes EDS's behaviour only; it is not a statement about the standard.
+- **A monitor that must not hold a session open** reads `22 F1 86` first in every cycle. When the answer is not `01`
+  (default session), it sends nothing else for S3 + 1 s. The ROS 2 bridge does this. `22 F1 86` is answered in every
+  session without SecurityAccess, and a request that is exactly `22 F1 86` does not restart S3 when it comes from a
+  source that does not own the session (CAN and DoIP on one ECU, §5b.2a). On a CAN-only ECU it is one more request on
+  the same session, so it does restart S3: the pause is what keeps the owner's session free to run out.
+- **Keeping a second tester from holding a workshop session open** is the integrator's job today: keep a monitor
+  silent while a session is open (the pause above), or put it on its own bus. Treat this as an assumption about how the
+  ECU is used.
+- **29-bit CAN IDs** do not give a per-tester source today either: §1.2, "Extended addressing (29-bit)", is out of scope.
 
 ---
 
@@ -1845,7 +1866,7 @@ template), with no timestamp: two runs over one config and one codegen version a
 |---|---|
 | `description_version` | Semver of the format: `1.0.0` to start, `1.1.0` adds `services` and the stack's own DIDs. A minor version adds optional keys, a major version removes or re-types one. Readers of a 1.x file ignore keys they do not know. It is not the EDS version |
 | `generator`, `ecu` | Codegen version; `metadata` of the YAML |
-| `transport` | `kind` (`can`, `doip`, `both`); `can`: request, response, functional and periodic IDs, 29-bit flags, CAN FD; `doip`: logical and source address, port, discovery |
+| `transport` | `kind` (`can`, `doip`, `both`); `can`: request, response, functional and periodic IDs, 29-bit flags (always false: codegen refuses a 29-bit ID, §1.2), CAN FD; `doip`: logical and source address, port, discovery |
 | `timing` | P2, P2\*, S3 in ms |
 | `sessions`, `security_levels`, `authentication` | The sessions on offer; the 0x27 levels the config uses, with their seed and key sub-functions; the SID 0x29 roles |
 | `dids` | Id, name, length, access, session, security levels, `io_control`, `write_range`, and `encoding` when the YAML has one. Since 1.1.0 also the DIDs the stack serves itself, marked `served_by: "stack"` (§7b.4) |

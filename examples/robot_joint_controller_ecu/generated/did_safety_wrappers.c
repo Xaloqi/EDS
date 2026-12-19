@@ -28,6 +28,8 @@
  *   4. Checks buffer length against DID data_length (REQ-SAFE-006) and,
  *      on write, the value against the DID's write_range (REQ-SAFE-008).
  *   5. Invokes the DID read/write callback.
+ *   A write runs the 0x2E handler's order (ISO 14229-1:2026 Figure 27, EDS#763):
+ *   NULL, DID + session, length, security, value, callback.
  * STANDARD: MISRA C:2012 alignment intended.
  * =============================================================================
  */
@@ -444,13 +446,22 @@ uds_status_t did_safe_write_axis0positionoffset(
     /* Step 2 — DID lookup (REQ-SAFE-001) */
     UDS_SAFETY_RETURN_IF_ERR(uds_safety_find_did((uint16_t)40976U, &entry));
 
-    /* Step 3 — Session + security access validation (REQ-SAFE-002/003) */
+    /* Step 2b — The DID is available in the active session (REQ-SAFE-002),
+     * before the length, as the 0x2E handler orders it (EDS#763) */
+#if UDS_SAFETY_ENABLE_SESSION_CHECKS
+    UDS_SAFETY_RETURN_IF_ERR(uds_safety_validate_session(
+        session_ctx, (uds_session_type_t)entry->min_session));
+#endif
+
+    /* Step 3 — Write length check (REQ-SAFE-006) */
+    UDS_SAFETY_RETURN_IF_ERR(uds_safety_check_write_data_length(entry, len));
+
+    /* Step 4 — Session + security access validation (REQ-SAFE-002/003) */
     UDS_SAFETY_RETURN_IF_ERR(uds_safety_validate_did_access(
         entry, session_ctx, security_ctx, UDS_SAFETY_ACCESS_WRITE));
 
-    /* Step 4 — Write length check (REQ-SAFE-006), then the value against
-     * write_range, NRC 0x31 outside it (REQ-SAFE-008, EDS-toolchain#257) */
-    UDS_SAFETY_RETURN_IF_ERR(uds_safety_check_write_data_length(entry, len));
+    /* Step 4b — The value against write_range, NRC 0x31 outside it
+     * (REQ-SAFE-008, EDS-toolchain#257); the last check before the callback */
     UDS_SAFETY_RETURN_IF_ERR(uds_safety_check_write_range(entry, buf, len));
 
     /* Step 5 — Invoke DID write callback */
@@ -476,13 +487,22 @@ uds_status_t did_safe_write_axis0softlimitpositive(
     /* Step 2 — DID lookup (REQ-SAFE-001) */
     UDS_SAFETY_RETURN_IF_ERR(uds_safety_find_did((uint16_t)40977U, &entry));
 
-    /* Step 3 — Session + security access validation (REQ-SAFE-002/003) */
+    /* Step 2b — The DID is available in the active session (REQ-SAFE-002),
+     * before the length, as the 0x2E handler orders it (EDS#763) */
+#if UDS_SAFETY_ENABLE_SESSION_CHECKS
+    UDS_SAFETY_RETURN_IF_ERR(uds_safety_validate_session(
+        session_ctx, (uds_session_type_t)entry->min_session));
+#endif
+
+    /* Step 3 — Write length check (REQ-SAFE-006) */
+    UDS_SAFETY_RETURN_IF_ERR(uds_safety_check_write_data_length(entry, len));
+
+    /* Step 4 — Session + security access validation (REQ-SAFE-002/003) */
     UDS_SAFETY_RETURN_IF_ERR(uds_safety_validate_did_access(
         entry, session_ctx, security_ctx, UDS_SAFETY_ACCESS_WRITE));
 
-    /* Step 4 — Write length check (REQ-SAFE-006), then the value against
-     * write_range, NRC 0x31 outside it (REQ-SAFE-008, EDS-toolchain#257) */
-    UDS_SAFETY_RETURN_IF_ERR(uds_safety_check_write_data_length(entry, len));
+    /* Step 4b — The value against write_range, NRC 0x31 outside it
+     * (REQ-SAFE-008, EDS-toolchain#257); the last check before the callback */
     UDS_SAFETY_RETURN_IF_ERR(uds_safety_check_write_range(entry, buf, len));
 
     /* Step 5 — Invoke DID write callback */
@@ -508,13 +528,22 @@ uds_status_t did_safe_write_axis0softlimitnegative(
     /* Step 2 — DID lookup (REQ-SAFE-001) */
     UDS_SAFETY_RETURN_IF_ERR(uds_safety_find_did((uint16_t)40978U, &entry));
 
-    /* Step 3 — Session + security access validation (REQ-SAFE-002/003) */
+    /* Step 2b — The DID is available in the active session (REQ-SAFE-002),
+     * before the length, as the 0x2E handler orders it (EDS#763) */
+#if UDS_SAFETY_ENABLE_SESSION_CHECKS
+    UDS_SAFETY_RETURN_IF_ERR(uds_safety_validate_session(
+        session_ctx, (uds_session_type_t)entry->min_session));
+#endif
+
+    /* Step 3 — Write length check (REQ-SAFE-006) */
+    UDS_SAFETY_RETURN_IF_ERR(uds_safety_check_write_data_length(entry, len));
+
+    /* Step 4 — Session + security access validation (REQ-SAFE-002/003) */
     UDS_SAFETY_RETURN_IF_ERR(uds_safety_validate_did_access(
         entry, session_ctx, security_ctx, UDS_SAFETY_ACCESS_WRITE));
 
-    /* Step 4 — Write length check (REQ-SAFE-006), then the value against
-     * write_range, NRC 0x31 outside it (REQ-SAFE-008, EDS-toolchain#257) */
-    UDS_SAFETY_RETURN_IF_ERR(uds_safety_check_write_data_length(entry, len));
+    /* Step 4b — The value against write_range, NRC 0x31 outside it
+     * (REQ-SAFE-008, EDS-toolchain#257); the last check before the callback */
     UDS_SAFETY_RETURN_IF_ERR(uds_safety_check_write_range(entry, buf, len));
 
     /* Step 5 — Invoke DID write callback */

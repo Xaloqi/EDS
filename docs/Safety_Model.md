@@ -156,8 +156,8 @@ Attempting a write to a read-only DID returns NRC 0x31 (requestOutOfRange).
 Every DID access, read or write, passes five ordered steps. The application
 callback is step 5 and runs only if steps 1 to 4 pass.
 
-The checks live in `core/uds_safety.c`. Two callers run them; their order is
-the same on a read and differs on a write (see "Two points of order" below):
+The checks live in `core/uds_safety.c`. Two callers run them, in the same
+order (see "Two points of order" below):
 
 - the service handlers (`s_did_safe_read()` in `core/uds_services/service_0x22.c`,
   `s_did_safe_write()` in `service_0x2E.c`), which look the DID up in the DID
@@ -196,11 +196,13 @@ the same on a read and differs on a write (see "Two points of order" below):
 
 Two points of order, both from ISO 14229-1:2026:
 
-- **Write, service handler:** `s_did_safe_write()` runs the length check (step 4)
-  before the security check (step 3), as Figure 27 orders them, so a locked
-  tester sending a wrong length gets 0x13. The generated `did_safe_write_<name>()`
-  wrappers, called by application code rather than a tester, keep the numbered
-  order (security, then length). Both run the value check last.
+- **Write:** the length check (step 4) runs before the security check (step 3),
+  as Figure 27 orders them, so a locked tester sending a wrong length gets 0x13.
+  The order is one: NULL, DID and session, length, security, value, callback.
+  The service handler `s_did_safe_write()` and the generated
+  `did_safe_write_<name>()` wrappers run it alike (EDS#763), so a caller of a
+  wrapper sees `UDS_STATUS_ERR_INVALID_PARAM` and a `bounds_check_violations`
+  count for that request, as the tester sees 0x13.
 - **Read of several DIDs in one request:** a DID that fails step 2 is skipped and
   the others are answered; NRC 0x31 is sent only if none is supported (Figure 21).
 

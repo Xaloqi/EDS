@@ -11,7 +11,8 @@ through the diagnostic executor.
   1. Session ownership (decision A): CAN opens 10 03; DoIP's 10 03 and 3E 00
      get 7F xx 21. CAN returns to default; DoIP opens 10 03 and owns it; CAN's
      3E 00 gets 7F 3E 21. DoIP disconnects: its session ends, and CAN's 10 03
-     is accepted again.
+     is accepted again. The non-owner's `22 F1 86` is served (62 F1 86 03), any
+     other read is 7F 22 21 [EDS#757].
   2. Both at once: a CAN thread and a DoIP thread each send ROUNDS 3E 00 in the
      default session. Every request gets exactly one answer, 7E 00 or 7F 3E 21.
   3. The January "done when" (EDS#197 J8): the same two threads send a mix that
@@ -113,6 +114,7 @@ ECU_ADDR, TESTER_ADDR = 0xE400, 0x0E00
 ROUNDS = 200
 MIX_ROUNDS = 1000
 CHURN_CYCLES = 10
+S3_MS = 5000          # s3_server_timeout_ms of the example (diagnostics_config.yaml)
 EXAMPLE_YAML = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..",
                             "examples", "dual_transport_ecu", "diagnostics_config.yaml")
 SOL_CAN_ISOTP, CAN_ISOTP_LL_OPTS, CANFD_BRS = 106, 5, 0x01
@@ -252,14 +254,42 @@ def ownership(cs: socket.socket) -> None:
     check(can_req(cs, b"\x10\x03")[:2] == b"\x50\x03", "CAN 10 03 -> 50 03: CAN owns the session")
     check(busy(doip_req(ds, b"\x10\x03"), 0x10), "DoIP 10 03 -> 7F 10 21 while CAN owns it")
     check(busy(doip_req(ds, b"\x3E\x00"), 0x3E), "DoIP 3E 00 -> 7F 3E 21 while CAN owns it")
+    # [EDS#757] The one read a non-owner is served: which session is active.
+    check(doip_req(ds, b"\x22\xF1\x86") == b"\x62\xF1\x86\x03",
+          "DoIP 22 F1 86 -> 62 F1 86 03 while CAN owns it (served, no state change)")
+    check(busy(doip_req(ds, b"\x22\xF1\x90"), 0x22), "DoIP 22 F1 90 -> 7F 22 21 while CAN owns it")
+    check(busy(doip_req(ds, b"\x22\xF1\x86\xF1\x90"), 0x22),
+          "DoIP 22 F1 86 F1 90 -> 7F 22 21 (only the single-DID poll is served)")
     check(can_req(cs, b"\x10\x01")[:2] == b"\x50\x01", "CAN 10 01 -> 50 01: back to default")
     check(doip_req(ds, b"\x10\x03")[:2] == b"\x50\x03", "DoIP 10 03 -> 50 03: DoIP owns it")
     check(busy(can_req(cs, b"\x3E\x00"), 0x3E), "CAN 3E 00 -> 7F 3E 21 while DoIP owns it")
+    check(can_req(cs, b"\x22\xF1\x86") == b"\x62\xF1\x86\x03",
+          "CAN 22 F1 86 -> 62 F1 86 03 while DoIP owns it (served, no state change)")
+    check(busy(can_req(cs, b"\x22\xF1\x90"), 0x22), "CAN 22 F1 90 -> 7F 22 21 while DoIP owns it")
     ds.close()
     time.sleep(0.5)                  # the server notices the close on its next read
     check(can_req(cs, b"\x10\x03")[:2] == b"\x50\x03",
           "after the DoIP disconnect, CAN 10 03 -> 50 03: DoIP's session ended")
     check(can_req(cs, b"\x10\x01")[:2] == b"\x50\x01", "CAN 10 01 -> 50 01")
+
+
+def poll_does_not_hold_session(cs: socket.socket) -> None:
+    """[EDS#757] A non-owner that polls 22 F1 86 every second does not keep the
+    owner's session alive: S3 runs out on the owner's clock."""
+    ds = doip_connect()
+    check(can_req(cs, b"\x10\x03")[:2] == b"\x50\x03", "CAN 10 03 -> 50 03")
+    t_end = time.monotonic() + S3_MS / 1000.0 + 1.5
+    polls, wrong = 0, 0
+    while time.monotonic() < t_end:
+        r = doip_req(ds, b"\x22\xF1\x86")
+        polls += 1
+        wrong += 0 if r[:3] == b"\x62\xF1\x86" else 1
+        time.sleep(1.0)
+    ds.close()
+    time.sleep(0.5)
+    check(wrong == 0, f"DoIP polled 22 F1 86 {polls} times, every one answered 62 F1 86 <session>")
+    check(can_req(cs, b"\x22\xF1\x86") == b"\x62\xF1\x86\x01",
+          "after S3 + 1.5 s of polling, CAN 22 F1 86 -> 62 F1 86 01: the polls did not restart S3")
 
 
 def both_at_once(cs: socket.socket) -> None:
@@ -541,6 +571,7 @@ def main() -> int:
         time.sleep(0.3)
         cs = can_socket()
         ownership(cs)
+        poll_does_not_hold_session(cs)
         both_at_once(cs)
         stress_mix(cs)
         doip_churn(cs)

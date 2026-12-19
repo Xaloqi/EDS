@@ -21,8 +21,8 @@ that request's buffers: a second physical request is answered `7F xx 21` by the
 producer, and a functional one is dropped.
 
 **Sessions.** A session belongs to the transport that opened it: while CAN holds
-an extended session, DoIP's physical requests get `7F xx 21`, and the other way
-round. A DoIP disconnect ends DoIP's session only. 0x2A over DoIP answers NRC
+an extended session, DoIP's physical requests get `7F xx 21` (a request that is exactly `22 F1 86` is answered
+`62 F1 86 <session>`), and the other way round. A DoIP disconnect ends DoIP's session only. 0x2A over DoIP answers NRC
 0x22 (no periodic TX on DoIP yet).
 
 ## Build
