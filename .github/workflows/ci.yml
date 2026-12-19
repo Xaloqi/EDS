@@ -4640,6 +4640,29 @@ jobs:
           echo "PASS: executed >= declared floor of ${HARNESS_FLOOR} harness tests"
 
   # ---------------------------------------------------------------------------
+  # ODX export cross-check with odx-rs (partial ISO 22901-1 profile, MIT).
+  # `odx validate --strict` on the PDX of every example. Not a schema
+  # validation (odx-rs does not run the Annex C XSD); it complements
+  # tests/test_odx_checker_rules.py. Not a required check: a young tool, so a
+  # change on its side must not block a merge. Pinned to one version.
+  # ---------------------------------------------------------------------------
+  odx-rs-crosscheck:
+    name: "ODX export cross-check (odx-rs 0.39.0)"
+    runs-on: ubuntu-22.04
+    if: github.event_name != 'schedule'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Python dependencies
+        run: pip install pyyaml jinja2 -r tools/requirements-odx.txt
+
+      - name: Install odx-rs
+        run: cargo install odx-rs --locked --version 0.39.0
+
+      - name: odx validate --strict on every example's PDX
+        run: python3 scripts/odx_rs_validate.py
+
+  # ---------------------------------------------------------------------------
   # [#296] The canonical ADR-005 runner, in CI at last.
   #
   # run_python_tests.sh owns the per-profile floor tables, decides
