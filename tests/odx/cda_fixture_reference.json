@@ -88,7 +88,6 @@
     "EcuVariantRaw": "As EcuVariant.",
     "EcuVariantPattern": "As EcuVariant.",
     "MatchingParameter": "As EcuVariant.",
-    "FunctionalClass": "The description has no grouping of services. Whether the CDA needs functional classes (the fixture uses Session, EcuReset, FaultMem, CommCtrl, DtcSetting, Authentication) is for the March CDA work.",
     "SpecialData": "The fixture's SDGs are its own test metadata; the description has none.",
     "SpecialDataGroup": "As SpecialData.",
     "SpecialDataGroupCaption": "As SpecialData.",

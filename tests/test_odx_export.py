@@ -338,6 +338,40 @@ def test_session_services_have_transitions_but_no_preconditions(tmp_path: Path) 
         assert not _transitions(bv, name), name
 
 
+@needs_odxtools
+def test_fault_memory_services_carry_the_faultmem_class(tmp_path: Path) -> None:
+    """EDS#788: the CDA finds the clear-DTC service (0x14) by functional class
+    "faultmem" (case-insensitive); without one, DELETE /faults is a 404."""
+    _, db, _ = _export("robot_joint_controller_ecu", tmp_path)
+    bv = db.base_variants[0]
+    classes = {fc.short_name for fc in bv.diag_layer_raw.functional_classes}
+    assert classes == {"FaultMem"}
+    for name in ("ClearAllDiagnosticInformation", "ReportDTCByStatusMask",
+                 "ReportDTCSnapshotRecordByDTCNumber", "ReportDTCExtDataRecordByDTCNumber"):
+        refs = [r.ref_id.rsplit(".", 1)[-1] for r in bv.services[name].functional_class_refs]
+        assert refs == ["FaultMem"], name
+    # nothing else is classified
+    assert not bv.services["ActiveDiagnosticSession_Read"].functional_class_refs
+
+
+@needs_odxtools
+def test_sub_function_echo_is_not_data(tmp_path: Path) -> None:
+    """EDS#788: the CDA's raw response payload starts at the lowest byte position
+    of a DATA parameter. A sub-function echo marked DATA put the sub-function in
+    the raw bytes, so its DTC status offset (0x19 02) and the seed (0x27) were
+    read one byte off: every status came out as 0."""
+    _, db, _ = _export("robot_joint_controller_ecu", tmp_path)
+    bv = db.base_variants[0]
+    for name, first_data in (("ReportDTCByStatusMask", 2),
+                             ("SecurityAccess_RequestSeed_Level_1", 2)):
+        resp = bv.services[name].positive_responses[0]
+        data_pos = [p.byte_position for p in resp.parameters
+                    if p.semantic == "DATA" and p.byte_position is not None]
+        assert min(data_pos) == first_data, (name, data_pos)
+        echo = next(p for p in resp.parameters if p.short_name in ("ReportType", "SecurityAccessType"))
+        assert echo.semantic == "SUBFUNCTION", name
+
+
 def _comparams(bv) -> dict:
     out = {}
     for cp in bv.diag_layer_raw.comparam_refs:

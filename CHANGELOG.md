@@ -79,6 +79,13 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **`--odx`: the OpenSOVD CDA can clear DTCs and reads their status.** (1) The 0x14 and 0x19 services carry the functional class
+  `FaultMem`: the CDA looks the clear-DTC service up by it, and `DELETE /faults` was a 404 without. Other functional classes are still
+  not exported. (2) The sub-function echo in the positive responses (0x10, 0x11, 0x3E, 0x27, 0x31, 0x19) has the semantic
+  `SUBFUNCTION`, not `DATA`: the CDA starts a response's raw bytes at the lowest `DATA` parameter, so a `DATA` echo shifted its
+  status offset by one and `GET /faults` showed every status as 0 (the DTCs were decoded). The same shift put one extra byte in
+  front of a `RequestSeed` seed. Tests: `test_odx_export.py`. (#788)
+
 - **`--odx`: the 0x10 services carry no session preconditions** (the `STATE-TRANSITION-REF`s already say which sessions each change
   can be made from). The OpenSOVD CDA reads the transition sources of a service that also has preconditions as allowed security
   states, and refused every session change ("Security level mismatch"). 0x11 and 0x27 have preconditions but no transitions, so

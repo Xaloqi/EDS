@@ -75,6 +75,7 @@ from odxtools.diaglayers.protocol import Protocol
 from odxtools.diaglayers.protocolraw import ProtocolRaw
 from odxtools.diagnostictroublecode import DiagnosticTroubleCode
 from odxtools.diagservice import DiagService
+from odxtools.functionalclass import FunctionalClass
 from odxtools.dtcdop import DtcDop
 from odxtools.encoding import Encoding
 from odxtools.endofpdufield import EndOfPduField
@@ -180,9 +181,18 @@ def _const(name: str, pos: int, value: int, bits: int = 8, semantic: str = "SERV
                                coded_value_raw=str(value), diag_coded_type=_uint(bits))
 
 
-def _match(name: str, pos: int, length: int, req_pos: int) -> MatchingRequestParameter:
-    return MatchingRequestParameter(short_name=name, semantic="DATA", byte_position=pos,
+def _match(name: str, pos: int, length: int, req_pos: int,
+           semantic: str = "DATA") -> MatchingRequestParameter:
+    return MatchingRequestParameter(short_name=name, semantic=semantic, byte_position=pos,
                                     request_byte_position=req_pos, byte_length=length)
+
+
+def _sub(name: str) -> MatchingRequestParameter:
+    """The echo of a sub-function (byte 1). Not DATA: the OpenSOVD CDA starts a
+    response's raw payload at the lowest DATA parameter, so a DATA echo shifts
+    every offset it computes from the raw bytes (the 0x19 02 status, the 0x27
+    seed) by one (EDS#788)."""
+    return _match(name, 1, 1, 1, semantic="SUBFUNCTION")
 
 
 def _value(name: str, pos: Optional[int], dop: Any, bit: Optional[int] = None) -> ValueParameter:
@@ -204,6 +214,10 @@ class _Builder:
             variant_type=DiagLayerType.BASE_VARIANT,
             diag_data_dictionary_spec=DiagDataDictionarySpec(),
         )
+        # EDS#788: the one class the CDA looks a service up by (0x14 by "faultmem").
+        self.fault_mem = FunctionalClass(odx_id=self.ids.id(f"BV.{self.ecu}.FC.FaultMem"),
+                                         short_name="FaultMem")
+        self.dlr.functional_classes.append(self.fault_mem)
         self.dds = self.dlr.diag_data_dictionary_spec
         self.units: Dict[str, Unit] = {}
         self.sessions = [s["name"] for s in desc["sessions"]]
@@ -397,7 +411,7 @@ class _Builder:
 
     def service(self, name: str, req_params: list, resp_params: Optional[list],
                 semantic: str, pre: Optional[list] = None,
-                transitions: Optional[list] = None) -> None:
+                transitions: Optional[list] = None, fault_mem: bool = False) -> None:
         req = Request(odx_id=self.bv_id(f"RQ.RQ_{name}"), short_name=f"RQ_{name}",
                       parameters=NamedItemList(req_params))
         self.dlr.requests.append(req)
@@ -410,7 +424,8 @@ class _Builder:
         self.dlr.diag_comms_raw.append(DiagService(
             odx_id=self.bv_id(f"DC.{name}"), short_name=name, semantic=semantic,
             request_ref=_ref(req.odx_id), pos_response_refs=pos,
-            pre_condition_state_refs=pre or [], state_transition_refs=transitions or []))
+            pre_condition_state_refs=pre or [], state_transition_refs=transitions or [],
+            functional_class_refs=[_ref(self.fault_mem.odx_id)] if fault_mem else []))
 
     def session_services(self) -> None:
         p2 = self.add_dop(DataObjectProperty(
@@ -437,7 +452,7 @@ class _Builder:
             self.service(
                 f"{state}_Start",
                 [_const("SID_RQ", 0, 0x10), _const("SessionType", 1, _SESSION_ID[session], semantic="SUBFUNCTION")],
-                [_const("SID_PR", 0, 0x50), _match("SessionType", 1, 1, 1),
+                [_const("SID_PR", 0, 0x50), _sub("SessionType"),
                  _value("P2ServerMax", 2, p2), _value("P2StarServerMax", 4, p2star)],
                 "SESSION",
                 # EDS#787: no preconditions here. The transitions carry the source
@@ -451,23 +466,23 @@ class _Builder:
         for sub, name in _RESET_TYPES:
             self.service(f"ECUReset_{name}",
                          [_const("SID_RQ", 0, 0x11), _const("ResetType", 1, sub, semantic="SUBFUNCTION")],
-                         [_const("SID_PR", 0, 0x51), _match("ResetType", 1, 1, 1)],
+                         [_const("SID_PR", 0, 0x51), _sub("ResetType")],
                          "ECU-RESET", pre=self.preconditions(0x11))
         self.service("TesterPresent",
                      [_const("SID_RQ", 0, 0x3E), _const("ZeroSubFunction", 1, 0x00, semantic="SUBFUNCTION")],
-                     [_const("SID_PR", 0, 0x7E), _match("ZeroSubFunction", 1, 1, 1)],
+                     [_const("SID_PR", 0, 0x7E), _sub("ZeroSubFunction")],
                      "TESTERPRESENT", pre=self.preconditions(0x3E))
         seed_key = self.bytes_dop(None)
         for lvl in self.levels:
             self.service(f"SecurityAccess_RequestSeed_Level_{lvl}",
                          [_const("SID_RQ", 0, 0x27), _const("SecurityAccessType", 1, lvl, semantic="SUBFUNCTION")],
-                         [_const("SID_PR", 0, 0x67), _match("SecurityAccessType", 1, 1, 1),
+                         [_const("SID_PR", 0, 0x67), _sub("SecurityAccessType"),
                           _value("SecuritySeed", 2, seed_key)],
                          "SECURITY", pre=self.preconditions(0x27))
             self.service(f"SecurityAccess_SendKey_Level_{lvl}",
                          [_const("SID_RQ", 0, 0x27), _const("SecurityAccessType", 1, lvl + 1, semantic="SUBFUNCTION"),
                           _value("SecurityKey", 2, seed_key)],
-                         [_const("SID_PR", 0, 0x67), _match("SecurityAccessType", 1, 1, 1)],
+                         [_const("SID_PR", 0, 0x67), _sub("SecurityAccessType")],
                          "SECURITY", pre=self.preconditions(0x27),
                          transitions=[self._transition_ref("SecurityAccess", f"Locked_Level_{lvl}")])
 
@@ -512,7 +527,7 @@ class _Builder:
                                                {"fields": routine["parameters"],
                                                 "length": _fields_length(routine["parameters"])})
                     req.append(_value("RoutineControlOptionRecord", 4, struct))
-                resp = [_const("SID_PR", 0, 0x71), _match("RoutineControlType", 1, 1, 1),
+                resp = [_const("SID_PR", 0, 0x71), _sub("RoutineControlType"),
                         _match("RoutineIdentifier", 2, 2, 2)]
                 if support == "results" and routine.get("results"):
                     struct = self.encoding_dop(f"{name}_Results",
@@ -563,15 +578,15 @@ class _Builder:
         self.service("ReportDTCByStatusMask",
                      [_const("SID_RQ", 0, 0x19), _const("ReportType", 1, 0x02, semantic="SUBFUNCTION"),
                       _value("DTCStatusMask", 2, mask)],
-                     [_const("SID_PR", 0, 0x59), _match("ReportType", 1, 1, 1),
+                     [_const("SID_PR", 0, 0x59), _sub("ReportType"),
                       _value("DTCStatusAvailabilityMask", 2, mask), _value("DTCAndStatusRecords", 3, records)],
-                     "FAULTREAD", pre=pre19)
+                     "FAULTREAD", pre=pre19, fault_mem=True)
 
         snap_desc = self._env_data_desc("Snapshot", "snapshots", snapshot=True)
         ext_desc = self._env_data_desc("ExtendedData", "extended_data", snapshot=False)
         for sub, label, desc in ((0x04, "ReportDTCSnapshotRecordByDTCNumber", snap_desc),
                                  (0x06, "ReportDTCExtDataRecordByDTCNumber", ext_desc)):
-            resp = [_const("SID_PR", 0, 0x59), _match("ReportType", 1, 1, 1),
+            resp = [_const("SID_PR", 0, 0x59), _sub("ReportType"),
                     _value("DTCRecord", 2, dtc_dop), *status(5)]
             if desc is not None:
                 resp.append(_value("Records", 6, desc))
@@ -579,11 +594,11 @@ class _Builder:
                          [_const("SID_RQ", 0, 0x19), _const("ReportType", 1, sub, semantic="SUBFUNCTION"),
                           _value("DTCMaskRecord", 2, dtc_dop),
                           _value("RecordNumber", 5, mask)],
-                         resp, "FAULTREAD", pre=pre19)
+                         resp, "FAULTREAD", pre=pre19, fault_mem=True)
 
         self.service("ClearAllDiagnosticInformation",
                      [_const("SID_RQ", 0, 0x14), _const("GroupOfDTC", 1, 0xFFFFFF, 24, "DATA")],
-                     [_const("SID_PR", 0, 0x54)], "FAULTCLEAR", pre=self.preconditions(0x14))
+                     [_const("SID_PR", 0, 0x54)], "FAULTCLEAR", pre=self.preconditions(0x14), fault_mem=True)
 
     def _env_data_desc(self, label: str, key: str, snapshot: bool) -> Optional[EnvironmentDataDescription]:
         """ENV-DATA per DTC: what 0x19 0x04 / 0x06 with record 0xFF answer after

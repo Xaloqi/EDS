@@ -1954,6 +1954,7 @@ odxtools brings python-can (LGPL-3.0) with it. Both are host tools; nothing reac
 | One `BASE-VARIANT` named after `metadata.ecu_name` | `ecu` |
 | `STATE-CHART`s `Session` and `SecurityAccess` | `sessions` (with the transitions `core/uds_session.c` allows) and `security_levels` |
 | `DIAG-SERVICE`s 0x10 per session, 0x11 (01/02/03), 0x3E, 0x27 per level, 0x14, 0x19 02/04/06 | fixed by the stack |
+| One `FUNCT-CLASS` `FaultMem`, on the 0x14 and 0x19 services | fixed by the stack |
 | 0x22 / 0x2E per DID, 0x31 per routine and sub-function | `dids` (the stack's own included), `routines` |
 | `PRE-CONDITION-STATE-REF`s on each service except 0x10 | `services` sessions and levels, narrowed by the DID's or routine's `min_session` and level. The 0x10 services carry `STATE-TRANSITION-REF`s only: they say which sessions a change can be made from, and a CDA that sees both reads the transition sources as allowed security states as well (EDS#787) |
 | `DATA-OBJECT-PROP`s | each `encoding`: `LINEAR` (scale, offset, unit) for numbers, `TEXTTABLE` for `enum`, raw for `bitfield`, `ascii`, `bytes`; `fields` become a `STRUCTURE` |
@@ -1972,7 +1973,7 @@ Two runs over one config write the same bytes: the time odxtools stamps in is re
 - The EDS severity names, and the bit names of a `bitfield`: a bitfield is its raw unsigned value. The
   description keeps both.
 - A record number other than 0xFF in 0x19 04 / 06: the ENV-DATA describes every record of the DTC in a row.
-- Functional classes, administrative data, special data groups.
+- Functional classes other than `FaultMem` (on 0x14 and 0x19: the OpenSOVD CDA looks the clear-DTC service up by it, EDS#788), administrative data, special data groups.
 
 ### 7c.3 What is checked
 
