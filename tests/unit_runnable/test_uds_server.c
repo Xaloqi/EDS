@@ -938,6 +938,33 @@ ZTEST(test_uds_server_owner, test_f186_poll_does_not_restart_s3)
     zassert_equal(owner_session(), UDS_SESSION_DEFAULT, "back to DEFAULT");
 }
 
+/** TC-SRV-OWN-012: DoIP (source 1) owns the session; CAN (source 0) sends
+ *  physical and functional requests, a service the server does not support
+ *  and `22 F1 86`. None of them restarts S3 on the owner's clock [EDS#757].
+ *  This held before the fix: the owner check returns ahead of the restart. */
+ZTEST(test_uds_server_owner, test_cross_transport_does_not_restart_s3)
+{
+    static const uint8_t f186[] = { 0x22U, 0xF1U, 0x86U };
+    uint32_t ms;
+    uds_status_t rc = UDS_STATUS_OK;
+
+    owner_setup();
+    zassert_equal(owner_send(0x10U, 0x03U, UDS_ADDRESSING_PHYSICAL, SRC_OTHER), 0x50U, "10 03 on DoIP");
+    for (ms = 0U; (ms < 100U) && (rc == UDS_STATUS_OK); ms++) {
+        if ((ms % 20U) == 10U) {
+            zassert_equal(owner_send(0x3EU, 0x00U, UDS_ADDRESSING_PHYSICAL, SRC_CAN), 0x7FU, "3E phys");
+            zassert_equal(owner_send(0x3EU, 0x80U, UDS_ADDRESSING_FUNCTIONAL, SRC_CAN), 0U, "3E func");
+            zassert_equal(owner_send(0xFDU, 0x00U, UDS_ADDRESSING_PHYSICAL, SRC_CAN), 0x7FU, "FD");
+            zassert_equal(owner_send(0xBAU, 0x00U, UDS_ADDRESSING_PHYSICAL, SRC_CAN), 0x7FU, "unsupported");
+            zassert_equal(s_owner_resp.data[2], 0x21U, "0x21, not 0x11: the owner is DoIP");
+            zassert_equal(owner_send_raw(f186, 3U, UDS_ADDRESSING_PHYSICAL, SRC_CAN), 0x62U, "F186");
+        }
+        rc = uds_server_tick_1ms(&g_srv);
+    }
+    zassert_equal(rc, UDS_STATUS_ERR_SESSION_TIMEOUT, "S3 expired");
+    zassert_equal(ms, 100U, "at 100 ms: CAN did not restart DoIP's S3");
+}
+
 /** TC-SRV-OWN-004: the owner's 10 01, and an S3 timeout, free the session
  *  for the next source that leaves DEFAULT. */
 ZTEST(test_uds_server_owner, test_owner_released_by_10_01_and_s3)
@@ -1391,6 +1418,7 @@ extern void test_uds_server_owner__test_other_src_physical_gets_0x21(void);
 extern void test_uds_server_owner__test_non_owner_reads_active_session(void);
 extern void test_uds_server_owner__test_non_owner_other_reads_stay_0x21(void);
 extern void test_uds_server_owner__test_f186_poll_does_not_restart_s3(void);
+extern void test_uds_server_owner__test_cross_transport_does_not_restart_s3(void);
 extern void test_uds_server_owner__test_other_src_functional_is_silent(void);
 extern void test_uds_server_owner__test_refused_request_does_not_restart_s3(void);
 extern void test_uds_server_owner__test_owner_released_by_10_01_and_s3(void);
@@ -1451,5 +1479,6 @@ void run_all_tests(void)
     RUN_TEST(test_uds_server_owner__test_non_owner_reads_active_session);
     RUN_TEST(test_uds_server_owner__test_non_owner_other_reads_stay_0x21);
     RUN_TEST(test_uds_server_owner__test_f186_poll_does_not_restart_s3);
+    RUN_TEST(test_uds_server_owner__test_cross_transport_does_not_restart_s3);
 
 }

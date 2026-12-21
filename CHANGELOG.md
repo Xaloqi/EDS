@@ -10,6 +10,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- **Cross-transport S3 is pinned by a test** (Refs #757). While DoIP owns the session, physical and functional requests from CAN (TesterPresent, a registered and an unsupported service, `22 F1 86`) do not restart the owner's S3. The cross-transport case did not restart S3 before this commit either, because the owner check returns ahead of the restart; the test keeps it that way. Test only: `test_uds_server.c` (TC-SRV-OWN-012).
+
 - **Documented as a known limitation: testers that share one 11-bit CAN ID pair are one client to EDS** (Refs #757). ISO 14229-2 §9.5
   gives the session and S3 to the client that opened it; EDS knows a client by transport and address, so two testers on one ID pair
   cannot be told apart and either can keep the other's session open. Removed by one request/response ID pair per tester, or one active
