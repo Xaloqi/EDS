@@ -26,6 +26,7 @@ import os
 import re
 import subprocess
 import sys
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -208,6 +209,31 @@ def test_a_known_value(tmp_path: Path) -> None:
     # and the other way: 25 degC encodes to raw 65
     req = bv.services["Axis0MotorTemperature_Read"]
     assert req.encode_request() == bytes([0x22, 0xA0, 0x03])
+
+
+@needs_odxtools
+@pytest.mark.parametrize("name", _EXAMPLES)
+def test_no_empty_dtc_list(name: str, tmp_path: Path) -> None:
+    # ODX 2.2 wants at least one DTC in a DTC-DOP; an empty <DTCS/> is invalid (#783).
+    # odxtools reads it back without complaint, so the XML is checked.
+    _, _, path = _export(name, tmp_path)
+    with zipfile.ZipFile(path) as z:
+        for member in z.namelist():
+            if member.endswith(".odx-d"):
+                text = z.read(member).decode("utf-8")
+                assert re.search(r"<DTCS\s*/>|<DTCS>\s*</DTCS>", text) is None, member
+
+
+@needs_odxtools
+def test_an_ecu_without_dtcs_still_describes_0x19(tmp_path: Path) -> None:
+    # canfd_ecu has dtcs: []. 0x19 02 is still served and answers an empty list.
+    desc, db, _ = _export("canfd_ecu", tmp_path)
+    assert not desc["dtcs"]
+    bv = db.base_variants[0]
+    assert not bv.diag_data_dictionary_spec.dtc_dops
+    msg = bv.decode_response(bytes([0x59, 0x02, 0xFF]), bytes([0x19, 0x02, 0xFF]))[0]
+    assert msg.param_dict["DTCStatusAvailabilityMask"] == 0xFF
+    assert not msg.param_dict["DTCAndStatusRecords"]
 
 
 @needs_odxtools
