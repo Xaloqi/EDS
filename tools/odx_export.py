@@ -14,7 +14,8 @@ What the PDX holds (docs/INTEGRATION_GUIDE.md §7c):
     session transitions core/uds_session.c allows;
   - DIAG-COMMs: 0x10 per session, 0x11 (01, 02, 03), 0x3E, 0x27 per level,
     0x14, 0x19 02 / 04 / 06, 0x22 and 0x2E per DID, 0x31 per routine and
-    sub-function. Each carries PRE-CONDITION-STATE-REFs for the sessions its
+    sub-function. Each, except 0x10 (its STATE-TRANSITION-REFs say where a change
+    can be made from, EDS#787), carries PRE-CONDITION-STATE-REFs for the sessions its
     service row allows (description `services`), narrowed by the DID's or
     routine's own min_session;
   - DOPs from each `encoding`: LINEAR (scale, offset) for numbers, TEXTTABLE
@@ -439,8 +440,10 @@ class _Builder:
                 [_const("SID_PR", 0, 0x50), _match("SessionType", 1, 1, 1),
                  _value("P2ServerMax", 2, p2), _value("P2StarServerMax", 4, p2star)],
                 "SESSION",
-                pre=[self._state_ref("Session", _SESSION_STATE[s]) for s in sources]
-                if set(sources) != set(self.sessions) else [],
+                # EDS#787: no preconditions here. The transitions carry the source
+                # states, and the CDA treats a transition source of a service that
+                # also has preconditions as an allowed security state too.
+                pre=[],
                 transitions=[self._transition_ref("Session", f"{_SESSION_STATE[s]}_{state}")
                              for s in sources])
 

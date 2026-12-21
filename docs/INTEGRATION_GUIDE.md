@@ -1955,7 +1955,7 @@ odxtools brings python-can (LGPL-3.0) with it. Both are host tools; nothing reac
 | `STATE-CHART`s `Session` and `SecurityAccess` | `sessions` (with the transitions `core/uds_session.c` allows) and `security_levels` |
 | `DIAG-SERVICE`s 0x10 per session, 0x11 (01/02/03), 0x3E, 0x27 per level, 0x14, 0x19 02/04/06 | fixed by the stack |
 | 0x22 / 0x2E per DID, 0x31 per routine and sub-function | `dids` (the stack's own included), `routines` |
-| `PRE-CONDITION-STATE-REF`s on each service | `services` sessions and levels, narrowed by the DID's or routine's `min_session` and level |
+| `PRE-CONDITION-STATE-REF`s on each service except 0x10 | `services` sessions and levels, narrowed by the DID's or routine's `min_session` and level. The 0x10 services carry `STATE-TRANSITION-REF`s only: they say which sessions a change can be made from, and a CDA that sees both reads the transition sources as allowed security states as well (EDS#787) |
 | `DATA-OBJECT-PROP`s | each `encoding`: `LINEAR` (scale, offset, unit) for numbers, `TEXTTABLE` for `enum`, raw for `bitfield`, `ascii`, `bytes`; `fields` become a `STRUCTURE` |
 | `DTC-DOP` with each DTC's `TEXT` | `dtcs` (`text`, else the description) |
 | `ENV-DATA` per DTC in 0x19 04 and 06 | the snapshot and extended-data records: what the ECU answers to record number 0xFF |

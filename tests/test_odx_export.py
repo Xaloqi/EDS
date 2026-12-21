@@ -310,10 +310,32 @@ def test_preconditions_follow_services_and_items(tmp_path: Path) -> None:
     # core/uds_session.c: programming from any session here (no precondition),
     # extended only from default or extended.
     assert _pre(bv, "Programming_Start") == set()
-    assert _pre(bv, "Extended_Start") == {"Default", "Extended"}
+    # EDS#787: the 0x10 services carry no session preconditions, only transitions.
+    assert _pre(bv, "Extended_Start") == set()
     states = {s.short_name for s in bv.state_charts["Session"].states}
     assert states == {"Default", "Programming", "Extended"}
     assert {s.short_name for s in bv.state_charts["SecurityAccess"].states} == {"Locked", "Level_1"}
+
+
+def _transitions(bv, service: str) -> set:
+    return {ref.ref_id.rsplit(".", 1)[-1] for ref in bv.services[service].state_transition_refs}
+
+
+@needs_odxtools
+def test_session_services_have_transitions_but_no_preconditions(tmp_path: Path) -> None:
+    """EDS#787: the CDA adds the source of every transition of a service that has
+    preconditions to its allowed-security set too, so a 0x10 service with both
+    was refused as a "security level mismatch". The transitions say where each
+    change can be made from; the preconditions would only repeat it."""
+    _, db, _ = _export("robot_joint_controller_ecu", tmp_path)
+    bv = db.base_variants[0]
+    for name in ("Default", "Programming", "Extended"):
+        assert _pre(bv, f"{name}_Start") == set(), name
+    assert _transitions(bv, "Extended_Start") == {"Default_Extended", "Extended_Extended"}
+    assert _transitions(bv, "Programming_Start")      # not empty
+    # 0x11 and 0x27 RequestSeed carry preconditions only, no transitions.
+    for name in ("ECUReset_HardReset", "SecurityAccess_RequestSeed_Level_1"):
+        assert not _transitions(bv, name), name
 
 
 def _comparams(bv) -> dict:
