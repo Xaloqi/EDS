@@ -14,10 +14,10 @@
  *   TC-0x23-002  Request too short (< 2 bytes)               → ERR_INVALID_PARAM
  *   TC-0x23-003  No flash ops registered                     → ERR_CONDITIONS_NOT_MET
  *   TC-0x23-004  read_cb is NULL                             → ERR_CONDITIONS_NOT_MET
- *   TC-0x23-005  addressLength == 0 (ALFID nibble)           → ERR_INVALID_PARAM
- *   TC-0x23-006  sizeLength == 0 (ALFID nibble)              → ERR_INVALID_PARAM
- *   TC-0x23-007  addressLength > 4                           → ERR_INVALID_PARAM
- *   TC-0x23-008  sizeLength > 4                              → ERR_INVALID_PARAM
+ *   TC-0x23-005  addressLength == 0 (ALFID nibble)           → ERR_REQUEST_OUT_OF_RANGE (NRC 0x31)
+ *   TC-0x23-006  sizeLength == 0 (ALFID nibble)              → ERR_REQUEST_OUT_OF_RANGE (NRC 0x31)
+ *   TC-0x23-007  addressLength > 4                           → ERR_REQUEST_OUT_OF_RANGE (NRC 0x31)
+ *   TC-0x23-008  sizeLength > 4                              → ERR_REQUEST_OUT_OF_RANGE (NRC 0x31)
  *   TC-0x23-009  Request too short for declared fields        → ERR_INVALID_PARAM
  *   TC-0x23-010  mem_size == 0                               → ERR_REQUEST_OUT_OF_RANGE
  *   TC-0x23-011  Address outside readable map                → ERR_REQUEST_OUT_OF_RANGE
@@ -36,9 +36,9 @@
  *   TC-0x3D-002  Request too short (< 2 bytes)               → ERR_INVALID_PARAM
  *   TC-0x3D-003  No flash ops registered                     → ERR_CONDITIONS_NOT_MET
  *   TC-0x3D-004  write_cb is NULL                            → ERR_CONDITIONS_NOT_MET
- *   TC-0x3D-005  addressLength == 0                          → ERR_INVALID_PARAM
- *   TC-0x3D-006  sizeLength == 0                             → ERR_INVALID_PARAM
- *   TC-0x3D-007  addressLength > 4                           → ERR_INVALID_PARAM
+ *   TC-0x3D-005  addressLength == 0                          → ERR_REQUEST_OUT_OF_RANGE (NRC 0x31)
+ *   TC-0x3D-006  sizeLength == 0                             → ERR_REQUEST_OUT_OF_RANGE (NRC 0x31)
+ *   TC-0x3D-007  addressLength > 4                           → ERR_REQUEST_OUT_OF_RANGE (NRC 0x31)
  *   TC-0x3D-008  Request too short for fields + data         → ERR_INVALID_PARAM
  *   TC-0x3D-009  mem_size == 0                               → ERR_REQUEST_OUT_OF_RANGE
  *   TC-0x3D-010  Address outside writable map                → ERR_REQUEST_OUT_OF_RANGE
@@ -381,7 +381,7 @@ ZTEST(svc_0x23, test_addr_len_zero)
     s_req.data[1] = 0x10U;  /* sizeLen=1, addrLen=0 */
     s_req.data[2] = 0x01U;
     s_req.length  = 3U;
-    zassert_equal(UDS_STATUS_ERR_INVALID_PARAM,
+    zassert_equal(UDS_STATUS_ERR_REQUEST_OUT_OF_RANGE,
                   uds_service_0x23_handler(&s_srv, &s_req, &s_resp), "");
 }
 
@@ -393,7 +393,7 @@ ZTEST(svc_0x23, test_size_len_zero)
     s_req.data[1] = 0x01U;  /* sizeLen=0, addrLen=1 */
     s_req.data[2] = 0x00U;
     s_req.length  = 3U;
-    zassert_equal(UDS_STATUS_ERR_INVALID_PARAM,
+    zassert_equal(UDS_STATUS_ERR_REQUEST_OUT_OF_RANGE,
                   uds_service_0x23_handler(&s_srv, &s_req, &s_resp), "");
 }
 
@@ -404,7 +404,7 @@ ZTEST(svc_0x23, test_addr_len_too_large)
     s_req.data[0] = (uint8_t)UDS_SID_READ_MEMORY_BY_ADDRESS;
     s_req.data[1] = 0x15U;  /* sizeLen=1, addrLen=5 (> 4) */
     s_req.length  = 2U;
-    zassert_equal(UDS_STATUS_ERR_INVALID_PARAM,
+    zassert_equal(UDS_STATUS_ERR_REQUEST_OUT_OF_RANGE,
                   uds_service_0x23_handler(&s_srv, &s_req, &s_resp), "");
 }
 
@@ -415,7 +415,7 @@ ZTEST(svc_0x23, test_size_len_too_large)
     s_req.data[0] = (uint8_t)UDS_SID_READ_MEMORY_BY_ADDRESS;
     s_req.data[1] = 0x51U;  /* sizeLen=5 (> 4), addrLen=1 */
     s_req.length  = 2U;
-    zassert_equal(UDS_STATUS_ERR_INVALID_PARAM,
+    zassert_equal(UDS_STATUS_ERR_REQUEST_OUT_OF_RANGE,
                   uds_service_0x23_handler(&s_srv, &s_req, &s_resp), "");
 }
 
@@ -558,6 +558,40 @@ ZTEST(svc_0x23, test_writable_only_region_rejected)
                   uds_service_0x23_handler(&s_srv, &s_req, &s_resp), "");
 }
 
+/* E6 order, bad ALFID: NRC 0x31 even when the flash ops are missing (0x22 comes after). */
+ZTEST(svc_0x23, test_bad_alfid_beats_no_flash_ops)
+{
+    s_req.data[0] = 0x23U;
+    s_req.data[1] = 0x15U;  /* addrLen=5 (> 4) */
+    s_req.length  = 2U;
+    zassert_equal(UDS_STATUS_ERR_REQUEST_OUT_OF_RANGE,
+                  uds_service_0x23_handler(&s_srv, &s_req, &s_resp), "");
+}
+
+/* E6 order: the ALFID check (0x31) comes before the full-length check (0x13). */
+ZTEST(svc_0x23, test_bad_alfid_beats_length_check)
+{
+    (void)uds_flash_ops_register(&k_mock_ops);
+    s_req.data[0] = 0x23U;
+    s_req.data[1] = 0x00U;  /* both nibbles 0 */
+    s_req.data[2] = 0x01U;
+    s_req.data[3] = 0x02U;
+    s_req.data[4] = 0x03U;
+    s_req.length  = 5U;  /* any length: ALFID is checked first */
+    zassert_equal(UDS_STATUS_ERR_REQUEST_OUT_OF_RANGE,
+                  uds_service_0x23_handler(&s_srv, &s_req, &s_resp), "");
+}
+
+/* E6 order: a valid ALFID with a short request is 0x13, also when the flash ops are missing. */
+ZTEST(svc_0x23, test_short_length_beats_no_flash_ops)
+{
+    s_req.data[0] = 0x23U;
+    s_req.data[1] = 0x44U;
+    s_req.length  = 2U;  /* fields missing */
+    zassert_equal(UDS_STATUS_ERR_INVALID_PARAM,
+                  uds_service_0x23_handler(&s_srv, &s_req, &s_resp), "");
+}
+
 /* ==========================================================================
  * SID 0x3D — WriteMemoryByAddress test suite
  * ========================================================================== */
@@ -611,7 +645,7 @@ ZTEST(svc_0x3D, test_addr_len_zero)
     s_req.data[0] = (uint8_t)UDS_SID_WRITE_MEMORY_BY_ADDRESS;
     s_req.data[1] = 0x10U;  /* sizeLen=1, addrLen=0 */
     s_req.length  = 2U;
-    zassert_equal(UDS_STATUS_ERR_INVALID_PARAM,
+    zassert_equal(UDS_STATUS_ERR_REQUEST_OUT_OF_RANGE,
                   uds_service_0x3D_handler(&s_srv, &s_req, &s_resp), "");
 }
 
@@ -622,7 +656,7 @@ ZTEST(svc_0x3D, test_size_len_zero)
     s_req.data[0] = (uint8_t)UDS_SID_WRITE_MEMORY_BY_ADDRESS;
     s_req.data[1] = 0x01U;  /* sizeLen=0, addrLen=1 */
     s_req.length  = 2U;
-    zassert_equal(UDS_STATUS_ERR_INVALID_PARAM,
+    zassert_equal(UDS_STATUS_ERR_REQUEST_OUT_OF_RANGE,
                   uds_service_0x3D_handler(&s_srv, &s_req, &s_resp), "");
 }
 
@@ -633,7 +667,7 @@ ZTEST(svc_0x3D, test_addr_len_too_large)
     s_req.data[0] = (uint8_t)UDS_SID_WRITE_MEMORY_BY_ADDRESS;
     s_req.data[1] = 0x15U;  /* sizeLen=1, addrLen=5 */
     s_req.length  = 2U;
-    zassert_equal(UDS_STATUS_ERR_INVALID_PARAM,
+    zassert_equal(UDS_STATUS_ERR_REQUEST_OUT_OF_RANGE,
                   uds_service_0x3D_handler(&s_srv, &s_req, &s_resp), "");
 }
 
@@ -795,6 +829,40 @@ ZTEST(svc_0x3D, test_readable_only_region_rejected)
                   uds_service_0x3D_handler(&s_srv, &s_req, &s_resp), "");
 }
 
+/* E6 order, bad ALFID: NRC 0x31 even when the flash ops are missing (0x22 comes after). */
+ZTEST(svc_0x3D, test_bad_alfid_beats_no_flash_ops)
+{
+    s_req.data[0] = 0x3DU;
+    s_req.data[1] = 0x15U;  /* addrLen=5 (> 4) */
+    s_req.length  = 2U;
+    zassert_equal(UDS_STATUS_ERR_REQUEST_OUT_OF_RANGE,
+                  uds_service_0x3D_handler(&s_srv, &s_req, &s_resp), "");
+}
+
+/* E6 order: the ALFID check (0x31) comes before the full-length check (0x13). */
+ZTEST(svc_0x3D, test_bad_alfid_beats_length_check)
+{
+    (void)uds_flash_ops_register(&k_mock_ops);
+    s_req.data[0] = 0x3DU;
+    s_req.data[1] = 0x00U;  /* both nibbles 0 */
+    s_req.data[2] = 0x01U;
+    s_req.data[3] = 0x02U;
+    s_req.data[4] = 0x03U;
+    s_req.length  = 5U;  /* any length: ALFID is checked first */
+    zassert_equal(UDS_STATUS_ERR_REQUEST_OUT_OF_RANGE,
+                  uds_service_0x3D_handler(&s_srv, &s_req, &s_resp), "");
+}
+
+/* E6 order: a valid ALFID with a short request is 0x13, also when the flash ops are missing. */
+ZTEST(svc_0x3D, test_short_length_beats_no_flash_ops)
+{
+    s_req.data[0] = 0x3DU;
+    s_req.data[1] = 0x44U;
+    s_req.length  = 2U;  /* fields missing */
+    zassert_equal(UDS_STATUS_ERR_INVALID_PARAM,
+                  uds_service_0x3D_handler(&s_srv, &s_req, &s_resp), "");
+}
+
 /* ==========================================================================
  * run_all_tests — required by tests/runner/test_main.c
  * ========================================================================== */
@@ -823,6 +891,9 @@ void run_all_tests(void)
     RUN_TEST(svc_0x23__test_valid_1byte_addr_1byte_size);
     RUN_TEST(svc_0x23__test_readable_only_region_accepted);
     RUN_TEST(svc_0x23__test_writable_only_region_rejected);
+    RUN_TEST(svc_0x23__test_bad_alfid_beats_no_flash_ops);
+    RUN_TEST(svc_0x23__test_bad_alfid_beats_length_check);
+    RUN_TEST(svc_0x23__test_short_length_beats_no_flash_ops);
 
     /* --- SID 0x3D WriteMemoryByAddress --- */
     RUN_TEST(svc_0x3D__test_null_ctx);
@@ -845,4 +916,7 @@ void run_all_tests(void)
     RUN_TEST(svc_0x3D__test_valid_1byte_addr_1byte_size);
     RUN_TEST(svc_0x3D__test_data_too_short_for_declared_size);
     RUN_TEST(svc_0x3D__test_readable_only_region_rejected);
+    RUN_TEST(svc_0x3D__test_bad_alfid_beats_no_flash_ops);
+    RUN_TEST(svc_0x3D__test_bad_alfid_beats_length_check);
+    RUN_TEST(svc_0x3D__test_short_length_beats_no_flash_ops);
 }

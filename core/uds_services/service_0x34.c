@@ -247,13 +247,6 @@ uds_status_t uds_service_0x34_handler(
         return status;
     }
 
-    /* REQ-FLASH-001: Flash ops must be registered. */
-    ops = uds_flash_ops_get();
-    if (ops == NULL) {
-        /* NRC 0x22 — conditions not correct (flash ops not registered). */
-        return UDS_STATUS_ERR_CONDITIONS_NOT_MET;
-    }
-
     /* --- Parse dataFormatIdentifier --- */
     data_fmt = req->data[SVC_0x34_DATA_FMT_OFFSET];
     if (data_fmt != (uint8_t)SVC_0x34_ACCEPTED_DATA_FMT) {
@@ -265,7 +258,10 @@ uds_status_t uds_service_0x34_handler(
     alfid  = req->data[SVC_0x34_ALFID_OFFSET];
     status = uds_transfer_parse_alfid(alfid, &addr_len, &size_len);
     if (status != UDS_STATUS_OK) {
-        return UDS_STATUS_ERR_INVALID_PARAM;
+        /* [E6] NRC 0x31 requestOutOfRange: the ALFID is not valid. ISO 14229-1
+         * answers it before the full-length check (0x13) and before the
+         * conditions check (0x22). */
+        return UDS_STATUS_ERR_REQUEST_OUT_OF_RANGE;
     }
 
     /* 0x34 carries no request-side data payload beyond the address/size
@@ -297,6 +293,15 @@ uds_status_t uds_service_0x34_handler(
         &mem_size);
     if (status != UDS_STATUS_OK) {
         return UDS_STATUS_ERR_INVALID_PARAM;
+    }
+
+    /* [E6] The conditions check (NRC 0x22) comes after the length (0x13) and
+     * ALFID/address/size (0x31) checks. REQ-FLASH-001: flash ops must be
+     * registered. */
+    ops = uds_flash_ops_get();
+    if (ops == NULL) {
+        /* NRC 0x22 — conditions not correct (flash ops not registered). */
+        return UDS_STATUS_ERR_CONDITIONS_NOT_MET;
     }
 
     /* REQ-FLASH-002: Validate address range against registered memory map. */

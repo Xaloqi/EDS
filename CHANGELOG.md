@@ -10,6 +10,13 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- **An invalid addressAndLengthFormatIdentifier is answered NRC 0x31, not 0x13**, in 0x23, 0x34, 0x35 and 0x3D (a nibble of 0 or
+  above 4). A tester or test tool that expects 0x13 for it sees a different code. The order now follows the NRC-handling figures of
+  ISO 14229-1:2026 (Figures 22, 28, 32): minimum length 0x13, ALFID 0x31, exact length from the ALFID 0x13, address and size 0x31,
+  then the flash-ops check 0x22 (it ran before the ALFID check and answered 0x22 for a bad ALFID when no flash ops were registered).
+  A request with a valid ALFID answers as before. Tests: `test_service_0x23_0x3D.c`, `test_service_0x34.c`, `test_service_0x35.c`.
+  (Refs Xaloqi/TestLab#102)
+
 - **DoIP routing activation type 0x01 is accepted** (ISO 13400-2:2025 Table 54: 0x00 default and 0x01 "diagnostic communication required
   by regulation" are both mandatory to process, no further action). It was refused with 0x06 before. A repeated activation on an
   activated socket with another type is 0x02 and the socket is closed (Table 56, DoIP-106), like another source address; the same type
