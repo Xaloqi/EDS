@@ -1513,6 +1513,9 @@ def validate_config(cfg: Dict[str, Any]) -> None:
     # ── ecu.doip.discovery (optional) — vehicle discovery over UDP [EDS#392] ──
     _doip_discovery(cfg)
 
+    # ── ecu.doip.tester_addresses (optional) — known tester addresses [EDS#773] ──
+    _doip_tester_ranges(cfg)
+
     # ── wwh_obd.functional_group (optional) — 0x19 sub-function 0x55 [EDS#602] ──
     _wwh_obd_functional_group(cfg)
 
@@ -2819,6 +2822,67 @@ def _doip_discovery(cfg: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     }
 
 
+#: Most entries ecu.doip.tester_addresses takes; the stack's table is this big
+#: (DOIP_TESTER_RANGES_MAX in transport/doip/doip_server.h).
+_TESTER_RANGES_MAX = 16
+
+
+def _doip_tester_ranges(cfg: Dict[str, Any]) -> Optional[List[Dict[str, int]]]:
+    """Validate ecu.doip.tester_addresses and return its template context [EDS#773].
+
+    None when no list is configured (every source address may activate
+    routing, the default) and for a CAN-only ECU. Otherwise the inclusive
+    ranges in the order written: each entry is an address ("0x0E00" or an
+    integer) or a range "0x0E80-0x0EFF". A routing activation request from an
+    address outside the list gets response code 0x00 and the socket is closed
+    (ISO 13400-2:2025 Figure 23, Table 56, DoIP-059).
+    """
+    ecu = cfg.get("ecu", {}) or {}
+    if str(ecu.get("transport", "can")).lower() not in ("doip", "both"):
+        return None
+    doip = ecu.get("doip", {}) or {}
+    if "tester_addresses" not in doip or doip["tester_addresses"] is None:
+        return None
+    raw = doip["tester_addresses"]
+    fix = ("FIX: list the tester source addresses, e.g. "
+           "'tester_addresses: [\"0x0E00\", \"0x0E80-0x0EFF\"]', or remove the key to "
+           "accept every address.")
+    if not isinstance(raw, list):
+        _fatal(f"VALIDATION: 'ecu.doip.tester_addresses' must be a list, got: {raw!r}. {fix}")
+    if not raw:
+        _fatal("VALIDATION: 'ecu.doip.tester_addresses' is empty, which would refuse every "
+               f"tester. {fix}")
+    if len(raw) > _TESTER_RANGES_MAX:
+        _fatal(f"VALIDATION: 'ecu.doip.tester_addresses' has {len(raw)} entries, at most "
+               f"{_TESTER_RANGES_MAX} are supported (DOIP_TESTER_RANGES_MAX). Merge them into ranges.")
+
+    def one(text: str) -> int:
+        try:
+            value = int(text.strip(), 0)
+        except ValueError:
+            _fatal(f"VALIDATION: 'ecu.doip.tester_addresses' entry {raw_item!r} is not an "
+                   f"address or a range. {fix}")
+        if not 0 <= value <= 0xFFFF:
+            _fatal(f"VALIDATION: 'ecu.doip.tester_addresses' entry {raw_item!r} is outside "
+                   "the 16-bit DoIP address range.")
+        return value
+
+    ranges: List[Dict[str, int]] = []
+    for raw_item in raw:
+        text = str(raw_item)
+        parts = text.split("-")
+        if len(parts) > 2:
+            _fatal(f"VALIDATION: 'ecu.doip.tester_addresses' entry {raw_item!r} is not an "
+                   f"address or a range. {fix}")
+        first = one(parts[0])
+        last = one(parts[1]) if len(parts) == 2 else first
+        if first > last:
+            _fatal(f"VALIDATION: 'ecu.doip.tester_addresses' entry {raw_item!r}: the first "
+                   "address is above the last one.")
+        ranges.append({"first": first, "last": last})
+    return ranges
+
+
 _AUTH_KEYS = ("enabled", "root_pem", "role_oid", "roles")
 _EC_PUBKEY_OID = bytes.fromhex("2a8648ce3d0201")
 _P256_OID = bytes.fromhex("2a8648ce3d030107")
@@ -2998,6 +3062,8 @@ def build_uds_init_context(cfg: Dict[str, Any]) -> Dict[str, Any]:
         "safety_system_session": _safety_session_enabled(cfg),
         # [EDS#392] None for CAN-only; otherwise the vehicle discovery config.
         "doip_discovery":        _doip_discovery(cfg),
+        # [EDS#773] None unless the YAML lists ecu.doip.tester_addresses.
+        "doip_tester_ranges":    _doip_tester_ranges(cfg),
         # [EDS#602] None unless the YAML declares wwh_obd.functional_group.
         "wwh_obd_functional_group": _wwh_obd_functional_group(cfg),
         # [EDS#388] None unless a DTC references a snapshot or extended-data record.

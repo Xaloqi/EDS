@@ -292,6 +292,48 @@ void eds_doip_set_discovery(const eds_doip_discovery_cfg_t *cfg)
     s_discovery = (cfg != NULL) ? *cfg : defaults;
 }
 
+/* ---------------------------------------------------------------------------
+ * Public: eds_doip_set_tester_addresses  [EDS#773]
+ * ------------------------------------------------------------------------ */
+
+static eds_doip_addr_range_t s_tester_ranges[DOIP_TESTER_RANGES_MAX];
+static size_t                s_tester_range_count;   /* 0: every address is known */
+
+uds_status_t eds_doip_set_tester_addresses(const eds_doip_addr_range_t *ranges,
+                                           size_t count)
+{
+    if (count > (size_t)DOIP_TESTER_RANGES_MAX) {
+        return UDS_STATUS_ERR_INVALID_PARAM;
+    }
+    if ((count > 0U) && (ranges == NULL)) {
+        return UDS_STATUS_ERR_INVALID_PARAM;
+    }
+    for (size_t i = 0U; i < count; i++) {
+        if (ranges[i].first > ranges[i].last) {
+            return UDS_STATUS_ERR_INVALID_PARAM;
+        }
+    }
+    for (size_t i = 0U; i < count; i++) {
+        s_tester_ranges[i] = ranges[i];
+    }
+    s_tester_range_count = count;
+    return UDS_STATUS_OK;
+}
+
+/* true when no list is set, or sa is inside it. */
+static bool doip_source_address_known(uint16_t sa)
+{
+    if (s_tester_range_count == 0U) {
+        return true;
+    }
+    for (size_t i = 0U; i < s_tester_range_count; i++) {
+        if ((sa >= s_tester_ranges[i].first) && (sa <= s_tester_ranges[i].last)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 void eds_doip_announce_request(void)
 {
     s_announce_requested = true;
@@ -574,6 +616,19 @@ uds_status_t doip_handle_frame(doip_server_state_t *s,
         }
         uint16_t src_addr = ((uint16_t)payload[0] << 8U) | (uint16_t)payload[1];
         uint8_t  act_type = payload[2];
+
+        /* [EDS#773] ISO 13400-2:2025 Figure 23: the first decision is whether
+         * the source address is known. Unknown: response 0x00, then the
+         * socket is closed (Table 56, DoIP-059). The response names the
+         * requester, like the 0x06 below (EDS#371). */
+        if (!doip_source_address_known(src_addr)) {
+            uint16_t registered = s->tester_address;
+            s->tester_address = src_addr;
+            (void)doip_send_routing_activation_response(s, DOIP_RA_RESP_DENIED);
+            s->tester_address = registered;
+            s->close_requested = true;
+            return UDS_STATUS_OK;
+        }
 
         /* [EDS#772] Types 0x00 (default) and 0x01 (diagnostic communication
          * required by regulation) are both mandatory to process, with no

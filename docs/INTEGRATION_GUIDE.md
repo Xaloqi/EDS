@@ -1274,6 +1274,7 @@ ecu:
     logical_address: "0xE400"   # This ECU's DoIP logical address
     source_address:  "0x0E00"   # Expected tester address (xaloqi-tester default)
     port:            13400       # Standard DoIP TCP port (ISO 13400)
+    # tester_addresses: ["0x0E00"]   # optional: refuse other tester addresses, see 5b.5
 ```
 
 This block feeds the generated SOVD CDA (`sovd_cda.json`) only. It does not select
@@ -1477,22 +1478,37 @@ asyncio.run(main())
 Default `DoipBus` parameters match the EDS defaults:
 `source_address=0x0E00, target_address=0xE400, port=13400`.
 
-### 5b.5 Security note: tester source-address filtering
+### 5b.5 Tester source-address filtering
 
-The current DoIP server (`transport/doip/doip_server.c`) stores the
-`source_address` from the Routing Activation Request but does **not** validate
-it against a configured allowlist. Any tester that reaches the ECU's TCP port
-can activate routing regardless of its claimed logical address.
+By default the DoIP server accepts any source address in a Routing Activation Request
+(`transport/doip/doip_server.c` stores it, and the `source_address` YAML key does not
+filter): any tester that reaches the ECU's TCP port can activate routing. That is fine
+for development and lab environments where network access is already controlled.
 
-This is acceptable for development and lab environments where network access
-is already controlled. For production deployments, add source-address filtering
-at the network layer (firewall, VLAN isolation) or enable the optional
-allowlist when it is introduced in a future EDS release.
+To switch the check on, list the tester addresses the ECU knows (EDS#773):
 
-**Planned fix:** `doip_server_state_t` will gain an optional
-`allowed_tester_addresses[]` array. If non-empty, a Routing Activation Request
-from an unlisted source address will be rejected with response code
-`DOIP_RA_RESP_DENIED` (0x00) before any UDS traffic is accepted.
+```yaml
+ecu:
+  doip:
+    tester_addresses: ["0x0E00", "0x0E80-0x0EFF"]   # addresses and inclusive ranges, at most 16
+```
+
+A routing activation request from an address outside the list gets response code `0x00`
+("unknown source address") and the socket is closed (ISO 13400-2:2025 Figure 23, Table 56,
+DoIP-059). The check comes before the activation-type check. Without the key nothing
+changes. The standard does not say what makes an address known, and it defines no default
+table: the list is your definition. Table 13 of the standard (which ranges are for external
+test equipment, which for in-vehicle equipment) is a reference for choosing it, not a default
+here. codegen emits the list; apply it before the server starts, like the discovery
+configuration:
+
+```c
+(void)uds_generated_doip_tester_addresses();   /* eds_doip_set_tester_addresses() */
+```
+
+Without codegen, call `eds_doip_set_tester_addresses(ranges, count)` yourself (the table
+holds `DOIP_TESTER_RANGES_MAX` ranges). The list is a filter on a claimed address, not
+authentication: for production also isolate the network (firewall, VLAN).
 
 ### 5b.6 "transport: both" — CAN and DoIP simultaneously
 

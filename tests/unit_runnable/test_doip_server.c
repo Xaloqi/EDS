@@ -26,6 +26,7 @@
  *     - test_doip_routing_activation_wrong_type_denied
  *     - test_doip_772_regulation_activation_type_accepted
  *     - test_doip_772_repeat_with_other_type_is_0x02_and_close
+ *     - test_doip_773_* (tester source address list, EDS#773)
  *     - test_doip_routing_activation_wrong_source_addr (address stored correctly)
  *
  *   Alive Check:
@@ -613,6 +614,92 @@ ZTEST(doip_server_suite, test_doip_772_repeat_with_other_type_is_0x02_and_close)
     zassert_equal(g_mock_tx_buf[DOIP_HEADER_LEN + 4], 0x02U, "other type: 0x02");
     zassert_true(s.close_requested, "other type: socket closed");
     zassert_equal(s.activation_type, 0x01U, "registered type is not overwritten");
+}
+
+/* [EDS#773] With no tester list configured every source address is accepted
+ * (the default, unchanged). */
+ZTEST(doip_server_suite, test_doip_773_no_list_accepts_any_source_address)
+{
+    setup_mock_platform();
+    uds_server_ctx_t *uds = init_uds_server();
+    doip_server_state_t s = init_state(0xE400U);
+    eds_doip_set_tester_addresses(NULL, 0U);
+
+    uint8_t payload[7];
+    build_routing_req_payload(payload, 0x1234U, 0x00U);
+    (void)doip_handle_frame(&s, uds, DOIP_PT_ROUTING_ACT_REQ, payload, 7U);
+
+    zassert_true(s.routing_active, "no list: any source address is activated");
+    zassert_equal(g_mock_tx_buf[DOIP_HEADER_LEN + 4], 0x10U, "no list: success");
+    zassert_false(s.close_requested, "no list: socket stays open");
+}
+
+/* [EDS#773] ISO 13400-2:2025 Figure 23, Table 56, DoIP-059: with a list, a
+ * source address outside it gets routing activation response 0x00 and the
+ * socket is closed; one inside (a single address or a range) is activated. */
+ZTEST(doip_server_suite, test_doip_773_list_refuses_unknown_source_address)
+{
+    static const eds_doip_addr_range_t list[] = {
+        { 0x0E00U, 0x0E00U },   /* one address */
+        { 0x0E80U, 0x0EFFU },   /* a range */
+    };
+    setup_mock_platform();
+    uds_server_ctx_t *uds = init_uds_server();
+    doip_server_state_t s = init_state(0xE400U);
+    eds_doip_set_tester_addresses(list, 2U);
+
+    uint8_t payload[7];
+    build_routing_req_payload(payload, 0x0E01U, 0x00U);   /* between the two entries */
+    (void)doip_handle_frame(&s, uds, DOIP_PT_ROUTING_ACT_REQ, payload, 7U);
+    zassert_false(s.routing_active, "unknown SA must not activate routing");
+    zassert_equal(g_mock_tx_buf[DOIP_HEADER_LEN + 4], 0x00U, "unknown SA: 0x00");
+    zassert_true(s.close_requested, "0x00 closes the socket (Table 56)");
+    zassert_equal((uint16_t)(((uint16_t)g_mock_tx_buf[DOIP_HEADER_LEN] << 8U) |
+                              (uint16_t)g_mock_tx_buf[DOIP_HEADER_LEN + 1]),
+                  0x0E01U, "the response names the requesting address");
+
+    s = init_state(0xE400U);
+    memset(g_mock_tx_buf, 0, sizeof(g_mock_tx_buf));
+    g_mock_tx_len = 0U;
+    build_routing_req_payload(payload, 0x0E00U, 0x00U);
+    (void)doip_handle_frame(&s, uds, DOIP_PT_ROUTING_ACT_REQ, payload, 7U);
+    zassert_true(s.routing_active, "a listed single address is activated");
+    zassert_equal(g_mock_tx_buf[DOIP_HEADER_LEN + 4], 0x10U, "listed: success");
+
+    s = init_state(0xE400U);
+    memset(g_mock_tx_buf, 0, sizeof(g_mock_tx_buf));
+    g_mock_tx_len = 0U;
+    build_routing_req_payload(payload, 0x0EFFU, 0x00U);   /* last address of the range */
+    (void)doip_handle_frame(&s, uds, DOIP_PT_ROUTING_ACT_REQ, payload, 7U);
+    zassert_true(s.routing_active, "the end of a listed range is activated");
+
+    /* The address check comes first, before the activation type (Figure 23). */
+    s = init_state(0xE400U);
+    memset(g_mock_tx_buf, 0, sizeof(g_mock_tx_buf));
+    g_mock_tx_len = 0U;
+    build_routing_req_payload(payload, 0x0F00U, 0x02U);
+    (void)doip_handle_frame(&s, uds, DOIP_PT_ROUTING_ACT_REQ, payload, 7U);
+    zassert_equal(g_mock_tx_buf[DOIP_HEADER_LEN + 4], 0x00U, "unknown SA beats a bad type");
+
+    eds_doip_set_tester_addresses(NULL, 0U);
+}
+
+/* [EDS#773] More ranges than the table holds are refused: nothing is stored and
+ * the check stays off, so a build never silently runs with half a list. */
+ZTEST(doip_server_suite, test_doip_773_too_many_ranges_refused)
+{
+    eds_doip_addr_range_t big[DOIP_TESTER_RANGES_MAX + 1U];
+    for (uint32_t i = 0U; i < (DOIP_TESTER_RANGES_MAX + 1U); i++) {
+        big[i].first = (uint16_t)(0x0E00U + i);
+        big[i].last  = (uint16_t)(0x0E00U + i);
+    }
+    zassert_equal(UDS_STATUS_ERR_INVALID_PARAM,
+                  eds_doip_set_tester_addresses(big, DOIP_TESTER_RANGES_MAX + 1U), "");
+    zassert_equal(UDS_STATUS_ERR_INVALID_PARAM,
+                  eds_doip_set_tester_addresses(NULL, 1U), "");
+    zassert_equal(UDS_STATUS_OK,
+                  eds_doip_set_tester_addresses(big, DOIP_TESTER_RANGES_MAX), "");
+    eds_doip_set_tester_addresses(NULL, 0U);
 }
 
 ZTEST(doip_server_suite, test_doip_routing_activation_wrong_type_denied)
@@ -1469,6 +1556,9 @@ void run_all_tests(void)
     RUN_TEST(doip_server_suite__test_doip_770_diagnostic_nack_code_values);
     RUN_TEST(doip_server_suite__test_doip_772_regulation_activation_type_accepted);
     RUN_TEST(doip_server_suite__test_doip_772_repeat_with_other_type_is_0x02_and_close);
+    RUN_TEST(doip_server_suite__test_doip_773_no_list_accepts_any_source_address);
+    RUN_TEST(doip_server_suite__test_doip_773_list_refuses_unknown_source_address);
+    RUN_TEST(doip_server_suite__test_doip_773_too_many_ranges_refused);
     RUN_TEST(doip_server_suite__test_doip_routing_activation_wrong_type_denied);
     RUN_TEST(doip_server_suite__test_doip_routing_activation_wrong_source_addr);
     /* Alive Check */

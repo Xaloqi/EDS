@@ -10,6 +10,14 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- **DoIP: an optional list of tester source addresses switches on the "known address" check** (`ecu.doip.tester_addresses`, addresses
+  and inclusive ranges, at most 16; `eds_doip_set_tester_addresses()`). With a list, a routing activation request from an address
+  outside it gets response code 0x00 and the socket is closed (ISO 13400-2:2025 Figure 23, Table 56, DoIP-059), before the
+  activation-type check. **Without the key nothing changes**: every source address is still accepted. The standard defines no table
+  of known addresses, so the list is the integrator's definition. Tests: `test_doip_server.c` (`..._773_...`),
+  `test_codegen_doip_tester_addresses.py`. The generated accessor `uds_generated_doip_tester_addresses()` comes with EDS-toolchain.
+  (#773)
+
 - **An invalid addressAndLengthFormatIdentifier is answered NRC 0x31, not 0x13**, in 0x23, 0x34, 0x35 and 0x3D (a nibble of 0 or
   above 4). A tester or test tool that expects 0x13 for it sees a different code. The order now follows the NRC-handling figures of
   ISO 14229-1:2026 (Figures 22, 28, 32): minimum length 0x13, ALFID 0x31, exact length from the ALFID 0x13, address and size 0x31,

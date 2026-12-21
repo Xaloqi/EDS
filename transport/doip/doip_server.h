@@ -1046,6 +1046,36 @@ typedef struct eds_doip_discovery_cfg {
  */
 void eds_doip_set_discovery(const eds_doip_discovery_cfg_t *cfg);
 
+/** [EDS#773] Most address ranges eds_doip_set_tester_addresses() accepts. */
+#define DOIP_TESTER_RANGES_MAX (16U)
+
+/** [EDS#773] One tester source address (first == last) or a range of them, inclusive. */
+typedef struct eds_doip_addr_range {
+    uint16_t first;
+    uint16_t last;
+} eds_doip_addr_range_t;
+
+/**
+ * @brief Say which tester source addresses may activate routing.
+ *
+ * Default (no call, or count 0): every source address is accepted, as
+ * before. With a list, a routing activation request from an address outside
+ * it is answered with response code 0x00 ("unknown source address") and the
+ * socket is closed (ISO 13400-2:2025 Figure 23, Table 56, DoIP-059). The
+ * standard does not say what makes an address known: this list is that
+ * definition, set by the integrator (YAML: ecu.doip.tester_addresses). The
+ * check comes before the activation-type check.
+ * Call before eds_doip_server_run(), like eds_doip_set_discovery().
+ *
+ * @param[in] ranges  Copied. NULL with count 0 turns the check off.
+ * @param[in] count   At most DOIP_TESTER_RANGES_MAX.
+ * @return UDS_STATUS_OK, or UDS_STATUS_ERR_INVALID_PARAM (NULL with a count,
+ *         too many ranges, or a range with first > last): then nothing is
+ *         stored and the check stays as it was.
+ */
+uds_status_t eds_doip_set_tester_addresses(const eds_doip_addr_range_t *ranges,
+                                           size_t count);
+
 /**
  * @brief Ask the server to announce again (A_DoIP_Announce_Num times), for
  *        example when the interface gets an IPv4 address after a link flap.
