@@ -363,6 +363,20 @@ def test_comparams_carry_the_description(tmp_path: Path) -> None:
     assert {p for p, _ in _comparams(db.base_variants[0])} == {"UDS_CAN", "UDS_Ethernet_DoIP"}
 
 
+@needs_odxtools
+def test_cda_demo_physical_and_functional_request_ids(tmp_path: Path) -> None:
+    """EDS#786: the demo declared only 0x7DF (functional) and hard-coded 0x7E0 in
+    main.c, so the export wrote CP_CanPhysReqId = 0x7DF, which the CDA refuses as
+    the functional broadcast ID."""
+    _, db, _ = _export("basic_ecu_cda_demo", tmp_path)
+    cps = _comparams(db.base_variants[0])
+    assert cps[("UDS_CAN", "CP_CanPhysReqId")] == str(0x7E0)
+    assert cps[("UDS_CAN", "CP_CanFuncReqId")] == str(0x7DF)
+    assert cps[("UDS_CAN", "CP_CanRespUSDTId")] == str(0x7E8)
+    main_c = (Path(__file__).parent.parent / "examples" / "basic_ecu_cda_demo" / "src" / "main.c").read_text()
+    assert "0x7E0U" not in main_c, "main.c must use the generated CAN IDs, not a literal"
+
+
 # ── structure against the CDA fixture ────────────────────────────────────────
 
 def _kinds(db) -> set:

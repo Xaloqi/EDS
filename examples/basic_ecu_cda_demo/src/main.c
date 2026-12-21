@@ -80,7 +80,7 @@ LOG_MODULE_REGISTER(basic_ecu_cda_demo, LOG_LEVEL_INF);
  * ============================================================================= */
 
 #define DIAG_CAN_DEV         DEVICE_DT_GET(DT_ALIAS(can0))
-#define DIAG_RX_CAN_ID       ((uint32_t)GEN_CAN_RX_ID)   /* 0x7DF */
+#define DIAG_RX_CAN_ID       ((uint32_t)GEN_CAN_RX_ID)   /* physical request, 0x7E0 in the YAML */
 #define DIAG_TX_CAN_ID       ((uint32_t)GEN_CAN_TX_ID)   /* 0x7E8 */
 
 #ifndef CONFIG_DIAG_TASK_STACK_SIZE
@@ -268,10 +268,12 @@ static int example_start(void)
         const zephyr_port_cfg_t port_cfg = {
             .can_dev = DIAG_CAN_DEV,
             /* ISO 15765-4 physical addressing alongside the functional
-             * 0x7DF filter above -- a real SOVD/UDS tester (e.g. the
-             * Eclipse OpenSOVD CDA) probes with a physical request and
-             * will not treat a functional-only ECU as discoverable. */
-            .physical_rx_id = 0x7E0U,
+             * 0x7DF filter -- a real SOVD/UDS tester (e.g. the Eclipse
+             * OpenSOVD CDA) probes with a physical request and will not
+             * treat a functional-only ECU as discoverable. The ID comes
+             * from the YAML (can.rx_can_id), so the --odx export carries
+             * the same one (EDS#786). */
+            .physical_rx_id = DIAG_RX_CAN_ID,
         };
         status = zephyr_port_init(&port_cfg, &can);
         if (status != UDS_STATUS_OK) {

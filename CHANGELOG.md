@@ -79,6 +79,16 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **`--odx`: the 0x10 services carry no session preconditions** (the `STATE-TRANSITION-REF`s already say which sessions each change
+  can be made from). The OpenSOVD CDA reads the transition sources of a service that also has preconditions as allowed security
+  states, and refused every session change ("Security level mismatch"). 0x11 and 0x27 have preconditions but no transitions, so
+  they are not affected. Tests: `test_odx_export.py`. (#787)
+
+- **`basic_ecu_cda_demo` declares its physical and functional request IDs** (`rx_can_id: 0x7E0`, `functional_rx_can_id: 0x7DF`) and
+  `main.c` uses the generated ID instead of a literal 0x7E0. The export wrote `CP_CanPhysReqId` = 0x7DF before, which the CDA refuses as
+  the functional broadcast ID. 0x7DF is now a functional request in this example (no NRC 0x11/0x12/0x31/0x7E/0x7F for it).
+  `basic_ecu` and `basic_ecu_freertos` have the same YAML pattern: #789. Test: `test_odx_export.py`. (#786)
+
 - **`--odx`: an ECU with no DTCs exported an empty DTC list**, which the ODX 2.2.0 schema does not allow; odxtools, odx-rs and
   odx-converter all accepted it. With `dtcs: []` there is now no `DTC-DOP`, and the DTC in the 0x19 services is a plain 24-bit
   value, so 0x19 02 still describes the empty list the ECU answers. Only `canfd_ecu` changes; the other examples' PDX are
