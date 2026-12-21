@@ -87,6 +87,10 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **`basic_ecu_doip` README: the periodic-message line is checked.** It said the DoIP mapping of periodic messages "has not been checked".
+  Periodic payload type 0x8004 is optional (ISO 13400-2:2025 Table 17), EDS does not send it, and a `0x2A` subscription over DoIP is
+  answered NRC 0x22. Docs only. (#785)
+
 - **`--odx`: the OpenSOVD CDA can clear DTCs and reads their status.** (1) The 0x14 and 0x19 services carry the functional class
   `FaultMem`: the CDA looks the clear-DTC service up by it, and `DELETE /faults` was a 404 without. Other functional classes are still
   not exported. (2) The sub-function echo in the positive responses (0x10, 0x11, 0x3E, 0x27, 0x31, 0x19) has the semantic
