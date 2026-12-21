@@ -206,7 +206,7 @@ You should see the ECU boot log:
 <inf> zephyr_can: CAN: physical filter installed (ID=0x7E0, slot 1).
 <inf> zephyr_can: CAN: Transport initialized (device: can_loopback0).
 <wrn> basic_ecu: [SEC] Using placeholder AES keys — inject OEM keys before production.
-<inf> basic_ecu: UDS stack ready: 5 DIDs  2 DTCs  RX=0x7DF TX=0x7E8
+<inf> basic_ecu: UDS stack ready: 5 DIDs  2 DTCs  RX=0x7E0 TX=0x7E8
 <inf> basic_ecu: BasicECU diag task started
 ```
 

@@ -411,6 +411,20 @@ def test_cda_demo_physical_and_functional_request_ids(tmp_path: Path) -> None:
     assert "0x7E0U" not in main_c, "main.c must use the generated CAN IDs, not a literal"
 
 
+@needs_odxtools
+@pytest.mark.parametrize("example", ["basic_ecu", "basic_ecu_freertos"])
+def test_basic_ecu_physical_and_functional_request_ids(example: str, tmp_path: Path) -> None:
+    """EDS#789: both examples declared only 0x7DF, so the export wrote it as
+    CP_CanPhysReqId (the CDA refuses it) and no functional ID."""
+    _, db, _ = _export(example, tmp_path)
+    cps = _comparams(db.base_variants[0])
+    assert cps[("UDS_CAN", "CP_CanPhysReqId")] == str(0x7E0)
+    assert cps[("UDS_CAN", "CP_CanFuncReqId")] == str(0x7DF)
+    assert cps[("UDS_CAN", "CP_CanRespUSDTId")] == str(0x7E8)
+    main_c = (Path(__file__).parent.parent / "examples" / example / "src" / "main.c").read_text()
+    assert "0x7E0U" not in main_c, "main.c must use the generated CAN IDs, not a literal"
+
+
 # ── structure against the CDA fixture ────────────────────────────────────────
 
 def _kinds(db) -> set:

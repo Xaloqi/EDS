@@ -56,7 +56,7 @@ from typing import List, Optional
 
 import can
 
-RX_ID = 0x7DF            # basic_ecu request ID (GEN_CAN_RX_ID); --rx-id
+RX_ID = 0x7E0            # basic_ecu physical request ID (GEN_CAN_RX_ID; 0x7DF is its functional ID); --rx-id
 TX_ID = 0x7E8            # basic_ecu response ID (GEN_CAN_TX_ID); --tx-id
 REQ_LEN = 4000           # fits the 12-bit FF_DL, so classic and FD use the same FF
 FD_DLS = (8, 12, 16, 20, 24, 32, 48, 64)

@@ -55,7 +55,7 @@
 #include <stdbool.h>
 
 /* CAN IDs from generated_config.h */
-#define DIAG_RX_CAN_ID  ((uint32_t)GEN_CAN_RX_ID)   /* 0x7DF */
+#define DIAG_RX_CAN_ID  ((uint32_t)GEN_CAN_RX_ID)   /* physical request, 0x7E0 in the YAML */
 #define DIAG_TX_CAN_ID  ((uint32_t)GEN_CAN_TX_ID)   /* 0x7E8 */
 
 /* =============================================================================
