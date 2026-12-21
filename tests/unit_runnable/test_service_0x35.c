@@ -238,7 +238,7 @@ ZTEST(svc_0x35, test_nonzero_data_format_identifier)
                   uds_service_0x35_handler(&s_srv, &s_req, &s_resp), "");
 }
 
-/* TC-0x35-005  addressLength == 0 → NRC 0x13 */
+/* TC-0x35-005  addressLength == 0 → NRC 0x31 */
 ZTEST(svc_0x35, test_address_length_zero)
 {
     (void)uds_flash_ops_register(&k_mock_ops_with_read);
@@ -247,11 +247,11 @@ ZTEST(svc_0x35, test_address_length_zero)
     s_req.data[2] = 0x10U;  /* sizeLen=1, addrLen=0 */
     s_req.data[3] = 0x01U;
     s_req.length  = 4U;
-    zassert_equal(UDS_STATUS_ERR_INVALID_PARAM,
+    zassert_equal(UDS_STATUS_ERR_REQUEST_OUT_OF_RANGE,
                   uds_service_0x35_handler(&s_srv, &s_req, &s_resp), "");
 }
 
-/* TC-0x35-006  sizeLength == 0 → NRC 0x13 */
+/* TC-0x35-006  sizeLength == 0 → NRC 0x31 */
 ZTEST(svc_0x35, test_size_length_zero)
 {
     (void)uds_flash_ops_register(&k_mock_ops_with_read);
@@ -260,11 +260,11 @@ ZTEST(svc_0x35, test_size_length_zero)
     s_req.data[2] = 0x01U;  /* sizeLen=0, addrLen=1 */
     s_req.data[3] = 0x00U;
     s_req.length  = 4U;
-    zassert_equal(UDS_STATUS_ERR_INVALID_PARAM,
+    zassert_equal(UDS_STATUS_ERR_REQUEST_OUT_OF_RANGE,
                   uds_service_0x35_handler(&s_srv, &s_req, &s_resp), "");
 }
 
-/* TC-0x35-007  addressLength > 4 → NRC 0x13 */
+/* TC-0x35-007  addressLength > 4 → NRC 0x31 */
 ZTEST(svc_0x35, test_address_length_too_large)
 {
     (void)uds_flash_ops_register(&k_mock_ops_with_read);
@@ -272,11 +272,11 @@ ZTEST(svc_0x35, test_address_length_too_large)
     s_req.data[1] = 0x00U;
     s_req.data[2] = 0x15U;  /* sizeLen=1, addrLen=5 */
     s_req.length  = 3U;
-    zassert_equal(UDS_STATUS_ERR_INVALID_PARAM,
+    zassert_equal(UDS_STATUS_ERR_REQUEST_OUT_OF_RANGE,
                   uds_service_0x35_handler(&s_srv, &s_req, &s_resp), "");
 }
 
-/* TC-0x35-008  sizeLength > 4 → NRC 0x13 */
+/* TC-0x35-008  sizeLength > 4 → NRC 0x31 */
 ZTEST(svc_0x35, test_size_length_too_large)
 {
     (void)uds_flash_ops_register(&k_mock_ops_with_read);
@@ -284,7 +284,7 @@ ZTEST(svc_0x35, test_size_length_too_large)
     s_req.data[1] = 0x00U;
     s_req.data[2] = 0x51U;  /* sizeLen=5, addrLen=1 */
     s_req.length  = 3U;
-    zassert_equal(UDS_STATUS_ERR_INVALID_PARAM,
+    zassert_equal(UDS_STATUS_ERR_REQUEST_OUT_OF_RANGE,
                   uds_service_0x35_handler(&s_srv, &s_req, &s_resp), "");
 }
 
@@ -403,6 +403,44 @@ ZTEST(svc_0x35, test_new_upload_aborts_active_transfer)
                   "direction must remain UPLOAD after restart");
 }
 
+
+/* E6 order, bad ALFID: NRC 0x31 even when the flash ops are missing (0x22 comes after). */
+ZTEST(svc_0x35, test_bad_alfid_beats_no_flash_ops)
+{
+    s_req.data[0] = 0x35U;
+    s_req.data[1] = 0x00U;
+    s_req.data[2] = 0x15U;  /* addrLen=5 (> 4) */
+    s_req.length  = 3U;
+    zassert_equal(UDS_STATUS_ERR_REQUEST_OUT_OF_RANGE,
+                  uds_service_0x35_handler(&s_srv, &s_req, &s_resp), "");
+}
+
+/* E6 order: the ALFID check (0x31) comes before the full-length check (0x13). */
+ZTEST(svc_0x35, test_bad_alfid_beats_length_check)
+{
+    (void)uds_flash_ops_register(&k_mock_ops_with_read);
+    s_req.data[0] = 0x35U;
+    s_req.data[1] = 0x00U;
+    s_req.data[2] = 0x00U;  /* both nibbles 0 */
+    s_req.data[3] = 0x01U;
+    s_req.data[4] = 0x02U;
+    s_req.data[5] = 0x03U;
+    s_req.length  = 6U;  /* any length: ALFID is checked first */
+    zassert_equal(UDS_STATUS_ERR_REQUEST_OUT_OF_RANGE,
+                  uds_service_0x35_handler(&s_srv, &s_req, &s_resp), "");
+}
+
+/* E6 order: a valid ALFID with a short request is 0x13, also when the flash ops are missing. */
+ZTEST(svc_0x35, test_short_length_beats_no_flash_ops)
+{
+    s_req.data[0] = 0x35U;
+    s_req.data[1] = 0x00U;
+    s_req.data[2] = 0x44U;
+    s_req.length  = 3U;  /* fields missing */
+    zassert_equal(UDS_STATUS_ERR_INVALID_PARAM,
+                  uds_service_0x35_handler(&s_srv, &s_req, &s_resp), "");
+}
+
 /* ==========================================================================
  * run_all_tests
  * ========================================================================== */
@@ -426,4 +464,7 @@ void run_all_tests(void)
     RUN_TEST(svc_0x35__test_transfer_state_active);
     RUN_TEST(svc_0x35__test_erase_not_called);
     RUN_TEST(svc_0x35__test_new_upload_aborts_active_transfer);
+    RUN_TEST(svc_0x35__test_bad_alfid_beats_no_flash_ops);
+    RUN_TEST(svc_0x35__test_bad_alfid_beats_length_check);
+    RUN_TEST(svc_0x35__test_short_length_beats_no_flash_ops);
 }

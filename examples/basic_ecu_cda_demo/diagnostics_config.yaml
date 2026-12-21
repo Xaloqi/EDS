@@ -36,8 +36,9 @@ metadata:
   description: "basic_ecu's diagnostics layer plus two CDA-interop-only entries -- see README.md"
 
 can:
-  rx_can_id: "0x7DF"  # ISO 15765-4 functional addressing (request)
-  tx_can_id: "0x7E8"  # ISO 15765-4 physical response (ECU address 0)
+  rx_can_id: "0x7E0"             # ISO 15765-4 physical request (ECU address 0)
+  functional_rx_can_id: "0x7DF"  # ISO 15765-4 functional request (all ECUs)
+  tx_can_id: "0x7E8"             # ISO 15765-4 physical response (ECU address 0)
 
 timing:
   p2_server_max_ms:       25

@@ -13,10 +13,10 @@
  *   TC-0x34-002  Request too short (< 3 bytes)         → ERR_INVALID_PARAM
  *   TC-0x34-003  No flash ops registered               → ERR_CONDITIONS_NOT_MET (NRC 0x22)
  *   TC-0x34-004  dataFormatIdentifier != 0x00          → ERR_REQUEST_OUT_OF_RANGE (NRC 0x31)
- *   TC-0x34-005  addressLength == 0                    → ERR_INVALID_PARAM (NRC 0x13)
- *   TC-0x34-006  sizeLength == 0                       → ERR_INVALID_PARAM (NRC 0x13)
- *   TC-0x34-007  addressLength > 4                     → ERR_INVALID_PARAM (NRC 0x13)
- *   TC-0x34-008  sizeLength > 4                        → ERR_INVALID_PARAM (NRC 0x13)
+ *   TC-0x34-005  addressLength == 0                    → ERR_REQUEST_OUT_OF_RANGE (NRC 0x31)
+ *   TC-0x34-006  sizeLength == 0                       → ERR_REQUEST_OUT_OF_RANGE (NRC 0x31)
+ *   TC-0x34-007  addressLength > 4                     → ERR_REQUEST_OUT_OF_RANGE (NRC 0x31)
+ *   TC-0x34-008  sizeLength > 4                        → ERR_REQUEST_OUT_OF_RANGE (NRC 0x31)
  *   TC-0x34-009  Request too short for declared fields  → ERR_INVALID_PARAM (NRC 0x13)
  *   TC-0x34-010  Address outside registered region     → ERR_REQUEST_OUT_OF_RANGE (NRC 0x31)
  *   TC-0x34-011  Size of 0                             → ERR_REQUEST_OUT_OF_RANGE (NRC 0x31)
@@ -245,7 +245,7 @@ ZTEST(svc_0x34, test_nonzero_data_format_identifier)
                   uds_service_0x34_handler(&s_srv, &s_req, &s_resp), "");
 }
 
-/* TC-0x34-005  addressLength == 0 → NRC 0x13 */
+/* TC-0x34-005  addressLength == 0 → NRC 0x31 */
 ZTEST(svc_0x34, test_address_length_zero)
 {
     (void)uds_flash_ops_register(&k_mock_ops);
@@ -254,11 +254,11 @@ ZTEST(svc_0x34, test_address_length_zero)
     s_req.data[2] = 0x10U;  /* sizeLen=1, addrLen=0 */
     s_req.data[3] = 0x01U;  /* 1 size byte */
     s_req.length  = 4U;
-    zassert_equal(UDS_STATUS_ERR_INVALID_PARAM,
+    zassert_equal(UDS_STATUS_ERR_REQUEST_OUT_OF_RANGE,
                   uds_service_0x34_handler(&s_srv, &s_req, &s_resp), "");
 }
 
-/* TC-0x34-006  sizeLength == 0 → NRC 0x13 */
+/* TC-0x34-006  sizeLength == 0 → NRC 0x31 */
 ZTEST(svc_0x34, test_size_length_zero)
 {
     (void)uds_flash_ops_register(&k_mock_ops);
@@ -267,11 +267,11 @@ ZTEST(svc_0x34, test_size_length_zero)
     s_req.data[2] = 0x01U;  /* sizeLen=0, addrLen=1 */
     s_req.data[3] = 0x00U;
     s_req.length  = 4U;
-    zassert_equal(UDS_STATUS_ERR_INVALID_PARAM,
+    zassert_equal(UDS_STATUS_ERR_REQUEST_OUT_OF_RANGE,
                   uds_service_0x34_handler(&s_srv, &s_req, &s_resp), "");
 }
 
-/* TC-0x34-007  addressLength > 4 → NRC 0x13 */
+/* TC-0x34-007  addressLength > 4 → NRC 0x31 */
 ZTEST(svc_0x34, test_address_length_too_large)
 {
     (void)uds_flash_ops_register(&k_mock_ops);
@@ -279,11 +279,11 @@ ZTEST(svc_0x34, test_address_length_too_large)
     s_req.data[1] = 0x00U;
     s_req.data[2] = 0x15U;  /* sizeLen=1, addrLen=5 — both > 4 is invalid */
     s_req.length  = 3U;
-    zassert_equal(UDS_STATUS_ERR_INVALID_PARAM,
+    zassert_equal(UDS_STATUS_ERR_REQUEST_OUT_OF_RANGE,
                   uds_service_0x34_handler(&s_srv, &s_req, &s_resp), "");
 }
 
-/* TC-0x34-008  sizeLength > 4 → NRC 0x13 */
+/* TC-0x34-008  sizeLength > 4 → NRC 0x31 */
 ZTEST(svc_0x34, test_size_length_too_large)
 {
     (void)uds_flash_ops_register(&k_mock_ops);
@@ -291,7 +291,7 @@ ZTEST(svc_0x34, test_size_length_too_large)
     s_req.data[1] = 0x00U;
     s_req.data[2] = 0x51U;  /* sizeLen=5, addrLen=1 */
     s_req.length  = 3U;
-    zassert_equal(UDS_STATUS_ERR_INVALID_PARAM,
+    zassert_equal(UDS_STATUS_ERR_REQUEST_OUT_OF_RANGE,
                   uds_service_0x34_handler(&s_srv, &s_req, &s_resp), "");
 }
 
@@ -587,6 +587,44 @@ ZTEST(svc_0x34, test_wrong_session_default_rejected)
                   "no flash ops → conditionsNotCorrect in any session");
 }
 
+
+/* E6 order, bad ALFID: NRC 0x31 even when the flash ops are missing (0x22 comes after). */
+ZTEST(svc_0x34, test_bad_alfid_beats_no_flash_ops)
+{
+    s_req.data[0] = 0x34U;
+    s_req.data[1] = 0x00U;
+    s_req.data[2] = 0x15U;  /* addrLen=5 (> 4) */
+    s_req.length  = 3U;
+    zassert_equal(UDS_STATUS_ERR_REQUEST_OUT_OF_RANGE,
+                  uds_service_0x34_handler(&s_srv, &s_req, &s_resp), "");
+}
+
+/* E6 order: the ALFID check (0x31) comes before the full-length check (0x13). */
+ZTEST(svc_0x34, test_bad_alfid_beats_length_check)
+{
+    (void)uds_flash_ops_register(&k_mock_ops);
+    s_req.data[0] = 0x34U;
+    s_req.data[1] = 0x00U;
+    s_req.data[2] = 0x00U;  /* both nibbles 0 */
+    s_req.data[3] = 0x01U;
+    s_req.data[4] = 0x02U;
+    s_req.data[5] = 0x03U;
+    s_req.length  = 6U;  /* any length: ALFID is checked first */
+    zassert_equal(UDS_STATUS_ERR_REQUEST_OUT_OF_RANGE,
+                  uds_service_0x34_handler(&s_srv, &s_req, &s_resp), "");
+}
+
+/* E6 order: a valid ALFID with a short request is 0x13, also when the flash ops are missing. */
+ZTEST(svc_0x34, test_short_length_beats_no_flash_ops)
+{
+    s_req.data[0] = 0x34U;
+    s_req.data[1] = 0x00U;
+    s_req.data[2] = 0x44U;
+    s_req.length  = 3U;  /* fields missing */
+    zassert_equal(UDS_STATUS_ERR_INVALID_PARAM,
+                  uds_service_0x34_handler(&s_srv, &s_req, &s_resp), "");
+}
+
 /* ==========================================================================
  * run_all_tests
  * ========================================================================== */
@@ -601,6 +639,9 @@ void run_all_tests(void)
     RUN_TEST(svc_0x34__test_size_length_zero);
     RUN_TEST(svc_0x34__test_address_length_too_large);
     RUN_TEST(svc_0x34__test_size_length_too_large);
+    RUN_TEST(svc_0x34__test_bad_alfid_beats_no_flash_ops);
+    RUN_TEST(svc_0x34__test_bad_alfid_beats_length_check);
+    RUN_TEST(svc_0x34__test_short_length_beats_no_flash_ops);
     RUN_TEST(svc_0x34__test_request_too_short_for_fields);
     RUN_TEST(svc_0x34__test_address_outside_region);
     RUN_TEST(svc_0x34__test_size_zero_rejected);

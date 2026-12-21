@@ -4,7 +4,7 @@
 #
 # ECU       : CanFdEcu
 # Version   : 1.0.0
-# Generated : 2026-12-19T15:06:29Z
+# Generated : 2026-12-21T16:49:54Z
 #
 # PURPOSE: pytest conftest — shared fixtures backed by xaloqi-tester.
 #
@@ -620,13 +620,21 @@ def _inline_acl_services(pdu: bytes, sid: int, state: _InlineEcuState, nrc) -> O
         return bytes([0x6A])
 
     if sid in (0x23, 0x35):                    # no read callback: see _MEM_BASE
-        if n < (2 if sid == 0x23 else 3): return nrc(sid, 0x13)
+        # Order (ISO 14229-1 Figures 22 and 32; EDS E6): length 0x13, [dataFormat 0x31],
+        # ALFID 0x31, exact length 0x13, address and size 0x31, then conditions 0x22.
+        a = 1 if sid == 0x23 else 2
+        if n < a + 1: return nrc(sid, 0x13)
+        if sid == 0x35 and pdu[1] != 0x00: return nrc(0x35, 0x31)
+        fmt = _inline_alfid(pdu, a)
+        if fmt is None: return nrc(sid, 0x31)
+        if n != a + 1 + fmt[0] + fmt[1]: return nrc(sid, 0x13)
         return nrc(sid, 0x22)
 
     if sid == 0x3D:
         if n < 2: return nrc(0x3D, 0x13)
         fmt = _inline_alfid(pdu, 1)
-        if fmt is None or n < 2 + fmt[0] + fmt[1]: return nrc(0x3D, 0x13)
+        if fmt is None: return nrc(0x3D, 0x31)          # E6: invalid ALFID is 0x31
+        if n < 2 + fmt[0] + fmt[1]: return nrc(0x3D, 0x13)
         al, sl = fmt
         address = int.from_bytes(pdu[2:2 + al], "big")
         size = int.from_bytes(pdu[2 + al:2 + al + sl], "big")
@@ -640,7 +648,8 @@ def _inline_acl_services(pdu: bytes, sid: int, state: _InlineEcuState, nrc) -> O
         if n < 3: return nrc(0x34, 0x13)
         if pdu[1] != 0x00: return nrc(0x34, 0x31)
         fmt = _inline_alfid(pdu, 2)
-        if fmt is None or n != 3 + fmt[0] + fmt[1]: return nrc(0x34, 0x13)
+        if fmt is None: return nrc(0x34, 0x31)          # E6: invalid ALFID is 0x31
+        if n != 3 + fmt[0] + fmt[1]: return nrc(0x34, 0x13)
         al, sl = fmt
         address = int.from_bytes(pdu[3:3 + al], "big")
         size = int.from_bytes(pdu[3 + al:3 + al + sl], "big")

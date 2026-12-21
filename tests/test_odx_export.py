@@ -310,10 +310,66 @@ def test_preconditions_follow_services_and_items(tmp_path: Path) -> None:
     # core/uds_session.c: programming from any session here (no precondition),
     # extended only from default or extended.
     assert _pre(bv, "Programming_Start") == set()
-    assert _pre(bv, "Extended_Start") == {"Default", "Extended"}
+    # EDS#787: the 0x10 services carry no session preconditions, only transitions.
+    assert _pre(bv, "Extended_Start") == set()
     states = {s.short_name for s in bv.state_charts["Session"].states}
     assert states == {"Default", "Programming", "Extended"}
     assert {s.short_name for s in bv.state_charts["SecurityAccess"].states} == {"Locked", "Level_1"}
+
+
+def _transitions(bv, service: str) -> set:
+    return {ref.ref_id.rsplit(".", 1)[-1] for ref in bv.services[service].state_transition_refs}
+
+
+@needs_odxtools
+def test_session_services_have_transitions_but_no_preconditions(tmp_path: Path) -> None:
+    """EDS#787: the CDA adds the source of every transition of a service that has
+    preconditions to its allowed-security set too, so a 0x10 service with both
+    was refused as a "security level mismatch". The transitions say where each
+    change can be made from; the preconditions would only repeat it."""
+    _, db, _ = _export("robot_joint_controller_ecu", tmp_path)
+    bv = db.base_variants[0]
+    for name in ("Default", "Programming", "Extended"):
+        assert _pre(bv, f"{name}_Start") == set(), name
+    assert _transitions(bv, "Extended_Start") == {"Default_Extended", "Extended_Extended"}
+    assert _transitions(bv, "Programming_Start")      # not empty
+    # 0x11 and 0x27 RequestSeed carry preconditions only, no transitions.
+    for name in ("ECUReset_HardReset", "SecurityAccess_RequestSeed_Level_1"):
+        assert not _transitions(bv, name), name
+
+
+@needs_odxtools
+def test_fault_memory_services_carry_the_faultmem_class(tmp_path: Path) -> None:
+    """EDS#788: the CDA finds the clear-DTC service (0x14) by functional class
+    "faultmem" (case-insensitive); without one, DELETE /faults is a 404."""
+    _, db, _ = _export("robot_joint_controller_ecu", tmp_path)
+    bv = db.base_variants[0]
+    classes = {fc.short_name for fc in bv.diag_layer_raw.functional_classes}
+    assert classes == {"FaultMem"}
+    for name in ("ClearAllDiagnosticInformation", "ReportDTCByStatusMask",
+                 "ReportDTCSnapshotRecordByDTCNumber", "ReportDTCExtDataRecordByDTCNumber"):
+        refs = [r.ref_id.rsplit(".", 1)[-1] for r in bv.services[name].functional_class_refs]
+        assert refs == ["FaultMem"], name
+    # nothing else is classified
+    assert not bv.services["ActiveDiagnosticSession_Read"].functional_class_refs
+
+
+@needs_odxtools
+def test_sub_function_echo_is_not_data(tmp_path: Path) -> None:
+    """EDS#788: the CDA's raw response payload starts at the lowest byte position
+    of a DATA parameter. A sub-function echo marked DATA put the sub-function in
+    the raw bytes, so its DTC status offset (0x19 02) and the seed (0x27) were
+    read one byte off: every status came out as 0."""
+    _, db, _ = _export("robot_joint_controller_ecu", tmp_path)
+    bv = db.base_variants[0]
+    for name, first_data in (("ReportDTCByStatusMask", 2),
+                             ("SecurityAccess_RequestSeed_Level_1", 2)):
+        resp = bv.services[name].positive_responses[0]
+        data_pos = [p.byte_position for p in resp.parameters
+                    if p.semantic == "DATA" and p.byte_position is not None]
+        assert min(data_pos) == first_data, (name, data_pos)
+        echo = next(p for p in resp.parameters if p.short_name in ("ReportType", "SecurityAccessType"))
+        assert echo.semantic == "SUBFUNCTION", name
 
 
 def _comparams(bv) -> dict:
@@ -339,6 +395,20 @@ def test_comparams_carry_the_description(tmp_path: Path) -> None:
     assert not any(p == "UDS_CAN" for p, _ in cps)
     _, db, _ = _export("dual_transport_ecu", tmp_path)
     assert {p for p, _ in _comparams(db.base_variants[0])} == {"UDS_CAN", "UDS_Ethernet_DoIP"}
+
+
+@needs_odxtools
+def test_cda_demo_physical_and_functional_request_ids(tmp_path: Path) -> None:
+    """EDS#786: the demo declared only 0x7DF (functional) and hard-coded 0x7E0 in
+    main.c, so the export wrote CP_CanPhysReqId = 0x7DF, which the CDA refuses as
+    the functional broadcast ID."""
+    _, db, _ = _export("basic_ecu_cda_demo", tmp_path)
+    cps = _comparams(db.base_variants[0])
+    assert cps[("UDS_CAN", "CP_CanPhysReqId")] == str(0x7E0)
+    assert cps[("UDS_CAN", "CP_CanFuncReqId")] == str(0x7DF)
+    assert cps[("UDS_CAN", "CP_CanRespUSDTId")] == str(0x7E8)
+    main_c = (Path(__file__).parent.parent / "examples" / "basic_ecu_cda_demo" / "src" / "main.c").read_text()
+    assert "0x7E0U" not in main_c, "main.c must use the generated CAN IDs, not a literal"
 
 
 # ── structure against the CDA fixture ────────────────────────────────────────

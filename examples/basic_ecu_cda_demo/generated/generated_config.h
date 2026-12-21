@@ -5,7 +5,7 @@
  *
  * ECU       : BasicECU CDA Demo
  * Version   : 0.1.0
- * Generated : 2026-11-10T12:24:53Z
+ * Generated : 2026-12-21T16:35:36Z
  *
  * PURPOSE: Compile-time constants derived from diagnostics_config.yaml.
  *          Provides all protocol timing parameters, CAN addressing, and
@@ -70,7 +70,7 @@
  * -------------------------------------------------------------------------- */
 
 /** CAN ID on which the ECU listens for physically addressed UDS requests. */
-#define GEN_CAN_RX_ID             (2015U)   /* 0x7DF */
+#define GEN_CAN_RX_ID             (2016U)   /* 0x7E0 */
 
 /**
  * CAN ID of functionally addressed requests (ISO 15765-4), or 0 for none.
@@ -78,7 +78,7 @@
  * ISO-TP rx callback passes isotp_get_rx_addressing() on to
  * uds_server_process_request_ex(), and its CAN filter must accept this ID.
  */
-#define GEN_CAN_FUNCTIONAL_RX_ID  (0U)   /* none */
+#define GEN_CAN_FUNCTIONAL_RX_ID  (2015U)   /* 0x7DF */
 
 /**
  * CAN ID of the periodic data response messages of SID 0x2A, or 0 for none
@@ -121,6 +121,6 @@
 
 #define GEN_ECU_NAME            "BasicECU CDA Demo"
 #define GEN_ECU_VERSION         "0.1.0"
-#define GEN_GENERATED_TIMESTAMP "2026-11-10T12:24:53Z"
+#define GEN_GENERATED_TIMESTAMP "2026-12-21T16:35:36Z"
 
 #endif /* GENERATED_CONFIG_H */

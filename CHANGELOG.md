@@ -10,6 +10,21 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- **DoIP: an optional list of tester source addresses switches on the "known address" check** (`ecu.doip.tester_addresses`, addresses
+  and inclusive ranges, at most 16; `eds_doip_set_tester_addresses()`). With a list, a routing activation request from an address
+  outside it gets response code 0x00 and the socket is closed (ISO 13400-2:2025 Figure 23, Table 56, DoIP-059), before the
+  activation-type check. **Without the key nothing changes**: every source address is still accepted. The standard defines no table
+  of known addresses, so the list is the integrator's definition. Tests: `test_doip_server.c` (`..._773_...`),
+  `test_codegen_doip_tester_addresses.py`. The generated accessor `uds_generated_doip_tester_addresses()` comes with EDS-toolchain.
+  (#773)
+
+- **An invalid addressAndLengthFormatIdentifier is answered NRC 0x31, not 0x13**, in 0x23, 0x34, 0x35 and 0x3D (a nibble of 0 or
+  above 4). A tester or test tool that expects 0x13 for it sees a different code. The order now follows the NRC-handling figures of
+  ISO 14229-1:2026 (Figures 22, 28, 32): minimum length 0x13, ALFID 0x31, exact length from the ALFID 0x13, address and size 0x31,
+  then the flash-ops check 0x22 (it ran before the ALFID check and answered 0x22 for a bad ALFID when no flash ops were registered).
+  A request with a valid ALFID answers as before. Tests: `test_service_0x23_0x3D.c`, `test_service_0x34.c`, `test_service_0x35.c`.
+  (Refs Xaloqi/TestLab#102)
+
 - **DoIP routing activation type 0x01 is accepted** (ISO 13400-2:2025 Table 54: 0x00 default and 0x01 "diagnostic communication required
   by regulation" are both mandatory to process, no further action). It was refused with 0x06 before. A repeated activation on an
   activated socket with another type is 0x02 and the socket is closed (Table 56, DoIP-106), like another source address; the same type
@@ -71,6 +86,27 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   workshop tester's session. The same in the `uds_server.h` sources comment. Text only. (Refs #757)
 
 ### Fixed
+
+- **`basic_ecu_doip` README: the periodic-message line is checked.** It said the DoIP mapping of periodic messages "has not been checked".
+  Periodic payload type 0x8004 is optional (ISO 13400-2:2025 Table 17), EDS does not send it, and a `0x2A` subscription over DoIP is
+  answered NRC 0x22. Docs only. (#785)
+
+- **`--odx`: the OpenSOVD CDA can clear DTCs and reads their status.** (1) The 0x14 and 0x19 services carry the functional class
+  `FaultMem`: the CDA looks the clear-DTC service up by it, and `DELETE /faults` was a 404 without. Other functional classes are still
+  not exported. (2) The sub-function echo in the positive responses (0x10, 0x11, 0x3E, 0x27, 0x31, 0x19) has the semantic
+  `SUBFUNCTION`, not `DATA`: the CDA starts a response's raw bytes at the lowest `DATA` parameter, so a `DATA` echo shifted its
+  status offset by one and `GET /faults` showed every status as 0 (the DTCs were decoded). The same shift put one extra byte in
+  front of a `RequestSeed` seed. Tests: `test_odx_export.py`. (#788)
+
+- **`--odx`: the 0x10 services carry no session preconditions** (the `STATE-TRANSITION-REF`s already say which sessions each change
+  can be made from). The OpenSOVD CDA reads the transition sources of a service that also has preconditions as allowed security
+  states, and refused every session change ("Security level mismatch"). 0x11 and 0x27 have preconditions but no transitions, so
+  they are not affected. Tests: `test_odx_export.py`. (#787)
+
+- **`basic_ecu_cda_demo` declares its physical and functional request IDs** (`rx_can_id: 0x7E0`, `functional_rx_can_id: 0x7DF`) and
+  `main.c` uses the generated ID instead of a literal 0x7E0. The export wrote `CP_CanPhysReqId` = 0x7DF before, which the CDA refuses as
+  the functional broadcast ID. 0x7DF is now a functional request in this example (no NRC 0x11/0x12/0x31/0x7E/0x7F for it).
+  `basic_ecu` and `basic_ecu_freertos` have the same YAML pattern: #789. Test: `test_odx_export.py`. (#786)
 
 - **`--odx`: an ECU with no DTCs exported an empty DTC list**, which the ODX 2.2.0 schema does not allow; odxtools, odx-rs and
   odx-converter all accepted it. With `dtcs: []` there is now no `DTC-DOP`, and the DTC in the 0x19 services is a plain 24-bit

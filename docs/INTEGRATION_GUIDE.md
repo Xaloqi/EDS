@@ -44,7 +44,7 @@ The following table covers every service defined in ISO 14229-1:2020. "Implement
 | 0x14 | ClearDiagnosticInformation | **Implemented** | groupOfDTC 0xFFFFFF (all groups) and any 3-byte DTC group code. NVM-backed status cleared via `dtc_mirror_clear_all()`. |
 | 0x19 | ReadDTCInformation | **Implemented** | Sub-fn 0x01 reportNumberOfDTCByStatusMask, 0x02 reportDTCByStatusMask, 0x03 reportDTCSnapshotIdentification, 0x04 reportDTCSnapshotRecordByDTCNumber, 0x06 reportDTCExtDataRecordByDTCNumber (records from the snapshot / extended-data store when a layout is registered, EDS#388, see §1.4; without one, no records), 0x16 reportDTCExtDataRecordByRecordNumber and 0x1A reportSupportedDTCExtDataRecord (EDS#145; served only with a layout that has extended-data records, NRC 0x12 otherwise), 0x07-0x09 severity, 0x0B-0x0E first/most recent failed or confirmed DTC, 0x0A reportSupportedDTCs, 0x14 reportDTCFaultDetectionCounter, 0x15 reportDTCWithPermanentStatus, 0x55 reportWWHOBDDTCWithPermanentStatus (when `wwh_obd.functional_group` is declared, EDS#602). All 8 DTC status bits supported (availability mask 0xFF). ISO 14229-1 DTC format (format ID 0x01), or SAE J2012-DA format 04 (0x04) once a WWH-OBD functional group is declared. 18 sub-functions served. Not served (NRC 0x12): 0x05 reportDTCStoredDataByRecordNumber (EDS keeps no stored-data records separate from its snapshot records; record 0x00 is legislated), 0x17-0x19 user-defined memory, 0x42 WWH-OBD, 0x56 readiness groups; 0x0F-0x13 are not defined in ISO 14229-1:2026. |
 | 0x22 | ReadDataByIdentifier | **Implemented** | Multi-DID requests (multiple DID pairs in one request) fully supported. ASIL-B-oriented 5-step safety wrapper enforced per DID. Max 64 DIDs configurable. |
-| 0x23 | ReadMemoryByAddress | **Implemented** | Programming session + Level 1 security required (enforced by ACL table). Parses `addressAndLengthFormatIdentifier` (1–4 byte address and size fields), validates the address range against the registered readable memory map (`uds_flash_ops_t`) before invoking `read_cb`. Request length is validated exactly against the address+size fields (no request-side data payload). |
+| 0x23 | ReadMemoryByAddress | **Implemented** | Programming session + Level 1 security required (enforced by ACL table). Parses `addressAndLengthFormatIdentifier` (1–4 byte address and size fields), validates the address range against the registered readable memory map (`uds_flash_ops_t`) before invoking `read_cb`. Request length is validated exactly against the address+size fields (no request-side data payload). An invalid `addressAndLengthFormatIdentifier` (a nibble of 0 or above 4) is answered NRC 0x31, checked before the length (0x13) and before the flash-ops check (0x22). |
 | 0x27 | SecurityAccess | **Implemented** | Odd sub-function = requestSeed, even = sendKey. Levels 1 and 2 active (0x01/0x02 and 0x03/0x04 sub-functions). AES-128-CMAC key derivation (RFC 4493). 8-byte seed with embedded sequence counter (replay protection). Lockout after configurable failed attempts: one counter and one delay for all levels. An undefined level is NRC 0x12, and a key for a level with no pending seed is 0x24. suppressPosRspMsgIndicationBit (bit 7) honoured (#486). Key injection via `uds_security_algo_set_level_key()`. |
 | 0x28 | CommunicationControl | **Implemented** | Sub-fn 0x00 enableRxAndTx, 0x01 enableRxAndDisableTx, 0x02 disableRxAndEnableTx, 0x03 disableRxAndTx. communicationType byte: 0x01 normalCommunication, 0x02 nmCommunication, 0x03 both. State is reset to enabled on return to Default Session. suppressPosRspMsgIndicationBit (bit 7) honoured (v1.7.0). |
 | 0x29 | Authentication | **Implemented, opt-in** (`CONFIG_EDS_AUTH`, EDS#52) | APCE unidirectional (PKI certificate exchange, ECDSA P-256): 0x00 deAuthenticate, 0x01 verifyCertificateUnidirectional, 0x03 proofOfOwnership, 0x08 authenticationConfiguration (returns APCE); other sub-functions NRC 0x12. One X.509 profile, one level (tester certificate signed by the root compiled into the image), the role in one configurable extension; certificate dates and revocation are not checked. A role maps to an equivalent 0x27 level: access passes if 0x27 unlocked that level or the request's source holds a role mapped to it. One state per request source, ended by deAuthenticate, `CONFIG_EDS_AUTH_TIMEOUT_MS` without a request from that source, ECUReset or that source's disconnect; not by a session change. In a build with 0x29 a refused secured request from a source that is neither unlocked nor authenticated answers NRC 0x34 instead of 0x33. Refused certificates (0x51/0x52/0x54/0x55) and proofs (0x58) count in the 0x27 lockout. No RNG: NRC 0x59. Without `CONFIG_EDS_AUTH`: not registered, NRC 0x11, and nothing else changes. |
@@ -52,12 +52,12 @@ The following table covers every service defined in ISO 14229-1:2020. "Implement
 | 0x2E | WriteDataByIdentifier | **Implemented** | ASIL-B-oriented 5-step safety wrapper enforced per DID. Data length validated against DID definition. |
 | 0x2F | InputOutputControlByIdentifier | **Implemented** | Non-default session + Level 1 security required. Four `inputOutputControlParameter` values: `returnControlToECU` (0x00), `resetToDefault` (0x01), `freezeCurrentState` (0x02), `shortTermAdjustment` (0x03). DID must set `DID_ACCESS_IO_CONTROL` flag and provide `io_control_cb` (YAML: `io_control: true` on a `source: app` DID). `io_control_cb == NULL` returns NRC 0x31. EDS hands control back itself when the session ends (EDS#654, see below). |
 | 0x31 | RoutineControl | **Implemented** | Sub-fn 0x01 startRoutine, 0x02 stopRoutine (optional per routine descriptor), 0x03 requestRoutineResults (optional). Session and security level enforced per-routine via `routine_entry_t.min_session` and `.security_level`. Routine option record forwarded to callback. Status record (0–64 bytes) appended to positive response. requestRoutineResults before any start, or stopRoutine while not running, is NRC 0x24 (ISO 14229-1:2026 Table 430, #484). The RID is checked before the sub-function (Figure 31, #492). suppressPosRspMsgIndicationBit (bit 7) honoured (#486; earlier versions answered 0x12 despite this table). A long startRoutine can opt in to NRC 0x78 with `routine_database_set_deferral()` (#282, see [Response pending](#response-pending-nrc-0x78-drive-uds_server_poll-from-your-loop)). |
-| 0x34 | RequestDownload | **Implemented** | Programming session + Level 1 security required (enforced by ACL table). Validates `dataFormatIdentifier` (0x00 only — no compression/encryption), parses `addressAndLengthFormatIdentifier` (1–4 byte address and size fields), validates target address range against the registered flash memory map (`uds_flash_ops_t`), erases flash, and initialises the block-transfer state machine. Returns `maxNumberOfBlockLength`. **Requires** `uds_flash_ops_register()` before the first 0x34 request (see Step 5 integration note). |
+| 0x34 | RequestDownload | **Implemented** | Programming session + Level 1 security required (enforced by ACL table). Validates `dataFormatIdentifier` (0x00 only — no compression/encryption), parses `addressAndLengthFormatIdentifier` (1–4 byte address and size fields), validates target address range against the registered flash memory map (`uds_flash_ops_t`), erases flash, and initialises the block-transfer state machine. An invalid `addressAndLengthFormatIdentifier` (a nibble of 0 or above 4) is answered NRC 0x31, checked before the length (0x13) and before the flash-ops check (0x22); 0x35 does the same. Returns `maxNumberOfBlockLength`. **Requires** `uds_flash_ops_register()` before the first 0x34 request (see Step 5 integration note). |
 | 0x35 | RequestUpload | **Implemented** | Programming session + Level 1 security required (same gates as 0x34). ECU-to-tester data readback. Validates address range, requires `read_cb` registered in `uds_flash_ops_t` (NRC 0x22 if NULL — backward-compatible). Initialises the transfer state machine in upload direction. No flash erase. Block data returned in 0x36 responses. |
 | 0x36 | TransferData | **Implemented** | Programming session required. Direction-aware: in download mode accumulates payload into flash via `flash_write_cb`; in upload mode reads memory via `read_cb` and returns data in the response. Validates block sequence counter (starts at 0x01, rolls over 0xFF → 0x00 per ISO 14229-1 and REQ-DL-001). Maintains a running CRC-32 accumulator (download only). When `uds_flash_ops_t.verify_step_cb` is registered (the Zephyr flash ops do), each chunk is read back right after it is written and a block that reads back wrong is NRC 0x72 (EDS#543). |
 | 0x37 | RequestTransferExit | **Implemented** | Requires an active transfer (NRC 0x24 requestSequenceError otherwise) and `bytes_remaining == 0` (NRC 0x31 if the tester sent fewer bytes than declared — REQ-DL-002). Optional 4-byte CRC-32 transferRequestParameterRecord, validated against the accumulated CRC if present; flushes the write buffer, then requires the written region to read back with the received data's CRC-32: from the per-block readback when `verify_step_cb` is registered (no second pass over the region, EDS#543), otherwise by invoking `flash_verify_cb`. Transfer context reset to IDLE on exit. |
 | 0x38 | RequestFileTransfer | **Out of scope** | — |
-| 0x3D | WriteMemoryByAddress | **Implemented** | Programming session + Level 1 security required (enforced by ACL table). Parses `addressAndLengthFormatIdentifier`, validates the address range against the registered writable memory map (`uds_flash_ops_t`) before invoking `write_cb`. Request length is validated exactly against address+size fields plus the declared data payload. |
+| 0x3D | WriteMemoryByAddress | **Implemented** | Programming session + Level 1 security required (enforced by ACL table). Parses `addressAndLengthFormatIdentifier`, validates the address range against the registered writable memory map (`uds_flash_ops_t`) before invoking `write_cb`. Request length is validated exactly against address+size fields plus the declared data payload. An invalid `addressAndLengthFormatIdentifier` (a nibble of 0 or above 4) is answered NRC 0x31, checked before the length (0x13) and before the flash-ops check (0x22). |
 | 0x3E | TesterPresent | **Implemented** | Sub-fn 0x00 only (bits 6:0 must be 0x00). suppressPosRspMsgIndicationBit (bit 7) honoured. Resets S3Server session timeout. |
 | 0x85 | ControlDTCSetting | **Implemented** | Sub-fn 0x01 DTCSettingOn, 0x02 DTCSettingOff. dtcSettingControlOptionRecord bytes accepted but ignored (state is global). State auto-reset on return to Default Session. suppressPosRspMsgIndicationBit (bit 7) honoured (v1.7.0). |
 | 0x86 | ResponseOnEvent | **Out of scope** | — |
@@ -1274,6 +1274,7 @@ ecu:
     logical_address: "0xE400"   # This ECU's DoIP logical address
     source_address:  "0x0E00"   # Expected tester address (xaloqi-tester default)
     port:            13400       # Standard DoIP TCP port (ISO 13400)
+    # tester_addresses: ["0x0E00"]   # optional: refuse other tester addresses, see 5b.5
 ```
 
 This block feeds the generated SOVD CDA (`sovd_cda.json`) only. It does not select
@@ -1477,22 +1478,37 @@ asyncio.run(main())
 Default `DoipBus` parameters match the EDS defaults:
 `source_address=0x0E00, target_address=0xE400, port=13400`.
 
-### 5b.5 Security note: tester source-address filtering
+### 5b.5 Tester source-address filtering
 
-The current DoIP server (`transport/doip/doip_server.c`) stores the
-`source_address` from the Routing Activation Request but does **not** validate
-it against a configured allowlist. Any tester that reaches the ECU's TCP port
-can activate routing regardless of its claimed logical address.
+By default the DoIP server accepts any source address in a Routing Activation Request
+(`transport/doip/doip_server.c` stores it, and the `source_address` YAML key does not
+filter): any tester that reaches the ECU's TCP port can activate routing. That is fine
+for development and lab environments where network access is already controlled.
 
-This is acceptable for development and lab environments where network access
-is already controlled. For production deployments, add source-address filtering
-at the network layer (firewall, VLAN isolation) or enable the optional
-allowlist when it is introduced in a future EDS release.
+To switch the check on, list the tester addresses the ECU knows (EDS#773):
 
-**Planned fix:** `doip_server_state_t` will gain an optional
-`allowed_tester_addresses[]` array. If non-empty, a Routing Activation Request
-from an unlisted source address will be rejected with response code
-`DOIP_RA_RESP_DENIED` (0x00) before any UDS traffic is accepted.
+```yaml
+ecu:
+  doip:
+    tester_addresses: ["0x0E00", "0x0E80-0x0EFF"]   # addresses and inclusive ranges, at most 16
+```
+
+A routing activation request from an address outside the list gets response code `0x00`
+("unknown source address") and the socket is closed (ISO 13400-2:2025 Figure 23, Table 56,
+DoIP-059). The check comes before the activation-type check. Without the key nothing
+changes. The standard does not say what makes an address known, and it defines no default
+table: the list is your definition. Table 13 of the standard (which ranges are for external
+test equipment, which for in-vehicle equipment) is a reference for choosing it, not a default
+here. codegen emits the list; apply it before the server starts, like the discovery
+configuration:
+
+```c
+(void)uds_generated_doip_tester_addresses();   /* eds_doip_set_tester_addresses() */
+```
+
+Without codegen, call `eds_doip_set_tester_addresses(ranges, count)` yourself (the table
+holds `DOIP_TESTER_RANGES_MAX` ranges). The list is a filter on a claimed address, not
+authentication: for production also isolate the network (firewall, VLAN).
 
 ### 5b.6 "transport: both" — CAN and DoIP simultaneously
 
@@ -1954,8 +1970,9 @@ odxtools brings python-can (LGPL-3.0) with it. Both are host tools; nothing reac
 | One `BASE-VARIANT` named after `metadata.ecu_name` | `ecu` |
 | `STATE-CHART`s `Session` and `SecurityAccess` | `sessions` (with the transitions `core/uds_session.c` allows) and `security_levels` |
 | `DIAG-SERVICE`s 0x10 per session, 0x11 (01/02/03), 0x3E, 0x27 per level, 0x14, 0x19 02/04/06 | fixed by the stack |
+| One `FUNCT-CLASS` `FaultMem`, on the 0x14 and 0x19 services | fixed by the stack |
 | 0x22 / 0x2E per DID, 0x31 per routine and sub-function | `dids` (the stack's own included), `routines` |
-| `PRE-CONDITION-STATE-REF`s on each service | `services` sessions and levels, narrowed by the DID's or routine's `min_session` and level |
+| `PRE-CONDITION-STATE-REF`s on each service except 0x10 | `services` sessions and levels, narrowed by the DID's or routine's `min_session` and level. The 0x10 services carry `STATE-TRANSITION-REF`s only: they say which sessions a change can be made from, and a CDA that sees both reads the transition sources as allowed security states as well (EDS#787) |
 | `DATA-OBJECT-PROP`s | each `encoding`: `LINEAR` (scale, offset, unit) for numbers, `TEXTTABLE` for `enum`, raw for `bitfield`, `ascii`, `bytes`; `fields` become a `STRUCTURE` |
 | `DTC-DOP` with each DTC's `TEXT` | `dtcs` (`text`, else the description) |
 | `ENV-DATA` per DTC in 0x19 04 and 06 | the snapshot and extended-data records: what the ECU answers to record number 0xFF |
@@ -1972,7 +1989,7 @@ Two runs over one config write the same bytes: the time odxtools stamps in is re
 - The EDS severity names, and the bit names of a `bitfield`: a bitfield is its raw unsigned value. The
   description keeps both.
 - A record number other than 0xFF in 0x19 04 / 06: the ENV-DATA describes every record of the DTC in a row.
-- Functional classes, administrative data, special data groups.
+- Functional classes other than `FaultMem` (on 0x14 and 0x19: the OpenSOVD CDA looks the clear-DTC service up by it, EDS#788), administrative data, special data groups.
 
 ### 7c.3 What is checked
 
