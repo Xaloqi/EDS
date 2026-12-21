@@ -531,14 +531,20 @@ class _Builder:
             dtcs.append(DiagnosticTroubleCode(
                 odx_id=self.bv_id(f"DTC.DTC_{dtc['code'][2:]}"), short_name=f"DTC_{dtc['code'][2:]}",
                 trouble_code=code, text=Text(text=text)))
-        dtc_dop = DtcDop(
-            odx_id=self.bv_id("DOP.DTC"), short_name="DTC",
-            compu_method=IdenticalCompuMethod(category=CompuCategory.IDENTICAL,
-                                              physical_type=DataType.A_UINT32,
-                                              internal_type=DataType.A_UINT32),
-            diag_coded_type=_uint(24), physical_type=PhysicalType(base_data_type=DataType.A_UINT32),
-            dtcs_raw=dtcs)
-        self.dds.dtc_dops.append(dtc_dop)
+        # ODX 2.2 does not allow a DTC-DOP with no DTCs (#783). An ECU with none
+        # still answers 0x19 (an empty list), so its DTC is a plain 24-bit value.
+        dtc_dop: Any
+        if dtcs:
+            dtc_dop = DtcDop(
+                odx_id=self.bv_id("DOP.DTC"), short_name="DTC",
+                compu_method=IdenticalCompuMethod(category=CompuCategory.IDENTICAL,
+                                                  physical_type=DataType.A_UINT32,
+                                                  internal_type=DataType.A_UINT32),
+                diag_coded_type=_uint(24), physical_type=PhysicalType(base_data_type=DataType.A_UINT32),
+                dtcs_raw=dtcs)
+            self.dds.dtc_dops.append(dtc_dop)
+        else:
+            dtc_dop = self.raw_dop(24)
 
         def status(pos: int) -> list:
             return [_value(b, pos, bit, i) for i, b in enumerate(_DTC_STATUS_BITS)]

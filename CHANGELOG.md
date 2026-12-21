@@ -72,6 +72,12 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **`--odx`: an ECU with no DTCs exported an empty DTC list**, which the ODX 2.2.0 schema does not allow; odxtools, odx-rs and
+  odx-converter all accepted it. With `dtcs: []` there is now no `DTC-DOP`, and the DTC in the 0x19 services is a plain 24-bit
+  value, so 0x19 02 still describes the empty list the ECU answers. Only `canfd_ecu` changes; the other examples' PDX are
+  byte-identical. Tests: `tests/test_odx_export.py` (`test_no_empty_dtc_list`, `test_an_ecu_without_dtcs_still_describes_0x19`).
+  (#783)
+
 - **The generated simulator (`conftest.py`) models the DTC snapshot / extended-data records of the layout** (Refs #769). `19 04` / `19 06`
   accept a record the DTC's layout gives it (answering the DTCAndStatusRecord alone, nothing is ever stored in the model), and
   `19 16` / `19 1A` answer as `service_0x19.c` does with the layout. They answered NRC 0x31 / 0x12 before, which was what a
