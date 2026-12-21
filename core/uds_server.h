@@ -262,7 +262,11 @@ _Static_assert(offsetof(uds_server_ctx_t, cfg) == _Alignof(uds_server_cfg_t),
  *
  * On CAN: an 11-bit request/response pair carries no tester identity, so
  * every CAN tester is source 0 and there is one session per ECU; the rule
- * above never separates two CAN testers [EDS#757]. Every recognised request
+ * above never separates two CAN testers [EDS#757]. ISO 14229-2 §9.5 gives
+ * the session and S3 to the client that opened it; EDS knows a client by
+ * transport and address, so testers sharing one CAN ID pair are one client
+ * to it. That is a known limitation of shared addressing, removed by one ID
+ * pair per tester or one active tester per pair. Every recognised request
  * restarts S3, whichever tester sent it: negatively answered and
  * functionally addressed ones too (docs/INTEGRATION_GUIDE.md §1.5).
  * -------------------------------------------------------------------------- */

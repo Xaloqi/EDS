@@ -10,6 +10,11 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- **Documented as a known limitation: testers that share one 11-bit CAN ID pair are one client to EDS** (Refs #757). ISO 14229-2 §9.5
+  gives the session and S3 to the client that opened it; EDS knows a client by transport and address, so two testers on one ID pair
+  cannot be told apart and either can keep the other's session open. Removed by one request/response ID pair per tester, or one active
+  tester per pair (Safety Manual AoU-13). Wording only: `docs/INTEGRATION_GUIDE.md` §1.5 and the `uds_server.h` comment.
+
 - **DoIP: an optional list of tester source addresses switches on the "known address" check** (`ecu.doip.tester_addresses`, addresses
   and inclusive ranges, at most 16; `eds_doip_set_tester_addresses()`). With a list, a routing activation request from an address
   outside it gets response code 0x00 and the socket is closed (ISO 13400-2:2025 Figure 23, Table 56, DoIP-059), before the
