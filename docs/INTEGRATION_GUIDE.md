@@ -194,9 +194,9 @@ An 11-bit request/response pair carries no tester identity, so on CAN there is o
 tester. Every request goes to the server as source 0, and the session ownership rule of EDS#197 (§5b.2a) never
 applies between two CAN testers.
 
-- **Every recognised request restarts S3**, from whichever tester sent it: a negative answer (an unknown DID, a service
-  refused in the session) restarts it, and so does a functionally addressed one. The restart happens before the access
-  check. Measured on `dual_transport_ecu` (native_sim, S3 = 5000 ms, CAN on a vcan): a second tester that polled
+- **Every request restarts S3**, from whichever tester sent it: a negative answer (an unknown DID, a service
+  refused in the session, a service the ECU does not support) restarts it, and so does a functionally addressed one.
+  The restart happens before the handler lookup and the access check. Measured on `dual_transport_ecu` (native_sim, S3 = 5000 ms, CAN on a vcan): a second tester that polled
   `22 F1 90` every 2 s, an unknown DID every 2 s, or `22 F1 90` on 0x7DF every 2 s kept a first tester's extended session
   open for as long as it kept polling. This describes EDS's behaviour only; it is not a statement about the standard.
 - **Why this is a limitation, not a design choice.** ISO 14229-2 §9.5 (last paragraph) gives the session and its S3

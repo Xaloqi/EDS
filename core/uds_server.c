@@ -12,7 +12,8 @@
  *   [P2-SRV-02] Security access rights validated before dispatch.
  *   [P2-SRV-03] suppressPosRspMsgIndicationBit checked at dispatch level.
  *   [P2-SRV-04] Full uds_status_t → NRC mapping table.
- *   [P2-SRV-05] S3server timer reset on every valid incoming request.
+ *   [P2-SRV-05] S3server timer reset on every request from the session's source,
+ *               an unsupported service included [EDS#790].
  *
  * SAFETY  : Safety-relevant. ASIL-B candidate per ISO 26262-6.
  * STANDARD: MISRA C:2012 alignment intended.
@@ -276,6 +277,12 @@ static uds_status_t srv_process(
         return srv_reject_while_pending(ctx, req, resp);
     }
 
+    /* [P2-SRV-05] [EDS#790] Restart S3 for every request the owner (or, with
+     * no owner, any source) sends, a service the server does not support
+     * included (ISO 14229-2 Table 6). The non-owner branch above returned
+     * before this point. */
+    (void)uds_session_reset_s3_timer(ctx->cfg.session_ctx);
+
     /* Locate registered handler. */
     entry = srv_find_handler(ctx, service_id);
     if (entry == NULL) {
@@ -283,9 +290,6 @@ static uds_status_t srv_process(
         nrc = UDS_NRC_SERVICE_NOT_SUPPORTED;
         return uds_server_build_negative_response(service_id, nrc, resp);
     }
-
-    /* [P2-SRV-05] Reset S3 timer on any recognised service request.       */
-    (void)uds_session_reset_s3_timer(ctx->cfg.session_ctx);
 
     /* [P2-SRV-03] Extract suppressPosRspMsgIndicationBit before dispatch. */
     suppress = false;
