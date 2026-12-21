@@ -4,7 +4,7 @@
 #
 # ECU       : BasicECU
 # Version   : 0.1.0
-# Generated : 2026-12-21T16:32:46Z
+# Generated : 2026-12-21T18:19:16Z
 #
 # PURPOSE: pytest conftest — shared fixtures backed by xaloqi-tester.
 #
@@ -65,7 +65,7 @@ log = logging.getLogger("conftest.basicecu")
 # Protocol constants
 # ---------------------------------------------------------------------------
 
-TESTER_TX_ID:   int   = 2015
+TESTER_TX_ID:   int   = 2016
 ECU_TX_ID:      int   = 2024
 CAN_EXTENDED:   bool  = False
 P2_SERVER_MAX_MS:      int = 25

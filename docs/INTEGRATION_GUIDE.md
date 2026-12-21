@@ -194,11 +194,17 @@ An 11-bit request/response pair carries no tester identity, so on CAN there is o
 tester. Every request goes to the server as source 0, and the session ownership rule of EDS#197 (§5b.2a) never
 applies between two CAN testers.
 
-- **Every recognised request restarts S3**, from whichever tester sent it: a negative answer (an unknown DID, a service
-  refused in the session) restarts it, and so does a functionally addressed one. The restart happens before the access
-  check. Measured on `dual_transport_ecu` (native_sim, S3 = 5000 ms, CAN on a vcan): a second tester that polled
+- **Every request restarts S3**, from whichever tester sent it: a negative answer (an unknown DID, a service
+  refused in the session, a service the ECU does not support) restarts it, and so does a functionally addressed one.
+  The restart happens before the handler lookup and the access check. Measured on `dual_transport_ecu` (native_sim, S3 = 5000 ms, CAN on a vcan): a second tester that polled
   `22 F1 90` every 2 s, an unknown DID every 2 s, or `22 F1 90` on 0x7DF every 2 s kept a first tester's extended session
   open for as long as it kept polling. This describes EDS's behaviour only; it is not a statement about the standard.
+- **Why this is a limitation, not a design choice.** ISO 14229-2 §9.5 (last paragraph) gives the session and its S3
+  timer to the client that opened it, and says requests from any other client must not affect the timer. EDS knows a
+  client by transport and address. Testers that share one 11-bit CAN ID pair look like one client, so EDS cannot keep
+  them apart: a known limitation of shared addressing. It goes away with one request/response ID pair per tester, or
+  one active tester per pair (Safety Manual AoU-13). Across transports (CAN and DoIP on one ECU) EDS does tell clients
+  apart, and a request from the other transport never restarts S3 (§5b.2a).
 - **A monitor that must not hold a session open** reads `22 F1 86` first in every cycle. When the answer is not `01`
   (default session), it sends nothing else for S3 + 1 s. The ROS 2 bridge does this. `22 F1 86` is answered in every
   session without SecurityAccess, and a request that is exactly `22 F1 86` does not restart S3 when it comes from a

@@ -4,7 +4,7 @@
 #
 # ECU       : BasicECU
 # Version   : 0.1.0
-# Generated : 2026-11-21T08:40:49Z
+# Generated : 2026-12-21T18:19:16Z
 #
 # PURPOSE: pytest conftest for firmware-backed integration tests.
 #
@@ -64,7 +64,7 @@ log = logging.getLogger("conftest_firmware.basicecu")
 # Protocol constants (must match diagnostics_config.yaml + generated_config.h)
 # ---------------------------------------------------------------------------
 
-TESTER_TX_ID:   int   = 2015   # Tester → ECU  (our TX)
+TESTER_TX_ID:   int   = 2016   # Tester → ECU  (our TX)
 ECU_TX_ID:      int   = 2024   # ECU    → Tester  (our RX)
 
 P2_SERVER_MAX_MS:      int   = 25

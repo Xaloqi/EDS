@@ -28,7 +28,7 @@ from typing import List, Optional
 
 import can
 
-RX_ID = 0x7DF            # basic_ecu physical request ID (GEN_CAN_RX_ID)
+RX_ID = 0x7E0            # basic_ecu physical request ID (GEN_CAN_RX_ID; 0x7DF is its functional ID)
 TX_ID = 0x7E8
 
 failures: List[str] = []

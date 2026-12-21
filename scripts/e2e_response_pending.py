@@ -37,7 +37,7 @@ import can
 from xaloqi.tester import UdsTester, Session
 from xaloqi.tester.transport.base import CanBus
 
-RX_ID = 0x7DF            # basic_ecu physical request ID (GEN_CAN_RX_ID)
+RX_ID = 0x7E0            # basic_ecu physical request ID (GEN_CAN_RX_ID; 0x7DF is its functional ID)
 TX_ID = 0x7E8
 RID = 0xF0F0
 P2_STAR_MS = 5000.0

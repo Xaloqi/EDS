@@ -10,6 +10,17 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- **`basic_ecu` and `basic_ecu_freertos` declare `can.rx_can_id: 0x7E0` and `can.functional_rx_can_id: 0x7DF`** (Fixes #789). Both declared only 0x7DF, so the `--odx` export wrote it as `CP_CanPhysReqId`, which the OpenSOVD CDA refuses as the functional broadcast ID, and no functional ID. `basic_ecu`: the physical ID was already 0x7E0 in `main.c` (a literal the description could not see); it now comes from the YAML. No change on the wire. `basic_ecu_freertos`: **its physical request ID moves from 0x7DF to 0x7E0**; a tester that sends to 0x7DF there must use 0x7E0 (0x7DF is now the functional ID; the response ID is still 0x7E8). The four `scripts/e2e_*.py` checks for `basic_ecu` and `docs/GETTING_STARTED.md` use 0x7E0. Test: `test_odx_export.py` (`test_basic_ecu_physical_and_functional_request_ids`).
+
+- **An unsupported service (NRC 0x11) now restarts S3 for the session's owner** (Fixes #790). The restart moved above the handler lookup, as ISO 14229-2 Table 6 has it (a response that ends a service, positive or negative, restarts S3 except NRC 0x78). A request from a source that does not own the session still returns before it and restarts nothing. Visible only as a longer session on a tester that probes unsupported services. Tests: `test_uds_server.c` (TC-SRV-OWN-013).
+
+- **Cross-transport S3 is pinned by a test** (Refs #757). While DoIP owns the session, physical and functional requests from CAN (TesterPresent, a registered and an unsupported service, `22 F1 86`) do not restart the owner's S3. The cross-transport case did not restart S3 before this commit either, because the owner check returns ahead of the restart; the test keeps it that way. Test only: `test_uds_server.c` (TC-SRV-OWN-012).
+
+- **Documented as a known limitation: testers that share one 11-bit CAN ID pair are one client to EDS** (Refs #757). ISO 14229-2 §9.5
+  gives the session and S3 to the client that opened it; EDS knows a client by transport and address, so two testers on one ID pair
+  cannot be told apart and either can keep the other's session open. Removed by one request/response ID pair per tester, or one active
+  tester per pair (Safety Manual AoU-13). Wording only: `docs/INTEGRATION_GUIDE.md` §1.5 and the `uds_server.h` comment.
+
 - **DoIP: an optional list of tester source addresses switches on the "known address" check** (`ecu.doip.tester_addresses`, addresses
   and inclusive ranges, at most 16; `eds_doip_set_tester_addresses()`). With a list, a routing activation request from an address
   outside it gets response code 0x00 and the socket is closed (ISO 13400-2:2025 Figure 23, Table 56, DoIP-059), before the
