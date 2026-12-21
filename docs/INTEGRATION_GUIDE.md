@@ -1982,8 +1982,12 @@ reference decoder says (`0xA003` raw 65 is 25 degC); two exports are byte-identi
 kinds and comparam names with the OpenSOVD classic-diagnostic-adapter's FLXC1000 test fixture
 (`tests/odx/cda_fixture_reference.json` gives the reason for each difference).
 
-The PDX is not checked against the ODX schema: that schema is part of ISO 22901-1 and cannot be distributed. Reading
-it into the OpenSOVD CDA needs `odx-converter`, which needs that schema; it is not part of this export.
+CI does not check the PDX against the ODX schema: that schema is part of ISO 22901-1 and cannot be distributed.
+Xaloqi runs that check outside CI, on a machine with a licensed copy of the standard: every example's PDX is checked
+against the schema, then converted to `.mdd` with the OpenSOVD `odx-converter`. The last run (2026-12-21, with the
+fix for #783) found no schema errors, and every example converted. To run it yourself you need your own copy of the
+schema, as `odx-converter` does to read the PDX into the OpenSOVD CDA. The schema check covers structure only; what
+the CDA does with the `.mdd` is not tested here.
 
 ---
 
@@ -2017,7 +2021,7 @@ let only the identity and transport differ. `examples/robot_arm_three_joints/` d
 |---|---|---|
 | ROS 2 bridge ([Xaloqi/eds-ros2-diagnostics](https://github.com/Xaloqi/eds-ros2-diagnostics), Apache-2.0) | `eds_description.json`: publishes fault memory and allowlisted DIDs on `/diagnostics` | public; runs against native_sim in its CI |
 | Your own tool | `eds_description.json` and `schema/eds_description.schema.json` (Apache-2.0, vendor it) | §7b |
-| ODX tooling | `<ecu>.pdx`, the ODX-D 2.2.0 export generated with odxtools | read back by odxtools in CI; not checked against the ISO 22901-1 schema (§7c.3) |
+| ODX tooling | `<ecu>.pdx`, the ODX-D 2.2.0 export generated with odxtools | read back by odxtools in CI; checked against the ISO 22901-1 schema outside CI (§7c.3) |
 | OpenSOVD classic-diagnostic-adapter | its own `.mdd` format, which `odx-converter` builds from a PDX and the ISO 22901-1 schema | not run against an EDS ECU yet |
 
 **5. Licences.** The runtime that answers on the bus is GPL v2 or commercial. The description's schema and the ROS 2
