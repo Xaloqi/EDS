@@ -121,7 +121,7 @@ def test_schema_documents_every_field() -> None:
 def test_description_version_is_semver_and_matches_the_code() -> None:
     import re
     assert re.fullmatch(r"\d+\.\d+\.\d+", codegen.DESCRIPTION_VERSION)
-    assert codegen.DESCRIPTION_VERSION == "1.1.0"
+    assert codegen.DESCRIPTION_VERSION == "1.2.0"
 
 
 # ── every example ────────────────────────────────────────────────────────────

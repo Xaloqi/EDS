@@ -8,6 +8,17 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ---
 ## [Unreleased]
 
+### Added
+
+- **A DID's data category, in the description and the `--odx` export** (ISO 17978-3 reading, KB). A DID may set
+  `category:` to `identData`, `currentData`, `storedData` or `sysInfo` (the data categories of ISO 17978-3); without
+  it, 0xF100–0xF1FF (the ISO 14229-1 identification ranges) is `identData` and any other DID `currentData`. The description (now **1.2.0**) carries
+  `category` on every DID, and `--odx` puts it on each DID's 0x22 / 0x2E services as the `FUNCT-CLASS` `IdentData`,
+  `CurrentData`, `StoredData` or `SysInfo`. The OpenSOVD CDA used to file every EDS DID under its fallback
+  category `x-sovd2uds-unmapped`; with the `category_mapping` block of `docs/INTEGRATION_GUIDE.md` §7c.4 it files
+  them by category. No firmware change. Tests: `test_odx_export.py`
+  (`test_did_services_carry_their_category_as_a_functional_class`, `test_did_category_defaults_and_validation`).
+
 ## [1.36.0] — 2026-12-22
 
 ### Changed

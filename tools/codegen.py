@@ -124,6 +124,12 @@ SESSION_ORDINAL: Dict[str, int] = {
 # backing store, or the application's own did_read_*/did_write_* functions.
 DID_SOURCES = ("stub", "app")
 
+# The data categories of ISO 17978-3 (Table 70) a DID's optional `category`
+# may name; the description carries one per DID and --odx turns it into a
+# FUNCT-CLASS a SOVD server's adapter can map. Default: identData for the
+# ISO 14229-1 identification ranges 0xF100-0xF1FF, currentData otherwise.
+DID_CATEGORIES = ("identData", "currentData", "storedData", "sysInfo")
+
 # [EDS#654] DIDs with `io_control: true` the stack tracks at once: the default
 # of EDS_IO_CONTROL_MAX_DIDS in core/uds_io_control.h.
 MAX_IO_CONTROL_DIDS = 16
@@ -1269,6 +1275,12 @@ def validate_config(cfg: Dict[str, Any]) -> None:
                 "application's did_read_* implementation."
             )
 
+    # category (optional): one of DID_CATEGORIES.
+    for idx, did in enumerate(dids):
+        if "category" in did and did["category"] not in DID_CATEGORIES:
+            _fatal(f"VALIDATION: dids[{idx}] ({did.get('name', '?')}): invalid 'category' "
+                   f"{did['category']!r}. Valid values: {list(DID_CATEGORIES)}")
+
     # [EDS#654] io_control: true — a DID controllable with SID 0x2F.
     io_dids = 0
     for idx, did in enumerate(dids):
@@ -1922,7 +1934,7 @@ def render_sovd_cda(cfg, output_dir):
 
 #: Semver of the eds_description.json FORMAT (not of EDS). A new optional key
 #: is a minor bump, a removed or re-typed key a major bump.
-DESCRIPTION_VERSION = "1.1.0"
+DESCRIPTION_VERSION = "1.2.0"
 DESCRIPTION_FILENAME = "eds_description.json"
 #: The JSON Schema of the format, relative to the repository root.
 DESCRIPTION_SCHEMA_PATH = "schema/eds_description.schema.json"
@@ -2092,6 +2104,16 @@ def _description_services(cfg: Dict[str, Any], data: Dict[str, Any]) -> List[Dic
     return sorted(out, key=lambda r: r["sid"])
 
 
+def did_category(did: Dict[str, Any]) -> str:
+    """A YAML DID's data category: its `category`, else identData for the
+    ISO 14229-1 identification ranges 0xF100-0xF1FF (manufacturer, ISO and
+    supplier identification options), else currentData."""
+    if "category" in did:
+        return did["category"]
+    ident = int(str(did["id"]), 16) if isinstance(did["id"], str) else int(did["id"])
+    return "identData" if 0xF100 <= ident <= 0xF1FF else "currentData"
+
+
 def _description_stack_dids(cfg: Dict[str, Any], data: Dict[str, Any]) -> List[Dict[str, Any]]:
     """The DIDs core/uds_core_dids.c serves, in the shape of a YAML DID entry."""
     fingerprint = _programming_fingerprint(cfg)
@@ -2112,6 +2134,7 @@ def _description_stack_dids(cfg: Dict[str, Any], data: Dict[str, Any]) -> List[D
             "min_session": "default",
             "read_security_level": 0,
             "served_by": "stack",
+            "category": row["category"],
             "encoding": _description_encoding(enc, length),
         })
     return out
@@ -2132,6 +2155,7 @@ def build_description(cfg: Dict[str, Any]) -> Dict[str, Any]:
 
     1.1.0 adds `services` (the default access table) and the DIDs the stack
     serves itself (`served_by: "stack"`), both from tools/uds_services.yaml.
+    1.2.0 adds each DID's `category` (did_category()).
 
     Every string is the raw config value; json.dumps owns the escaping (the
     build_sovd_cda() lesson, tests/test_codegen_structured_output_fidelity.py).
@@ -2185,6 +2209,7 @@ def build_description(cfg: Dict[str, Any]) -> Dict[str, Any]:
             "length": length,
             "access": access,
             "min_session": did.get("min_session", "default"),
+            "category": did_category(did),
         }
         if did.get("description"):
             entry["description"] = did["description"].strip()

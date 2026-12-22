@@ -345,13 +345,64 @@ def test_fault_memory_services_carry_the_faultmem_class(tmp_path: Path) -> None:
     _, db, _ = _export("robot_joint_controller_ecu", tmp_path)
     bv = db.base_variants[0]
     classes = {fc.short_name for fc in bv.diag_layer_raw.functional_classes}
-    assert classes == {"FaultMem"}
+    assert "FaultMem" in classes
     for name in ("ClearAllDiagnosticInformation", "ReportDTCByStatusMask",
                  "ReportDTCSnapshotRecordByDTCNumber", "ReportDTCExtDataRecordByDTCNumber"):
         refs = [r.ref_id.rsplit(".", 1)[-1] for r in bv.services[name].functional_class_refs]
         assert refs == ["FaultMem"], name
-    # nothing else is classified
-    assert not bv.services["ActiveDiagnosticSession_Read"].functional_class_refs
+    # the other services with a class are the DID services (their category)
+    for svc in bv.services:
+        refs = {r.ref_id.rsplit(".", 1)[-1] for r in svc.functional_class_refs}
+        if refs and refs != {"FaultMem"}:
+            assert svc.short_name.endswith(("_Read", "_Write")), svc.short_name
+
+
+def _class_of(bv, name: str) -> list:
+    return [r.ref_id.rsplit(".", 1)[-1] for r in bv.services[name].functional_class_refs]
+
+
+@needs_odxtools
+def test_did_services_carry_their_category_as_a_functional_class(tmp_path: Path) -> None:
+    """ISO 17978-3 ⬥2(a): the OpenSOVD CDA puts a 0x22/0x2E service in the /data
+    category its functional class maps to (category_mapping), else in its
+    default x-sovd2uds-unmapped. Each DID's description category becomes
+    IdentData / CurrentData / StoredData / SysInfo on both its services."""
+    import odx_export
+    desc, db, _ = _export("robot_joint_controller_ecu", tmp_path)
+    bv = db.base_variants[0]
+    names = {"identData": "IdentData", "currentData": "CurrentData",
+             "storedData": "StoredData", "sysInfo": "SysInfo"}
+    for did in desc["dids"]:
+        short = odx_export.short_name(did["name"])
+        for suffix, access in (("_Read", "read"), ("_Write", "write")):
+            if access in did["access"]:
+                assert _class_of(bv, short + suffix) == [names[did["category"]]], short + suffix
+    # the stack's own: VIN-style identification vs. the active session
+    assert _class_of(bv, "ActiveDiagnosticSession_Read") == ["CurrentData"]
+    assert _class_of(bv, "UDSVersionDataIdentifier_Read") == ["IdentData"]
+
+
+def test_did_category_defaults_and_validation() -> None:
+    assert codegen.did_category({"id": "0xF190"}) == "identData"
+    assert codegen.did_category({"id": "0xF100"}) == "identData"
+    assert codegen.did_category({"id": "0xF1FF"}) == "identData"
+    assert codegen.did_category({"id": "0xF0FF"}) == "currentData"
+    assert codegen.did_category({"id": "0xF200"}) == "currentData"
+    assert codegen.did_category({"id": "0xA000"}) == "currentData"
+    assert codegen.did_category({"id": 0xF18C}) == "identData"
+    assert codegen.did_category({"id": "0xA000", "category": "storedData"}) == "storedData"
+    # both validators know the key: config_parser (unknown keys) and codegen
+    import config_parser
+    assert config_parser.DID_ENTRY_SCHEMA["properties"]["category"]["enum"] == list(codegen.DID_CATEGORIES)
+    cfg = codegen.load_config(_REPO_ROOT / "examples" / "basic_ecu_cda_demo" / "diagnostics_config.yaml")
+    cfg["dids"][0]["category"] = "storedData"
+    assert not config_parser.validate_config(cfg)
+    codegen.validate_config(cfg)
+    assert codegen.build_description(cfg)["dids"][0]["category"] in codegen.DID_CATEGORIES
+    # config_parser checks the keys; codegen checks the value
+    cfg["dids"][0]["category"] = "parameters"
+    with pytest.raises(SystemExit):
+        codegen.validate_config(cfg)
 
 
 @needs_odxtools

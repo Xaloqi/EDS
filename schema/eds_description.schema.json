@@ -3,7 +3,7 @@
   "$id": "https://raw.githubusercontent.com/Xaloqi/EDS/main/schema/eds_description.schema.json",
   "$comment": "SPDX-License-Identifier: Apache-2.0. Copyright (c) 2026 Xaloqi. This file is licensed Apache-2.0, not GPL-2.0-only like the runtime: a host tool may vendor it. The JSON that codegen --description writes is the output of the user's own configuration.",
   "title": "Xaloqi EDS ECU description",
-  "description": "A machine-readable description of one ECU, written by codegen --description from diagnostics_config.yaml: identity, transport, timing, sessions, security levels, DIDs with typed encodings, DTCs with their snapshot and extended-data records, and routines with typed parameters. It is not ODX and not an ASAM SOVD capability description. Since 1.1.0 it also lists the services the ECU serves (the default access table) and the DIDs the stack serves itself (0xF186, 0xFF00, and 0xF184 with a programming fingerprint). Readers of a 1.x description must ignore keys they do not know: a minor version only adds optional keys.",
+  "description": "A machine-readable description of one ECU, written by codegen --description from diagnostics_config.yaml: identity, transport, timing, sessions, security levels, DIDs with typed encodings, DTCs with their snapshot and extended-data records, and routines with typed parameters. It is not ODX and not an ASAM SOVD capability description. Since 1.1.0 it also lists the services the ECU serves (the default access table) and the DIDs the stack serves itself (0xF186, 0xFF00, and 0xF184 with a programming fingerprint). Since 1.2.0 each DID has a data category. Readers of a 1.x description must ignore keys they do not know: a minor version only adds optional keys.",
   "type": "object",
   "required": [
     "description_version",
@@ -865,6 +865,15 @@
         "write_security_level": {
           "$ref": "#/$defs/securityLevel",
           "description": "Level a write needs. Present when access has write."
+        },
+        "category": {
+          "enum": [
+            "identData",
+            "currentData",
+            "storedData",
+            "sysInfo"
+          ],
+          "description": "Since 1.2.0. The DID's data category, by the names of ISO 17978-3 Table 70: the YAML's category, else identData for 0xF100-0xF1FF and currentData otherwise (a stack DID has its own). codegen always writes it."
         },
         "io_control": {
           "type": "object",

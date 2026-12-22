@@ -138,6 +138,11 @@ _DTC_STATUS_BITS = ["testFailed", "testFailedThisOperationCycle", "pendingDTC", 
                     "testNotCompletedSinceLastClear", "testFailedSinceLastClear",
                     "testNotCompletedThisOperationCycle", "warningIndicatorRequested"]
 
+# Description DID category (ISO 17978-3 Table 70 names) -> FUNCT-CLASS
+# SHORT-NAME on its 0x22 / 0x2E services.
+_FUNCT_CLASS = {"identData": "IdentData", "currentData": "CurrentData",
+                "storedData": "StoredData", "sysInfo": "SysInfo"}
+
 _INT_TYPES = {"uint8": (DataType.A_UINT32, 8), "uint16": (DataType.A_UINT32, 16),
               "uint32": (DataType.A_UINT32, 32), "int8": (DataType.A_INT32, 8),
               "int16": (DataType.A_INT32, 16), "int32": (DataType.A_INT32, 32)}
@@ -218,6 +223,7 @@ class _Builder:
         self.fault_mem = FunctionalClass(odx_id=self.ids.id(f"BV.{self.ecu}.FC.FaultMem"),
                                          short_name="FaultMem")
         self.dlr.functional_classes.append(self.fault_mem)
+        self.classes: Dict[str, FunctionalClass] = {"FaultMem": self.fault_mem}
         self.dds = self.dlr.diag_data_dictionary_spec
         self.units: Dict[str, Unit] = {}
         self.sessions = [s["name"] for s in desc["sessions"]]
@@ -352,6 +358,13 @@ class _Builder:
             odx_id=self.bv_id(f"DOP.{name}"), short_name=name, compu_method=dop.compu_method,
             diag_coded_type=coded, physical_type=dop.physical_type))
 
+    def functional_class(self, name: str) -> FunctionalClass:
+        """The FUNCT-CLASS `name`, added on first use."""
+        if name not in self.classes:
+            self.classes[name] = FunctionalClass(odx_id=self.bv_id(f"FC.{name}"), short_name=name)
+            self.dlr.functional_classes.append(self.classes[name])
+        return self.classes[name]
+
     # ── state charts ───────────────────────────────────────────────────────
 
     def state_charts(self) -> None:
@@ -411,7 +424,8 @@ class _Builder:
 
     def service(self, name: str, req_params: list, resp_params: Optional[list],
                 semantic: str, pre: Optional[list] = None,
-                transitions: Optional[list] = None, fault_mem: bool = False) -> None:
+                transitions: Optional[list] = None, fault_mem: bool = False,
+                funct_class: Optional[str] = None) -> None:
         req = Request(odx_id=self.bv_id(f"RQ.RQ_{name}"), short_name=f"RQ_{name}",
                       parameters=NamedItemList(req_params))
         self.dlr.requests.append(req)
@@ -425,7 +439,9 @@ class _Builder:
             odx_id=self.bv_id(f"DC.{name}"), short_name=name, semantic=semantic,
             request_ref=_ref(req.odx_id), pos_response_refs=pos,
             pre_condition_state_refs=pre or [], state_transition_refs=transitions or [],
-            functional_class_refs=[_ref(self.fault_mem.odx_id)] if fault_mem else []))
+            functional_class_refs=[_ref(self.functional_class(fc).odx_id)
+                                   for fc in ([funct_class] if funct_class else
+                                              ["FaultMem"] if fault_mem else [])]))
 
     def session_services(self) -> None:
         p2 = self.add_dop(DataObjectProperty(
@@ -494,20 +510,26 @@ class _Builder:
             ident = int(did["id"], 16)
             dop = (self.encoding_dop(name, did["encoding"]) if "encoding" in did
                    else self.bytes_dop(did["length"]))
+            # The description's data category as a FUNCT-CLASS (IdentData,
+            # CurrentData, ...): a SOVD server's adapter maps it to a /data
+            # category (docs/INTEGRATION_GUIDE.md §7c.4).
+            fc = _FUNCT_CLASS[did["category"]] if "category" in did else None
             if "read" in did["access"]:
                 self.service(f"{name}_Read",
                              [_const("SID_RQ", 0, 0x22), _const("DID_RQ", 1, ident, 16, "ID")],
                              [_const("SID_PR", 0, 0x62), _match("DID_PR", 1, 2, 1),
                               _value(name, 3, dop)],
                              "DATA", pre=self.preconditions(0x22, did["min_session"],
-                                                            did.get("read_security_level", 0)))
+                                                            did.get("read_security_level", 0)),
+                             funct_class=fc)
             if "write" in did["access"]:
                 self.service(f"{name}_Write",
                              [_const("SID_RQ", 0, 0x2E), _const("DID_RQ", 1, ident, 16, "ID"),
                               _value(name, 3, dop)],
                              [_const("SID_PR", 0, 0x6E), _match("DID_PR", 1, 2, 1)],
                              "DATA", pre=self.preconditions(0x2E, did["min_session"],
-                                                            did.get("write_security_level", 0)))
+                                                            did.get("write_security_level", 0)),
+                             funct_class=fc)
 
     # ── routines ───────────────────────────────────────────────────────────
 
