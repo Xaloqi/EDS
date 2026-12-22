@@ -99,6 +99,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **`sbom.json` named the wrong third-party components** (Fixes #794). lwIP is listed once, for the FreeRTOS DoIP build only (version 2.2.1, the tag CI and the example use); the Zephyr DoIP binding does not use it. mbedTLS 3.6.0 (SID 0x29 provider) and MCUboot (v2.1.0 plus 34 commits, the safeboot examples' bootloader) are added with the revisions Zephyr v3.7.0's manifest pins. FreeRTOS-Kernel is listed as V11.3.3, and every FreeRTOS CI job now clones that tag (`FREERTOS_KERNEL_VERSION` in `ci.yml`) instead of the default branch. Hand correction; the SBOM is still not generated.
+
 - **`basic_ecu_doip` README: the periodic-message line is checked.** It said the DoIP mapping of periodic messages "has not been checked".
   Periodic payload type 0x8004 is optional (ISO 13400-2:2025 Table 17), EDS does not send it, and a `0x2A` subscription over DoIP is
   answered NRC 0x22. Docs only. (#785)

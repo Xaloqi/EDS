@@ -74,10 +74,10 @@
     },
     {
       "type": "framework",
-      "bom-ref": "freertos-kernel@unresolved",
+      "bom-ref": "freertos-kernel@11.3.3",
       "name": "FreeRTOS-Kernel",
-      "version": "unresolved",
-      "description": "Optional RTOS for EDS_PLATFORM=freertos builds. Version is customer-provided at integration time via the FREERTOS_DIR cmake variable; the EDS repository does not pin a specific FreeRTOS-Kernel version. Minimum tested: v10.5.0.",
+      "version": "11.3.3",
+      "description": "Optional RTOS for EDS_PLATFORM=freertos builds. CI builds the FreeRTOS examples against tag V11.3.3. The kernel is customer-provided at integration time via the FREERTOS_DIR cmake variable and is not part of the EDS repository. Minimum tested: v10.5.0.",
       "licenses": [
         {
           "license": {
@@ -85,7 +85,7 @@
           }
         }
       ],
-      "purl": "pkg:github/FreeRTOS/FreeRTOS-Kernel",
+      "purl": "pkg:github/FreeRTOS/FreeRTOS-Kernel@V11.3.3",
       "scope": "optional",
       "externalReferences": [
         {
@@ -96,10 +96,10 @@
     },
     {
       "type": "library",
-      "bom-ref": "lwip@2.2.0",
+      "bom-ref": "lwip@2.2.1",
       "name": "lwip",
-      "version": "2.2.0",
-      "description": "TCP/IP stack used by the DoIP (ISO 13400-2) transport layer. On Zephyr: bundled as a Zephyr module (v2.2.0 in Zephyr 3.7.0, Apache-2.0 relicensed). On FreeRTOS: customer-provided. EDS calls only the platform abstraction layer (eds_doip_platform_ops_t) — lwip_* functions are never called directly from doip_server.c.",
+      "version": "2.2.1",
+      "description": "TCP/IP stack used by the DoIP (ISO 13400-2) transport in the FreeRTOS build only (examples/basic_ecu_doip_freertos, platform/freertos/freertos_lwip.c). Customer-provided via the LWIP_DIR cmake variable; CI uses tag STABLE-2_2_1_RELEASE. Zephyr builds do not use lwIP: the Zephyr DoIP binding runs on Zephyr's own network stack. lwip_* functions are never called from doip_server.c.",
       "licenses": [
         {
           "license": {
@@ -107,7 +107,7 @@
           }
         }
       ],
-      "purl": "pkg:github/lwip-tcpip/lwip@STABLE-2_2_0_RELEASE",
+      "purl": "pkg:github/lwip-tcpip/lwip@STABLE-2_2_1_RELEASE",
       "scope": "optional",
       "externalReferences": [
         {
@@ -117,6 +117,58 @@
         {
           "type": "vcs",
           "url": "https://github.com/lwip-tcpip/lwip"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "mbedtls@3.6.0",
+      "name": "mbedtls",
+      "version": "3.6.0",
+      "description": "Crypto library behind the optional SID 0x29 crypto provider (Kconfig EDS_AUTH_CRYPTO_PSA, PSA Crypto). Zephyr builds take it from Zephyr v3.7.0's manifest, which west.yml imports, at revision 2f24831ee13d399ce019c4632b0bcd440a713f7c (MBEDTLS_VERSION_STRING 3.6.0). The FreeRTOS reference binding uses a customer-provided mbedTLS (MBEDTLS_DIR); CI uses the one the Zephyr workspace fetched. Not compiled unless the provider is enabled.",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:github/Mbed-TLS/mbedtls@2f24831ee13d399ce019c4632b0bcd440a713f7c",
+      "scope": "optional",
+      "externalReferences": [
+        {
+          "type": "website",
+          "url": "https://www.trustedfirmware.org/projects/mbed-tls/"
+        },
+        {
+          "type": "vcs",
+          "url": "https://github.com/Mbed-TLS/mbedtls"
+        }
+      ]
+    },
+    {
+      "type": "application",
+      "bom-ref": "mcuboot@2.1.0",
+      "name": "mcuboot",
+      "version": "2.1.0-34-gfb2cf0ec",
+      "description": "Bootloader used by the safeboot examples (safeboot_ecu on Zephyr, safeboot_freertos_ecu on FreeRTOS). A separate image, not linked into the EDS firmware. Taken from Zephyr v3.7.0's manifest, which west.yml imports, at revision fb2cf0ec3da3687b93f28e556ab682bdd4b85223, which is 34 commits after tag v2.1.0.",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:github/mcu-tools/mcuboot@fb2cf0ec3da3687b93f28e556ab682bdd4b85223",
+      "scope": "optional",
+      "externalReferences": [
+        {
+          "type": "website",
+          "url": "https://docs.mcuboot.com"
+        },
+        {
+          "type": "vcs",
+          "url": "https://github.com/mcu-tools/mcuboot"
         }
       ]
     },
