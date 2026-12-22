@@ -18,8 +18,9 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 - **Documented as a known limitation: testers that share one 11-bit CAN ID pair are one client to EDS** (Refs #757). ISO 14229-2 §9.5
   gives the session and S3 to the client that opened it; EDS knows a client by transport and address, so two testers on one ID pair
-  cannot be told apart and either can keep the other's session open. Removed by one request/response ID pair per tester, or one active
-  tester per pair (Safety Manual AoU-13). Wording only: `docs/INTEGRATION_GUIDE.md` §1.5 and the `uds_server.h` comment.
+  cannot be told apart and either can keep the other's session open. EDS hosts one CAN tester channel (one request/response ID pair), so
+  this cannot be removed inside EDS today: keep one active tester per ID pair, or use a monitor that pauses while another tester works
+  (Safety Manual AoU-13). A separate ID pair per tester would let EDS tell testers apart; EDS does not support that yet. Wording only: `docs/INTEGRATION_GUIDE.md` §1.5 and the `uds_server.h` comment.
 
 - **DoIP: an optional list of tester source addresses switches on the "known address" check** (`ecu.doip.tester_addresses`, addresses
   and inclusive ranges, at most 16; `eds_doip_set_tester_addresses()`). With a list, a routing activation request from an address
@@ -97,6 +98,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   workshop tester's session. The same in the `uds_server.h` sources comment. Text only. (Refs #757)
 
 ### Fixed
+
+- **`sbom.json` named the wrong third-party components** (Fixes #794). lwIP is listed once, for the FreeRTOS DoIP build only (version 2.2.1, the tag CI and the example use); the Zephyr DoIP binding does not use it. mbedTLS 3.6.0 (SID 0x29 provider) and MCUboot (v2.1.0 plus 34 commits, the safeboot examples' bootloader) are added with the revisions Zephyr v3.7.0's manifest pins. FreeRTOS-Kernel is listed as V11.3.3, and every FreeRTOS CI job now clones that tag (`FREERTOS_KERNEL_VERSION` in `ci.yml`) instead of the default branch. Hand correction; the SBOM is still not generated.
 
 - **`basic_ecu_doip` README: the periodic-message line is checked.** It said the DoIP mapping of periodic messages "has not been checked".
   Periodic payload type 0x8004 is optional (ISO 13400-2:2025 Table 17), EDS does not send it, and a `0x2A` subscription over DoIP is

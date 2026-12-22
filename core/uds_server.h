@@ -265,8 +265,11 @@ _Static_assert(offsetof(uds_server_ctx_t, cfg) == _Alignof(uds_server_cfg_t),
  * above never separates two CAN testers [EDS#757]. ISO 14229-2 §9.5 gives
  * the session and S3 to the client that opened it; EDS knows a client by
  * transport and address, so testers sharing one CAN ID pair are one client
- * to it. That is a known limitation of shared addressing, removed by one ID
- * pair per tester or one active tester per pair. Every request restarts S3,
+ * to it. EDS hosts one CAN tester channel (one request/response ID pair), so
+ * this cannot be removed inside EDS today: keep one active tester per ID
+ * pair, or use a monitor that pauses while another tester works (Safety
+ * Manual AoU-13). A separate ID pair per tester would let EDS tell testers
+ * apart; EDS does not support that yet. Every request restarts S3,
  * whichever of those testers sent it: negatively answered, unsupported and
  * functionally addressed ones too [EDS#790] (docs/INTEGRATION_GUIDE.md §1.5).
  * -------------------------------------------------------------------------- */

@@ -202,8 +202,9 @@ applies between two CAN testers.
 - **Why this is a limitation, not a design choice.** ISO 14229-2 §9.5 (last paragraph) gives the session and its S3
   timer to the client that opened it, and says requests from any other client must not affect the timer. EDS knows a
   client by transport and address. Testers that share one 11-bit CAN ID pair look like one client, so EDS cannot keep
-  them apart: a known limitation of shared addressing. It goes away with one request/response ID pair per tester, or
-  one active tester per pair (Safety Manual AoU-13). Across transports (CAN and DoIP on one ECU) EDS does tell clients
+  them apart: a known limitation of shared addressing. EDS hosts one CAN tester channel (one request/response ID pair), so
+  this cannot be removed inside EDS today: keep one active tester per ID pair, or use a monitor that pauses while another tester
+  works (Safety Manual AoU-13). A separate ID pair per tester would let EDS tell testers apart; EDS does not support that yet. Across transports (CAN and DoIP on one ECU) EDS does tell clients
   apart, and a request from the other transport never restarts S3 (§5b.2a).
 - **A monitor that must not hold a session open** reads `22 F1 86` first in every cycle. When the answer is not `01`
   (default session), it sends nothing else for S3 + 1 s. The ROS 2 bridge does this. `22 F1 86` is answered in every

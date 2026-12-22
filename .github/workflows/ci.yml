@@ -249,6 +249,9 @@ env:
   # string matches the ARM GNU Toolchain release naming exactly (not just
   # the numeric part) — see .github/actions/setup-arm-none-eabi-gcc.
   ARM_NONE_EABI_GCC_VERSION: "13.3.rel1"
+  # [EDS#794] FreeRTOS-Kernel tag every FreeRTOS job clones. sbom.json states
+  # the same version; change both together.
+  FREERTOS_KERNEL_VERSION: "V11.3.3"
   # Narrow CI allowance for codegen.py, and only here: it is honoured ONLY in a
   # checkout that has neither _license.py nor the Jinja2 templates — both are
   # delivered with a purchased licence and neither is in this repo. In that
@@ -3562,7 +3565,7 @@ jobs:
 
       - name: Clone FreeRTOS-Kernel
         run: |
-          git clone --depth=1 \
+          git clone --depth=1 --branch "${FREERTOS_KERNEL_VERSION}" \
             https://github.com/FreeRTOS/FreeRTOS-Kernel.git \
             /opt/freertos-kernel
           echo "FreeRTOS-Kernel cloned: $(ls /opt/freertos-kernel)"
@@ -3645,7 +3648,7 @@ jobs:
 
       - name: Clone FreeRTOS-Kernel
         run: |
-          git clone --depth 1 \
+          git clone --depth 1 --branch "${FREERTOS_KERNEL_VERSION}" \
             https://github.com/FreeRTOS/FreeRTOS-Kernel.git \
             /opt/freertos-kernel
 
@@ -3737,7 +3740,7 @@ jobs:
       - name: Install imgtool (MCUboot's requirements) and clone FreeRTOS-Kernel
         run: |
           pip install -q -r bootloader/mcuboot/scripts/requirements.txt
-          git clone --depth 1 https://github.com/FreeRTOS/FreeRTOS-Kernel.git /opt/freertos-kernel
+          git clone --depth 1 --branch "${FREERTOS_KERNEL_VERSION}" https://github.com/FreeRTOS/FreeRTOS-Kernel.git /opt/freertos-kernel
 
       - name: Generate the test-only signing key
         run: |
@@ -3904,7 +3907,7 @@ jobs:
 
       - name: Clone FreeRTOS-Kernel
         run: |
-          git clone --depth=1 \
+          git clone --depth=1 --branch "${FREERTOS_KERNEL_VERSION}" \
             https://github.com/FreeRTOS/FreeRTOS-Kernel.git \
             /opt/freertos-kernel
 
