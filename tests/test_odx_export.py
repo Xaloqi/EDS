@@ -382,6 +382,25 @@ def test_did_services_carry_their_category_as_a_functional_class(tmp_path: Path)
     assert _class_of(bv, "UDSVersionDataIdentifier_Read") == ["IdentData"]
 
 
+@needs_odxtools
+@pytest.mark.parametrize("name", _EXAMPLES)
+def test_dtc_severity_is_the_odx_level(name: str, tmp_path: Path) -> None:
+    """ISO 17978-3 ⬥2(b): a classic ECU's fault severity is the ODX DTC level
+    (lower = more severe); the OpenSOVD CDA reads it as `severity`."""
+    import odx_export
+    desc, db, _ = _export(name, tmp_path)
+    if not desc["dtcs"]:
+        return
+    bv = db.base_variants[0]
+    levels = {dtc.trouble_code: dtc.level
+              for dop in bv.diag_layer_raw.diag_data_dictionary_spec.dtc_dops for dtc in dop.dtcs}
+    for dtc in desc["dtcs"]:
+        assert levels[int(dtc["code"], 16)] == odx_export._DTC_LEVEL[dtc["severity"]], dtc["code"]
+    assert sorted(odx_export._DTC_LEVEL, key=odx_export._DTC_LEVEL.get) == [
+        "check_immediately", "check_at_next_halt", "maintenance_only", "none"]
+    assert set(odx_export._DTC_LEVEL) == set(codegen._DTC_SEVERITY_BYTES)
+
+
 def test_did_category_defaults_and_validation() -> None:
     assert codegen.did_category({"id": "0xF190"}) == "identData"
     assert codegen.did_category({"id": "0xF100"}) == "identData"

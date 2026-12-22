@@ -138,6 +138,12 @@ _DTC_STATUS_BITS = ["testFailed", "testFailedThisOperationCycle", "pendingDTC", 
                     "testNotCompletedSinceLastClear", "testFailedSinceLastClear",
                     "testNotCompletedThisOperationCycle", "warningIndicatorRequested"]
 
+# Description DTC severity -> ODX DTC LEVEL. ISO 17978-3 gives a classic ECU's
+# fault severity as the ODX level, lower = more severe; the four EDS severities
+# (ISO 14229-1 DTCSeverity) in that order.
+_DTC_LEVEL = {"check_immediately": 1, "check_at_next_halt": 2,
+              "maintenance_only": 3, "none": 4}
+
 # Description DID category (ISO 17978-3 Table 70 names) -> FUNCT-CLASS
 # SHORT-NAME on its 0x22 / 0x2E services.
 _FUNCT_CLASS = {"identData": "IdentData", "currentData": "CurrentData",
@@ -570,7 +576,8 @@ class _Builder:
             text = dtc.get("text") or dtc.get("description") or dtc["code"]
             dtcs.append(DiagnosticTroubleCode(
                 odx_id=self.bv_id(f"DTC.DTC_{dtc['code'][2:]}"), short_name=f"DTC_{dtc['code'][2:]}",
-                trouble_code=code, text=Text(text=text)))
+                trouble_code=code, text=Text(text=text),
+                level=_DTC_LEVEL.get(dtc.get("severity", ""))))
         # ODX 2.2 does not allow a DTC-DOP with no DTCs (#783). An ECU with none
         # still answers 0x19 (an empty list), so its DTC is a plain 24-bit value.
         dtc_dop: Any

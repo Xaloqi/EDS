@@ -18,6 +18,10 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   category `x-sovd2uds-unmapped`; with the `category_mapping` block of `docs/INTEGRATION_GUIDE.md` §7c.4 it files
   them by category. No firmware change. Tests: `test_odx_export.py`
   (`test_did_services_carry_their_category_as_a_functional_class`, `test_did_category_defaults_and_validation`).
+- **A DTC's severity, as its ODX `LEVEL`, in the `--odx` export.** `check_immediately` 1, `check_at_next_halt` 2,
+  `maintenance_only` 3, `none` 4: lower is more severe, as ISO 17978-3 reads the ODX level of a classic ECU. The
+  OpenSOVD CDA returns it as the fault's `severity`; before, EDS faults had none. Test: `test_odx_export.py`
+  (`test_dtc_severity_is_the_odx_level`).
 
 ## [1.36.0] — 2026-12-22
 

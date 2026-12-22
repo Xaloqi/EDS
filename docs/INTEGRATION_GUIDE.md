@@ -1993,7 +1993,7 @@ odxtools brings python-can (LGPL-3.0) with it. Both are host tools; nothing reac
 | 0x22 / 0x2E per DID, 0x31 per routine and sub-function | `dids` (the stack's own included), `routines` |
 | `PRE-CONDITION-STATE-REF`s on each service except 0x10 | `services` sessions and levels, narrowed by the DID's or routine's `min_session` and level. The 0x10 services carry `STATE-TRANSITION-REF`s only: they say which sessions a change can be made from, and a CDA that sees both reads the transition sources as allowed security states as well (EDS#787) |
 | `DATA-OBJECT-PROP`s | each `encoding`: `LINEAR` (scale, offset, unit) for numbers, `TEXTTABLE` for `enum`, raw for `bitfield`, `ascii`, `bytes`; `fields` become a `STRUCTURE` |
-| `DTC-DOP` with each DTC's `TEXT` | `dtcs` (`text`, else the description) |
+| `DTC-DOP` with each DTC's `TEXT` and `LEVEL` | `dtcs` (`text`, else the description); the level from `severity`: `check_immediately` 1, `check_at_next_halt` 2, `maintenance_only` 3, `none` 4 (lower is more severe, as ISO 17978-3 reads the ODX level of a classic ECU) |
 | `ENV-DATA` per DTC in 0x19 04 and 06 | the snapshot and extended-data records: what the ECU answers to record number 0xFF |
 | `COMPARAM-SUBSET`s, `COMPARAM-SPEC`, `PROTOCOL` `UDS_CAN` and/or `UDS_Ethernet_DoIP` | `transport` and `timing`: `CP_CanPhysReqId`, `CP_CanRespUSDTId`, `CP_CanFuncReqId`, `CP_UniqueRespIdTable`, `CP_DoIPLogicalGatewayAddress`, `CP_DoIPLogicalTesterAddress`, `CP_P2Max`, `CP_P2Star` |
 
@@ -2005,8 +2005,8 @@ Two runs over one config write the same bytes: the time odxtools stamps in is re
 - ODX-F (flash), ODX-C/V (vehicle topology) and ECU variants.
 - The services of `services` other than those above (0x23, 0x28, 0x29, 0x2A, 0x2F, 0x34–0x37, 0x3D, 0x85),
   and negative responses.
-- The EDS severity names, and the bit names of a `bitfield`: a bitfield is its raw unsigned value. The
-  description keeps both.
+- The EDS severity names (the `LEVEL` keeps their order) and the bit names of a `bitfield`: a bitfield is its raw
+  unsigned value. The description keeps both.
 - A record number other than 0xFF in 0x19 04 / 06: the ENV-DATA describes every record of the DTC in a row.
 - Functional classes other than `FaultMem` (on 0x14 and 0x19: the OpenSOVD CDA looks the clear-DTC service up by it, EDS#788) and the four DID categories (§7c.4); administrative data, special data groups.
 
@@ -2052,6 +2052,9 @@ category = "storedData"
 functional_class = "SysInfo"
 category = "sysInfo"
 ```
+
+**Fault severity.** The CDA gives each fault the `LEVEL` of its DTC as `severity` (§7c.1), so a SOVD client can
+filter EDS faults by it.
 
 Checked against the CDA source at commit `5e4e2faa` (2026-12-17), not yet against a running CDA.
 
