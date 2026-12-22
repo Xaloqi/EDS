@@ -1987,7 +1987,7 @@ odxtools brings python-can (LGPL-3.0) with it. Both are host tools; nothing reac
 |---|---|
 | One `BASE-VARIANT` named after `metadata.ecu_name` | `ecu` |
 | `STATE-CHART`s `Session` and `SecurityAccess` | `sessions` (with the transitions `core/uds_session.c` allows) and `security_levels` |
-| `DIAG-SERVICE`s 0x10 per session, 0x11 (01/02/03), 0x3E, 0x27 per level, 0x14, 0x19 02/04/06 | fixed by the stack |
+| `DIAG-SERVICE`s 0x10 per session, 0x11 (01/02/03), 0x3E, 0x27 per level, 0x14, 0x19 02/04/06 | fixed by the stack. 0x14 `ClearDiagnosticInformation` takes `GroupOfDTC` as a value: 0xFFFFFF clears every DTC, a DTC's code that one |
 | `FUNCT-CLASS` `FaultMem`, on the 0x14 and 0x19 services | fixed by the stack |
 | `FUNCT-CLASS` `IdentData`, `CurrentData`, `StoredData` or `SysInfo` on each DID's 0x22 / 0x2E services | each DID's `category` (§7c.4) |
 | 0x22 / 0x2E per DID, 0x31 per routine and sub-function | `dids` (the stack's own included), `routines` |
@@ -2052,6 +2052,9 @@ category = "storedData"
 functional_class = "SysInfo"
 category = "sysInfo"
 ```
+
+**Clearing faults.** The CDA finds the 0x14 service by its `FaultMem` class and builds the request itself:
+`DELETE /faults` sends 0xFFFFFF, `DELETE /faults/{code}` the one DTC. EDS answers both (§7c.1).
 
 **Fault severity.** The CDA gives each fault the `LEVEL` of its DTC as `severity` (§7c.1), so a SOVD client can
 filter EDS faults by it.

@@ -346,7 +346,7 @@ def test_fault_memory_services_carry_the_faultmem_class(tmp_path: Path) -> None:
     bv = db.base_variants[0]
     classes = {fc.short_name for fc in bv.diag_layer_raw.functional_classes}
     assert "FaultMem" in classes
-    for name in ("ClearAllDiagnosticInformation", "ReportDTCByStatusMask",
+    for name in ("ClearDiagnosticInformation", "ReportDTCByStatusMask",
                  "ReportDTCSnapshotRecordByDTCNumber", "ReportDTCExtDataRecordByDTCNumber"):
         refs = [r.ref_id.rsplit(".", 1)[-1] for r in bv.services[name].functional_class_refs]
         assert refs == ["FaultMem"], name
@@ -399,6 +399,18 @@ def test_dtc_severity_is_the_odx_level(name: str, tmp_path: Path) -> None:
     assert sorted(odx_export._DTC_LEVEL, key=odx_export._DTC_LEVEL.get) == [
         "check_immediately", "check_at_next_halt", "maintenance_only", "none"]
     assert set(odx_export._DTC_LEVEL) == set(codegen._DTC_SEVERITY_BYTES)
+
+
+@needs_odxtools
+def test_clear_takes_a_group_or_one_dtc(tmp_path: Path) -> None:
+    """ISO 17978-3 ⬥2(c): DELETE /faults clears all, DELETE /faults/{code} one.
+    The service's groupOfDTC is a value, so both requests encode from the ODX:
+    0xFFFFFF (all) and a DTC's own code (core/uds_services/service_0x14.c)."""
+    desc, db, _ = _export("robot_joint_controller_ecu", tmp_path)
+    clear = db.base_variants[0].services["ClearDiagnosticInformation"]
+    assert clear.encode_request(GroupOfDTC=0xFFFFFF) == bytes([0x14, 0xFF, 0xFF, 0xFF])
+    code = int(desc["dtcs"][0]["code"], 16)
+    assert clear.encode_request(GroupOfDTC=code) == bytes([0x14]) + code.to_bytes(3, "big")
 
 
 def test_did_category_defaults_and_validation() -> None:

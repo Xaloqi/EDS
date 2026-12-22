@@ -625,8 +625,11 @@ class _Builder:
                           _value("RecordNumber", 5, mask)],
                          resp, "FAULTREAD", pre=pre19, fault_mem=True)
 
-        self.service("ClearAllDiagnosticInformation",
-                     [_const("SID_RQ", 0, 0x14), _const("GroupOfDTC", 1, 0xFFFFFF, 24, "DATA")],
+        # groupOfDTC as a value: 0xFFFFFF clears every DTC, a DTC's code that one
+        # (core/uds_services/service_0x14.c), anything else is NRC 0x31. A raw
+        # 24-bit value, not the DTC-DOP: 0xFFFFFF is not a DTC.
+        self.service("ClearDiagnosticInformation",
+                     [_const("SID_RQ", 0, 0x14), _value("GroupOfDTC", 1, self.raw_dop(24))],
                      [_const("SID_PR", 0, 0x54)], "FAULTCLEAR", pre=self.preconditions(0x14), fault_mem=True)
 
     def _env_data_desc(self, label: str, key: str, snapshot: bool) -> Optional[EnvironmentDataDescription]:

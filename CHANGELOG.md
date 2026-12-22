@@ -23,6 +23,14 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   OpenSOVD CDA returns it as the fault's `severity`; before, EDS faults had none. Test: `test_odx_export.py`
   (`test_dtc_severity_is_the_odx_level`).
 
+### Changed
+
+- **`--odx`: the 0x14 service is `ClearDiagnosticInformation`, with `GroupOfDTC` as a value** (was
+  `ClearAllDiagnosticInformation`, with 0xFFFFFF as a constant). An ODX tool can now clear one DTC (its code) as
+  well as all (0xFFFFFF), as the firmware already allows; a tool that called the old name by name must use the new
+  one. The OpenSOVD CDA is not affected: it finds the service by functional class and builds the request itself.
+  Test: `test_odx_export.py` (`test_clear_takes_a_group_or_one_dtc`).
+
 ## [1.36.0] — 2026-12-22
 
 ### Changed
