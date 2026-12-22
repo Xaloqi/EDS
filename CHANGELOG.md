@@ -22,6 +22,11 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   `maintenance_only` 3, `none` 4: lower is more severe, as ISO 17978-3 reads the ODX level of a classic ECU. The
   OpenSOVD CDA returns it as the fault's `severity`; before, EDS faults had none. Test: `test_odx_export.py`
   (`test_dtc_severity_is_the_odx_level`).
+- **0x28 and 0x85 in the `--odx` export**: `EnableRxAndEnableTx_Control` … `DisableRxAndDisableTx_Control`
+  (controlType 0x00–0x03, normal communication messages) and `DTC_Setting_Mode_On` / `_Off`, with the session
+  preconditions of the access table and the classes `CommCtrl` / `DtcSetting`. The OpenSOVD CDA offers them as the
+  `commctrl` and `dtcsetting` modes, which ISO 17978-3 clause 8 maps from 0x28 and 0x85. 0x29 stays out of the
+  export. Tests: `test_odx_export.py` (`test_commctrl_and_dtcsetting_modes`, `test_no_mode_services_without_a_services_row`).
 
 ### Changed
 

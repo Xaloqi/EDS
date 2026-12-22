@@ -350,11 +350,11 @@ def test_fault_memory_services_carry_the_faultmem_class(tmp_path: Path) -> None:
                  "ReportDTCSnapshotRecordByDTCNumber", "ReportDTCExtDataRecordByDTCNumber"):
         refs = [r.ref_id.rsplit(".", 1)[-1] for r in bv.services[name].functional_class_refs]
         assert refs == ["FaultMem"], name
-    # the other services with a class are the DID services (their category)
+    # only the fault-memory services are FaultMem
     for svc in bv.services:
         refs = {r.ref_id.rsplit(".", 1)[-1] for r in svc.functional_class_refs}
-        if refs and refs != {"FaultMem"}:
-            assert svc.short_name.endswith(("_Read", "_Write")), svc.short_name
+        if "FaultMem" in refs:
+            assert svc.request.parameters[0].coded_value in (0x14, 0x19), svc.short_name
 
 
 def _class_of(bv, name: str) -> list:
@@ -411,6 +411,39 @@ def test_clear_takes_a_group_or_one_dtc(tmp_path: Path) -> None:
     assert clear.encode_request(GroupOfDTC=0xFFFFFF) == bytes([0x14, 0xFF, 0xFF, 0xFF])
     code = int(desc["dtcs"][0]["code"], 16)
     assert clear.encode_request(GroupOfDTC=code) == bytes([0x14]) + code.to_bytes(3, "big")
+
+
+@needs_odxtools
+def test_commctrl_and_dtcsetting_modes(tmp_path: Path) -> None:
+    """ISO 17978-3 ⬥3: clause 8 maps 0x28 to the `commctrl` mode and 0x85 to
+    `dtcsetting`. The OpenSOVD CDA offers each mode when the SID has a service,
+    and picks the service whose short name starts with the mode value (after its
+    default prefix DTC_Setting_Mode_ for 0x85): its default commctrl value is
+    enablerxandenabletx, its dtcsetting values on and off."""
+    _, db, _ = _export("robot_joint_controller_ecu", tmp_path)
+    bv = db.base_variants[0]
+    for sub, name in ((0x00, "EnableRxAndEnableTx_Control"), (0x01, "EnableRxAndDisableTx_Control"),
+                      (0x02, "DisableRxAndEnableTx_Control"), (0x03, "DisableRxAndDisableTx_Control")):
+        assert bv.services[name].encode_request() == bytes([0x28, sub, 0x01]), name
+        assert _class_of(bv, name) == ["CommCtrl"]
+        assert _pre(bv, name) == {"Programming", "Extended"}, name
+    assert "enablerxandenabletx_control".startswith("enablerxandenabletx")
+    for sub, name in ((0x01, "DTC_Setting_Mode_On"), (0x02, "DTC_Setting_Mode_Off")):
+        assert bv.services[name].encode_request() == bytes([0x85, sub]), name
+        assert _class_of(bv, name) == ["DtcSetting"]
+        assert _pre(bv, name) == {"Programming", "Extended"}, name
+    msg = bv.decode_response(bytes([0xC5, 0x02]), bytes([0x85, 0x02]))[0]
+    assert msg.service.short_name == "DTC_Setting_Mode_Off"
+
+
+@needs_odxtools
+def test_no_mode_services_without_a_services_row(tmp_path: Path) -> None:
+    import odx_export
+    desc = _desc("robot_joint_controller_ecu")
+    desc["services"] = [s for s in desc["services"] if s["sid"] not in ("0x28", "0x85")]
+    db = odx_export.build_database(desc)
+    names = {s.short_name for s in db.base_variants[0].services}
+    assert not any(n.endswith("_Control") or n.startswith("DTC_Setting_Mode_") for n in names)
 
 
 def test_did_category_defaults_and_validation() -> None:

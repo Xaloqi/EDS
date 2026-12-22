@@ -131,6 +131,10 @@ _SESSION_TRANSITIONS = [
     ("extended", "programming"), ("extended", "extended"), ("programming", "programming"),
 ]
 
+# CommunicationControl controlTypes core/uds_services/service_0x28.c accepts.
+_COMM_CONTROL_TYPES = [(0x00, "EnableRxAndEnableTx"), (0x01, "EnableRxAndDisableTx"),
+                       (0x02, "DisableRxAndEnableTx"), (0x03, "DisableRxAndDisableTx")]
+
 # ECUReset sub-functions core/uds_services/service_0x11.c accepts.
 _RESET_TYPES = [(0x01, "HardReset"), (0x02, "KeyOffOnReset"), (0x03, "SoftReset")]
 
@@ -429,7 +433,7 @@ class _Builder:
     # ── services ───────────────────────────────────────────────────────────
 
     def service(self, name: str, req_params: list, resp_params: Optional[list],
-                semantic: str, pre: Optional[list] = None,
+                semantic: Optional[str], pre: Optional[list] = None,
                 transitions: Optional[list] = None, fault_mem: bool = False,
                 funct_class: Optional[str] = None) -> None:
         req = Request(odx_id=self.bv_id(f"RQ.RQ_{name}"), short_name=f"RQ_{name}",
@@ -507,6 +511,27 @@ class _Builder:
                          [_const("SID_PR", 0, 0x67), _sub("SecurityAccessType")],
                          "SECURITY", pre=self.preconditions(0x27),
                          transitions=[self._transition_ref("SecurityAccess", f"Locked_Level_{lvl}")])
+
+    def mode_services(self) -> None:
+        """0x28 and 0x85, when the ECU serves them (a `services` row): the
+        `commctrl` and `dtcsetting` modes of a SOVD server's adapter (ISO
+        17978-3 clause 8). Names and classes as the OpenSOVD CDA looks them up:
+        a mode value matches the start of the short name, after the CDA's
+        default prefix DTC_Setting_Mode_ for 0x85."""
+        if 0x28 in self.services:
+            for sub, label in _COMM_CONTROL_TYPES:
+                # communicationType 0x01: normal communication messages.
+                self.service(f"{label}_Control",
+                             [_const("SID_RQ", 0, 0x28), _const("ControlType", 1, sub, semantic="SUBFUNCTION"),
+                              _const("CommunicationType", 2, 0x01, semantic="DATA")],
+                             [_const("SID_PR", 0, 0x68), _sub("ControlType")],
+                             None, pre=self.preconditions(0x28), funct_class="CommCtrl")
+        if 0x85 in self.services:
+            for sub, label in ((0x01, "On"), (0x02, "Off")):
+                self.service(f"DTC_Setting_Mode_{label}",
+                             [_const("SID_RQ", 0, 0x85), _const("DTCSettingType", 1, sub, semantic="SUBFUNCTION")],
+                             [_const("SID_PR", 0, 0xC5), _sub("DTCSettingType")],
+                             None, pre=self.preconditions(0x85), funct_class="DtcSetting")
 
     # ── data identifiers ───────────────────────────────────────────────────
 
@@ -689,6 +714,7 @@ class _Builder:
         self.state_charts()
         self.session_services()
         self.misc_services()
+        self.mode_services()
         self.did_services()
         self.routine_services()
         self.dtc_services()

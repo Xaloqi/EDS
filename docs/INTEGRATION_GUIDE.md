@@ -1988,6 +1988,7 @@ odxtools brings python-can (LGPL-3.0) with it. Both are host tools; nothing reac
 | One `BASE-VARIANT` named after `metadata.ecu_name` | `ecu` |
 | `STATE-CHART`s `Session` and `SecurityAccess` | `sessions` (with the transitions `core/uds_session.c` allows) and `security_levels` |
 | `DIAG-SERVICE`s 0x10 per session, 0x11 (01/02/03), 0x3E, 0x27 per level, 0x14, 0x19 02/04/06 | fixed by the stack. 0x14 `ClearDiagnosticInformation` takes `GroupOfDTC` as a value: 0xFFFFFF clears every DTC, a DTC's code that one |
+| 0x28 `<controlType>_Control` (00–03, normal communication messages) and 0x85 `DTC_Setting_Mode_On` / `_Off`, with the `FUNCT-CLASS` `CommCtrl` and `DtcSetting` | when `services` has the SID (every EDS ECU does) |
 | `FUNCT-CLASS` `FaultMem`, on the 0x14 and 0x19 services | fixed by the stack |
 | `FUNCT-CLASS` `IdentData`, `CurrentData`, `StoredData` or `SysInfo` on each DID's 0x22 / 0x2E services | each DID's `category` (§7c.4) |
 | 0x22 / 0x2E per DID, 0x31 per routine and sub-function | `dids` (the stack's own included), `routines` |
@@ -2003,12 +2004,13 @@ Two runs over one config write the same bytes: the time odxtools stamps in is re
 ### 7c.2 What is not in it
 
 - ODX-F (flash), ODX-C/V (vehicle topology) and ECU variants.
-- The services of `services` other than those above (0x23, 0x28, 0x29, 0x2A, 0x2F, 0x34–0x37, 0x3D, 0x85),
-  and negative responses.
+- The services of `services` other than those above (0x23, 0x29, 0x2A, 0x2F, 0x34–0x37, 0x3D), and negative
+  responses. 0x29 stays out: with a SOVD server, authentication is the server's (ISO 17978-3 8.3.3), and the
+  certificates are the integrator's.
 - The EDS severity names (the `LEVEL` keeps their order) and the bit names of a `bitfield`: a bitfield is its raw
   unsigned value. The description keeps both.
 - A record number other than 0xFF in 0x19 04 / 06: the ENV-DATA describes every record of the DTC in a row.
-- Functional classes other than `FaultMem` (on 0x14 and 0x19: the OpenSOVD CDA looks the clear-DTC service up by it, EDS#788) and the four DID categories (§7c.4); administrative data, special data groups.
+- Functional classes other than `FaultMem` (on 0x14 and 0x19: the OpenSOVD CDA looks the clear-DTC service up by it, EDS#788), `CommCtrl`, `DtcSetting` and the four DID categories (§7c.4); administrative data, special data groups.
 
 ### 7c.3 What is checked
 
@@ -2055,6 +2057,11 @@ category = "sysInfo"
 
 **Clearing faults.** The CDA finds the 0x14 service by its `FaultMem` class and builds the request itself:
 `DELETE /faults` sends 0xFFFFFF, `DELETE /faults/{code}` the one DTC. EDS answers both (§7c.1).
+
+**Modes.** Next to `session` and `security`, the CDA offers `commctrl` (0x28) and `dtcsetting` (0x85) when the ECU
+has services for them. A `PUT` with `{"value": "disablerxanddisabletx"}` or `{"value": "off"}` picks the service
+whose short name starts with the value (the CDA strips its default prefix `DTC_Setting_Mode_` for 0x85). EDS serves
+both in the programming and extended sessions only; in the default session the ECU answers NRC 0x7F.
 
 **Fault severity.** The CDA gives each fault the `LEVEL` of its DTC as `severity` (§7c.1), so a SOVD client can
 filter EDS faults by it.
