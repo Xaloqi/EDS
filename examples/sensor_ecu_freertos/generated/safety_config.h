@@ -40,7 +40,7 @@
 #ifndef SAFETY_CONFIG_H
 #define SAFETY_CONFIG_H
 
-#define UDS_STACK_VERSION "1.35.0"
+#define UDS_STACK_VERSION "1.36.0"
 
 /* =============================================================================
  * ASIL level identification
