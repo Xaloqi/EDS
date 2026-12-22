@@ -8,6 +8,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ---
 ## [Unreleased]
 
+## [1.36.0] — 2026-12-22
+
 ### Changed
 
 - **`basic_ecu` and `basic_ecu_freertos` declare `can.rx_can_id: 0x7E0` and `can.functional_rx_can_id: 0x7DF`** (Fixes #789). Both declared only 0x7DF, so the `--odx` export wrote it as `CP_CanPhysReqId`, which the OpenSOVD CDA refuses as the functional broadcast ID, and no functional ID. `basic_ecu`: the physical ID was already 0x7E0 in `main.c` (a literal the description could not see); it now comes from the YAML. No change on the wire. `basic_ecu_freertos`: **its physical request ID moves from 0x7DF to 0x7E0**; a tester that sends to 0x7DF there must use 0x7E0 (0x7DF is now the functional ID; the response ID is still 0x7E8). The four `scripts/e2e_*.py` checks for `basic_ecu` and `docs/GETTING_STARTED.md` use 0x7E0. Test: `test_odx_export.py` (`test_basic_ecu_physical_and_functional_request_ids`).
