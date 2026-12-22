@@ -13,15 +13,19 @@ What the PDX holds (docs/INTEGRATION_GUIDE.md §7c):
   - the sessions and the SecurityAccess levels as STATE-CHARTs, with the
     session transitions core/uds_session.c allows;
   - DIAG-COMMs: 0x10 per session, 0x11 (01, 02, 03), 0x3E, 0x27 per level,
-    0x14, 0x19 02 / 04 / 06, 0x22 and 0x2E per DID, 0x31 per routine and
-    sub-function. Each, except 0x10 (its STATE-TRANSITION-REFs say where a change
+    0x28 (00-03) and 0x85 (01, 02), 0x14 (groupOfDTC as a value), 0x19 02 / 04 /
+    06, 0x22 and 0x2E per DID, 0x2F per io_control DID and control parameter,
+    0x31 per routine and sub-function. Each, except 0x10 (its STATE-TRANSITION-REFs say where a change
     can be made from, EDS#787), carries PRE-CONDITION-STATE-REFs for the sessions its
     service row allows (description `services`), narrowed by the DID's or
     routine's own min_session;
   - DOPs from each `encoding`: LINEAR (scale, offset) for numbers, TEXTTABLE
     for enums, IDENTICAL for bitfields (raw: the bit names are not in the ODX),
     ascii and bytes; a `fields` record is a STRUCTURE;
-  - the DTCs in a DTC-DOP with their text, and their snapshot and
+  - FUNCT-CLASSes: FaultMem (0x14, 0x19), CommCtrl (0x28), DtcSetting (0x85),
+    and each DID's category on its 0x22 / 0x2E (IdentData, CurrentData,
+    StoredData, SysInfo): the names the OpenSOVD CDA maps to SOVD resources;
+  - the DTCs in a DTC-DOP with their text and level (from the severity), and their snapshot and
     extended-data records as ENV-DATA, keyed by DTC;
   - COMPARAM-SUBSETs, a COMPARAM-SPEC and a PROTOCOL layer written here, with
     the comparam names the OpenSOVD CDA reads (CP_CanPhysReqId,
@@ -30,8 +34,8 @@ What the PDX holds (docs/INTEGRATION_GUIDE.md §7c):
     CP_P2Star) and the values from the description.
 
 Not in it: ODX-F/C/V, ECU variants, the other services in `services`
-(0x23, 0x28, 0x29, 0x2A, 0x2F, 0x34-0x37, 0x3D, 0x85), negative responses,
-the EDS severity names, and the bit names of a bitfield.
+(0x23, 0x29, 0x2A, 0x34-0x37, 0x3D), negative responses, the EDS severity
+names (the level keeps their order), and the bit names of a bitfield.
 
 It is an export generated with odxtools. Nothing here checks it against the
 ODX schema (ISO 22901-1, not distributable): tests/test_odx_export.py has
@@ -134,6 +138,10 @@ _SESSION_TRANSITIONS = [
 # CommunicationControl controlTypes core/uds_services/service_0x28.c accepts.
 _COMM_CONTROL_TYPES = [(0x00, "EnableRxAndEnableTx"), (0x01, "EnableRxAndDisableTx"),
                        (0x02, "DisableRxAndEnableTx"), (0x03, "DisableRxAndDisableTx")]
+
+# inputOutputControlParameters core/uds_services/service_0x2F.c accepts.
+_IO_CONTROL_PARAMETERS = [(0x00, "ReturnControlToECU"), (0x01, "ResetToDefault"),
+                          (0x02, "FreezeCurrentState"), (0x03, "ShortTermAdjustment")]
 
 # ECUReset sub-functions core/uds_services/service_0x11.c accepts.
 _RESET_TYPES = [(0x01, "HardReset"), (0x02, "KeyOffOnReset"), (0x03, "SoftReset")]
@@ -562,6 +570,34 @@ class _Builder:
                                                             did.get("write_security_level", 0)),
                              funct_class=fc)
 
+    def io_control_services(self) -> None:
+        """0x2F per `io_control` DID, one service per inputOutputControlParameter
+        core/uds_services/service_0x2F.c accepts: the I/O-control operations of
+        a SOVD server's adapter (ISO 17978-3 Table 178). shortTermAdjustment
+        carries the DID's value; the controlStatusRecord is what the
+        application's callback writes (0 to data_length bytes), so raw bytes."""
+        if 0x2F not in self.services:
+            return
+        status = self.bytes_dop(None)
+        for did in self.desc["dids"]:
+            if "io_control" not in did:
+                continue
+            name = short_name(did["name"])
+            ident = int(did["id"], 16)
+            pre = self.preconditions(0x2F, did["min_session"], did["io_control"]["security_level"])
+            for iocp, label in _IO_CONTROL_PARAMETERS:
+                req = [_const("SID_RQ", 0, 0x2F), _const("DID_RQ", 1, ident, 16, "ID"),
+                       _const("ControlParameter", 3, iocp, semantic="DATA")]
+                if iocp == 0x03:
+                    dop = (self.encoding_dop(name, did["encoding"]) if "encoding" in did
+                           else self.bytes_dop(did["length"]))
+                    req.append(_value("ControlState", 4, dop))
+                self.service(f"{name}_{label}", req,
+                             [_const("SID_PR", 0, 0x6F), _match("DID_PR", 1, 2, 1),
+                              _match("ControlParameter", 3, 1, 3),
+                              _value("ControlStatusRecord", 4, status)],
+                             None, pre=pre)
+
     # ── routines ───────────────────────────────────────────────────────────
 
     def routine_services(self) -> None:
@@ -716,6 +752,7 @@ class _Builder:
         self.misc_services()
         self.mode_services()
         self.did_services()
+        self.io_control_services()
         self.routine_services()
         self.dtc_services()
         if self.units:

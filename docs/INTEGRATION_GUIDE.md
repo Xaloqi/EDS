@@ -1989,6 +1989,7 @@ odxtools brings python-can (LGPL-3.0) with it. Both are host tools; nothing reac
 | `STATE-CHART`s `Session` and `SecurityAccess` | `sessions` (with the transitions `core/uds_session.c` allows) and `security_levels` |
 | `DIAG-SERVICE`s 0x10 per session, 0x11 (01/02/03), 0x3E, 0x27 per level, 0x14, 0x19 02/04/06 | fixed by the stack. 0x14 `ClearDiagnosticInformation` takes `GroupOfDTC` as a value: 0xFFFFFF clears every DTC, a DTC's code that one |
 | 0x28 `<controlType>_Control` (00–03, normal communication messages) and 0x85 `DTC_Setting_Mode_On` / `_Off`, with the `FUNCT-CLASS` `CommCtrl` and `DtcSetting` | when `services` has the SID (every EDS ECU does) |
+| 0x2F per `io_control` DID: `<DID>_ReturnControlToECU`, `_ResetToDefault`, `_FreezeCurrentState`, `_ShortTermAdjustment` (with the DID's value); the controlStatusRecord as raw bytes | `dids` with `io_control`, its session and level |
 | `FUNCT-CLASS` `FaultMem`, on the 0x14 and 0x19 services | fixed by the stack |
 | `FUNCT-CLASS` `IdentData`, `CurrentData`, `StoredData` or `SysInfo` on each DID's 0x22 / 0x2E services | each DID's `category` (§7c.4) |
 | 0x22 / 0x2E per DID, 0x31 per routine and sub-function | `dids` (the stack's own included), `routines` |
@@ -2004,7 +2005,7 @@ Two runs over one config write the same bytes: the time odxtools stamps in is re
 ### 7c.2 What is not in it
 
 - ODX-F (flash), ODX-C/V (vehicle topology) and ECU variants.
-- The services of `services` other than those above (0x23, 0x29, 0x2A, 0x2F, 0x34–0x37, 0x3D), and negative
+- The services of `services` other than those above (0x23, 0x29, 0x2A, 0x34–0x37, 0x3D), and negative
   responses. 0x29 stays out: with a SOVD server, authentication is the server's (ISO 17978-3 8.3.3), and the
   certificates are the integrator's.
 - The EDS severity names (the `LEVEL` keeps their order) and the bit names of a `bitfield`: a bitfield is its raw
@@ -2063,6 +2064,11 @@ has services for them. A `PUT` with `{"value": "disablerxanddisabletx"}` or `{"v
 whose short name starts with the value (the CDA strips its default prefix `DTC_Setting_Mode_` for 0x85). EDS serves
 both in the programming and extended sessions only; in the default session the ECU answers NRC 0x7F.
 
+**I/O control.** Each 0x2F service is an operation the CDA runs synchronously by its exact name, for example
+`POST /operations/Axis0BrakeOutput_ShortTermAdjustment/executions` with the value as its parameter
+(`robot_joint_controller_ecu`). The CDA at `5e4e2faa` does not list them under `GET /operations`, which lists the
+0x31 routines only.
+
 **Fault severity.** The CDA gives each fault the `LEVEL` of its DTC as `severity` (§7c.1), so a SOVD client can
 filter EDS faults by it.
 
@@ -2101,7 +2107,7 @@ let only the identity and transport differ. `examples/robot_arm_three_joints/` d
 | ROS 2 bridge ([Xaloqi/eds-ros2-diagnostics](https://github.com/Xaloqi/eds-ros2-diagnostics), Apache-2.0) | `eds_description.json`: publishes fault memory and allowlisted DIDs on `/diagnostics` | public; runs against native_sim in its CI |
 | Your own tool | `eds_description.json` and `schema/eds_description.schema.json` (Apache-2.0, vendor it) | §7b |
 | ODX tooling | `<ecu>.pdx`, the ODX-D 2.2.0 export generated with odxtools | read back by odxtools in CI; checked against the ISO 22901-1 schema outside CI (§7c.3) |
-| OpenSOVD classic-diagnostic-adapter | its own `.mdd` format, which `odx-converter` builds from a PDX and the ISO 22901-1 schema | not run against an EDS ECU yet |
+| OpenSOVD classic-diagnostic-adapter | its own `.mdd` format, which `odx-converter` builds from a PDX and the ISO 22901-1 schema | run once by Xaloqi against `basic_ecu_cda_demo` on native_sim (2026-12-21, CDA `5e4e2faa`); not in CI (§7c.4) |
 
 **5. Licences.** The runtime that answers on the bus is GPL v2 or commercial. The description's schema and the ROS 2
 bridge are Apache-2.0, so a host tool can vendor the one and link the other. The JSON codegen writes from your

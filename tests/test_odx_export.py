@@ -446,6 +446,31 @@ def test_no_mode_services_without_a_services_row(tmp_path: Path) -> None:
     assert not any(n.endswith("_Control") or n.startswith("DTC_Setting_Mode_") for n in names)
 
 
+@needs_odxtools
+def test_io_control_operations(tmp_path: Path) -> None:
+    """ISO 17978-3 ⬥3: 0x2F becomes I/O-control operations (Table 178). One
+    service per inputOutputControlParameter for each io_control DID; the
+    OpenSOVD CDA runs one by its exact short name (POST
+    /operations/<name>/executions, synchronous)."""
+    _, db, _ = _export("robot_joint_controller_ecu", tmp_path)
+    bv = db.base_variants[0]
+    for iocp, label in ((0x00, "ReturnControlToECU"), (0x01, "ResetToDefault"),
+                        (0x02, "FreezeCurrentState")):
+        name = f"Axis0BrakeOutput_{label}"
+        assert bv.services[name].encode_request() == bytes([0x2F, 0xA0, 0x20, iocp]), name
+        assert _pre(bv, name) == {"Extended", "Level_1"}, name
+    sta = bv.services["Axis0BrakeOutput_ShortTermAdjustment"]
+    assert sta.encode_request(ControlState="RELEASED") == bytes([0x2F, 0xA0, 0x20, 0x03, 0x01])
+    msg = bv.decode_response(bytes([0x6F, 0xA0, 0x20, 0x03, 0x01]), bytes([0x2F, 0xA0, 0x20, 0x03, 0x01]))[0]
+    assert msg.service.short_name == "Axis0BrakeOutput_ShortTermAdjustment"
+    assert msg.param_dict["ControlStatusRecord"] == bytes([0x01])
+    # returnControlToECU may answer with no status record (service_0x2F.c, EDS#654)
+    msg = bv.decode_response(bytes([0x6F, 0xA0, 0x20, 0x00]), bytes([0x2F, 0xA0, 0x20, 0x00]))[0]
+    assert msg.param_dict["ControlStatusRecord"] == b""
+    # a DID without io_control has none
+    assert not [s for s in bv.services if s.short_name.startswith("Axis0MotorTemperature_Return")]
+
+
 def test_did_category_defaults_and_validation() -> None:
     assert codegen.did_category({"id": "0xF190"}) == "identData"
     assert codegen.did_category({"id": "0xF100"}) == "identData"

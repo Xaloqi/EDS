@@ -27,6 +27,10 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   preconditions of the access table and the classes `CommCtrl` / `DtcSetting`. The OpenSOVD CDA offers them as the
   `commctrl` and `dtcsetting` modes, which ISO 17978-3 clause 8 maps from 0x28 and 0x85. 0x29 stays out of the
   export. Tests: `test_odx_export.py` (`test_commctrl_and_dtcsetting_modes`, `test_no_mode_services_without_a_services_row`).
+- **0x2F in the `--odx` export**: for each `io_control` DID, `<DID>_ReturnControlToECU`, `_ResetToDefault`,
+  `_FreezeCurrentState` and `_ShortTermAdjustment` (with the DID's value), with the DID's session and level. A SOVD
+  server's adapter offers them as I/O-control operations (ISO 17978-3 Table 178). Test: `test_odx_export.py`
+  (`test_io_control_operations`).
 
 ### Changed
 
