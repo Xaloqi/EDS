@@ -2072,7 +2072,12 @@ both in the programming and extended sessions only; in the default session the E
 **Fault severity.** The CDA gives each fault the `LEVEL` of its DTC as `severity` (§7c.1), so a SOVD client can
 filter EDS faults by it.
 
-Checked against the CDA source at commit `5e4e2faa` (2026-12-17), not yet against a running CDA.
+Run by Xaloqi on 2026-12-22 against `basic_ecu_cda_demo` on native_sim over virtual CAN (CDA `5e4e2faa`,
+odx-converter `2034963`, the `category_mapping` block above and `[ecu.BasicECU_CDA_Demo] protocol = "UDS_CAN"`):
+the DIDs came out under `identData` and `currentData`, the faults with severity 2 and 3, both deletes as 204 with
+`14 C0 01 00` and `14 FF FF FF` on the bus, and `commctrl` and `dtcsetting` in both directions in the extended session
+(refused by the CDA in the default session). Not in CI. The 0x2F operations were not run: that example has no
+`io_control` DID.
 
 ---
 
