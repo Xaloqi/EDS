@@ -13,15 +13,19 @@ What the PDX holds (docs/INTEGRATION_GUIDE.md §7c):
   - the sessions and the SecurityAccess levels as STATE-CHARTs, with the
     session transitions core/uds_session.c allows;
   - DIAG-COMMs: 0x10 per session, 0x11 (01, 02, 03), 0x3E, 0x27 per level,
-    0x14, 0x19 02 / 04 / 06, 0x22 and 0x2E per DID, 0x31 per routine and
-    sub-function. Each, except 0x10 (its STATE-TRANSITION-REFs say where a change
+    0x28 (00-03) and 0x85 (01, 02), 0x14 (groupOfDTC as a value), 0x19 02 / 04 /
+    06, 0x22 and 0x2E per DID, 0x2F per io_control DID and control parameter,
+    0x31 per routine and sub-function. Each, except 0x10 (its STATE-TRANSITION-REFs say where a change
     can be made from, EDS#787), carries PRE-CONDITION-STATE-REFs for the sessions its
     service row allows (description `services`), narrowed by the DID's or
     routine's own min_session;
   - DOPs from each `encoding`: LINEAR (scale, offset) for numbers, TEXTTABLE
     for enums, IDENTICAL for bitfields (raw: the bit names are not in the ODX),
     ascii and bytes; a `fields` record is a STRUCTURE;
-  - the DTCs in a DTC-DOP with their text, and their snapshot and
+  - FUNCT-CLASSes: FaultMem (0x14, 0x19), CommCtrl (0x28), DtcSetting (0x85),
+    and each DID's category on its 0x22 / 0x2E (IdentData, CurrentData,
+    StoredData, SysInfo): the names the OpenSOVD CDA maps to SOVD resources;
+  - the DTCs in a DTC-DOP with their text and level (from the severity), and their snapshot and
     extended-data records as ENV-DATA, keyed by DTC;
   - COMPARAM-SUBSETs, a COMPARAM-SPEC and a PROTOCOL layer written here, with
     the comparam names the OpenSOVD CDA reads (CP_CanPhysReqId,
@@ -30,8 +34,8 @@ What the PDX holds (docs/INTEGRATION_GUIDE.md §7c):
     CP_P2Star) and the values from the description.
 
 Not in it: ODX-F/C/V, ECU variants, the other services in `services`
-(0x23, 0x28, 0x29, 0x2A, 0x2F, 0x34-0x37, 0x3D, 0x85), negative responses,
-the EDS severity names, and the bit names of a bitfield.
+(0x23, 0x29, 0x2A, 0x34-0x37, 0x3D), negative responses, the EDS severity
+names (the level keeps their order), and the bit names of a bitfield.
 
 It is an export generated with odxtools. Nothing here checks it against the
 ODX schema (ISO 22901-1, not distributable): tests/test_odx_export.py has
@@ -131,12 +135,31 @@ _SESSION_TRANSITIONS = [
     ("extended", "programming"), ("extended", "extended"), ("programming", "programming"),
 ]
 
+# CommunicationControl controlTypes core/uds_services/service_0x28.c accepts.
+_COMM_CONTROL_TYPES = [(0x00, "EnableRxAndEnableTx"), (0x01, "EnableRxAndDisableTx"),
+                       (0x02, "DisableRxAndEnableTx"), (0x03, "DisableRxAndDisableTx")]
+
+# inputOutputControlParameters core/uds_services/service_0x2F.c accepts.
+_IO_CONTROL_PARAMETERS = [(0x00, "ReturnControlToECU"), (0x01, "ResetToDefault"),
+                          (0x02, "FreezeCurrentState"), (0x03, "ShortTermAdjustment")]
+
 # ECUReset sub-functions core/uds_services/service_0x11.c accepts.
 _RESET_TYPES = [(0x01, "HardReset"), (0x02, "KeyOffOnReset"), (0x03, "SoftReset")]
 
 _DTC_STATUS_BITS = ["testFailed", "testFailedThisOperationCycle", "pendingDTC", "confirmedDTC",
                     "testNotCompletedSinceLastClear", "testFailedSinceLastClear",
                     "testNotCompletedThisOperationCycle", "warningIndicatorRequested"]
+
+# Description DTC severity -> ODX DTC LEVEL. ISO 17978-3 gives a classic ECU's
+# fault severity as the ODX level, lower = more severe; the four EDS severities
+# (ISO 14229-1 DTCSeverity) in that order.
+_DTC_LEVEL = {"check_immediately": 1, "check_at_next_halt": 2,
+              "maintenance_only": 3, "none": 4}
+
+# Description DID category (ISO 17978-3 Table 70 names) -> FUNCT-CLASS
+# SHORT-NAME on its 0x22 / 0x2E services.
+_FUNCT_CLASS = {"identData": "IdentData", "currentData": "CurrentData",
+                "storedData": "StoredData", "sysInfo": "SysInfo"}
 
 _INT_TYPES = {"uint8": (DataType.A_UINT32, 8), "uint16": (DataType.A_UINT32, 16),
               "uint32": (DataType.A_UINT32, 32), "int8": (DataType.A_INT32, 8),
@@ -218,6 +241,7 @@ class _Builder:
         self.fault_mem = FunctionalClass(odx_id=self.ids.id(f"BV.{self.ecu}.FC.FaultMem"),
                                          short_name="FaultMem")
         self.dlr.functional_classes.append(self.fault_mem)
+        self.classes: Dict[str, FunctionalClass] = {"FaultMem": self.fault_mem}
         self.dds = self.dlr.diag_data_dictionary_spec
         self.units: Dict[str, Unit] = {}
         self.sessions = [s["name"] for s in desc["sessions"]]
@@ -352,6 +376,13 @@ class _Builder:
             odx_id=self.bv_id(f"DOP.{name}"), short_name=name, compu_method=dop.compu_method,
             diag_coded_type=coded, physical_type=dop.physical_type))
 
+    def functional_class(self, name: str) -> FunctionalClass:
+        """The FUNCT-CLASS `name`, added on first use."""
+        if name not in self.classes:
+            self.classes[name] = FunctionalClass(odx_id=self.bv_id(f"FC.{name}"), short_name=name)
+            self.dlr.functional_classes.append(self.classes[name])
+        return self.classes[name]
+
     # ── state charts ───────────────────────────────────────────────────────
 
     def state_charts(self) -> None:
@@ -410,8 +441,9 @@ class _Builder:
     # ── services ───────────────────────────────────────────────────────────
 
     def service(self, name: str, req_params: list, resp_params: Optional[list],
-                semantic: str, pre: Optional[list] = None,
-                transitions: Optional[list] = None, fault_mem: bool = False) -> None:
+                semantic: Optional[str], pre: Optional[list] = None,
+                transitions: Optional[list] = None, fault_mem: bool = False,
+                funct_class: Optional[str] = None) -> None:
         req = Request(odx_id=self.bv_id(f"RQ.RQ_{name}"), short_name=f"RQ_{name}",
                       parameters=NamedItemList(req_params))
         self.dlr.requests.append(req)
@@ -425,7 +457,9 @@ class _Builder:
             odx_id=self.bv_id(f"DC.{name}"), short_name=name, semantic=semantic,
             request_ref=_ref(req.odx_id), pos_response_refs=pos,
             pre_condition_state_refs=pre or [], state_transition_refs=transitions or [],
-            functional_class_refs=[_ref(self.fault_mem.odx_id)] if fault_mem else []))
+            functional_class_refs=[_ref(self.functional_class(fc).odx_id)
+                                   for fc in ([funct_class] if funct_class else
+                                              ["FaultMem"] if fault_mem else [])]))
 
     def session_services(self) -> None:
         p2 = self.add_dop(DataObjectProperty(
@@ -486,6 +520,27 @@ class _Builder:
                          "SECURITY", pre=self.preconditions(0x27),
                          transitions=[self._transition_ref("SecurityAccess", f"Locked_Level_{lvl}")])
 
+    def mode_services(self) -> None:
+        """0x28 and 0x85, when the ECU serves them (a `services` row): the
+        `commctrl` and `dtcsetting` modes of a SOVD server's adapter (ISO
+        17978-3 clause 8). Names and classes as the OpenSOVD CDA looks them up:
+        a mode value matches the start of the short name, after the CDA's
+        default prefix DTC_Setting_Mode_ for 0x85."""
+        if 0x28 in self.services:
+            for sub, label in _COMM_CONTROL_TYPES:
+                # communicationType 0x01: normal communication messages.
+                self.service(f"{label}_Control",
+                             [_const("SID_RQ", 0, 0x28), _const("ControlType", 1, sub, semantic="SUBFUNCTION"),
+                              _const("CommunicationType", 2, 0x01, semantic="DATA")],
+                             [_const("SID_PR", 0, 0x68), _sub("ControlType")],
+                             None, pre=self.preconditions(0x28), funct_class="CommCtrl")
+        if 0x85 in self.services:
+            for sub, label in ((0x01, "On"), (0x02, "Off")):
+                self.service(f"DTC_Setting_Mode_{label}",
+                             [_const("SID_RQ", 0, 0x85), _const("DTCSettingType", 1, sub, semantic="SUBFUNCTION")],
+                             [_const("SID_PR", 0, 0xC5), _sub("DTCSettingType")],
+                             None, pre=self.preconditions(0x85), funct_class="DtcSetting")
+
     # ── data identifiers ───────────────────────────────────────────────────
 
     def did_services(self) -> None:
@@ -494,20 +549,54 @@ class _Builder:
             ident = int(did["id"], 16)
             dop = (self.encoding_dop(name, did["encoding"]) if "encoding" in did
                    else self.bytes_dop(did["length"]))
+            # The description's data category as a FUNCT-CLASS (IdentData,
+            # CurrentData, ...): a SOVD server's adapter maps it to a /data
+            # category (docs/INTEGRATION_GUIDE.md §7c.4).
+            fc = _FUNCT_CLASS[did["category"]] if "category" in did else None
             if "read" in did["access"]:
                 self.service(f"{name}_Read",
                              [_const("SID_RQ", 0, 0x22), _const("DID_RQ", 1, ident, 16, "ID")],
                              [_const("SID_PR", 0, 0x62), _match("DID_PR", 1, 2, 1),
                               _value(name, 3, dop)],
                              "DATA", pre=self.preconditions(0x22, did["min_session"],
-                                                            did.get("read_security_level", 0)))
+                                                            did.get("read_security_level", 0)),
+                             funct_class=fc)
             if "write" in did["access"]:
                 self.service(f"{name}_Write",
                              [_const("SID_RQ", 0, 0x2E), _const("DID_RQ", 1, ident, 16, "ID"),
                               _value(name, 3, dop)],
                              [_const("SID_PR", 0, 0x6E), _match("DID_PR", 1, 2, 1)],
                              "DATA", pre=self.preconditions(0x2E, did["min_session"],
-                                                            did.get("write_security_level", 0)))
+                                                            did.get("write_security_level", 0)),
+                             funct_class=fc)
+
+    def io_control_services(self) -> None:
+        """0x2F per `io_control` DID, one service per inputOutputControlParameter
+        core/uds_services/service_0x2F.c accepts: the I/O-control operations of
+        a SOVD server's adapter (ISO 17978-3 Table 178). shortTermAdjustment
+        carries the DID's value; the controlStatusRecord is what the
+        application's callback writes (0 to data_length bytes), so raw bytes."""
+        if 0x2F not in self.services:
+            return
+        status = self.bytes_dop(None)
+        for did in self.desc["dids"]:
+            if "io_control" not in did:
+                continue
+            name = short_name(did["name"])
+            ident = int(did["id"], 16)
+            pre = self.preconditions(0x2F, did["min_session"], did["io_control"]["security_level"])
+            for iocp, label in _IO_CONTROL_PARAMETERS:
+                req = [_const("SID_RQ", 0, 0x2F), _const("DID_RQ", 1, ident, 16, "ID"),
+                       _const("ControlParameter", 3, iocp, semantic="DATA")]
+                if iocp == 0x03:
+                    dop = (self.encoding_dop(name, did["encoding"]) if "encoding" in did
+                           else self.bytes_dop(did["length"]))
+                    req.append(_value("ControlState", 4, dop))
+                self.service(f"{name}_{label}", req,
+                             [_const("SID_PR", 0, 0x6F), _match("DID_PR", 1, 2, 1),
+                              _match("ControlParameter", 3, 1, 3),
+                              _value("ControlStatusRecord", 4, status)],
+                             None, pre=pre)
 
     # ── routines ───────────────────────────────────────────────────────────
 
@@ -548,7 +637,8 @@ class _Builder:
             text = dtc.get("text") or dtc.get("description") or dtc["code"]
             dtcs.append(DiagnosticTroubleCode(
                 odx_id=self.bv_id(f"DTC.DTC_{dtc['code'][2:]}"), short_name=f"DTC_{dtc['code'][2:]}",
-                trouble_code=code, text=Text(text=text)))
+                trouble_code=code, text=Text(text=text),
+                level=_DTC_LEVEL.get(dtc.get("severity", ""))))
         # ODX 2.2 does not allow a DTC-DOP with no DTCs (#783). An ECU with none
         # still answers 0x19 (an empty list), so its DTC is a plain 24-bit value.
         dtc_dop: Any
@@ -596,8 +686,11 @@ class _Builder:
                           _value("RecordNumber", 5, mask)],
                          resp, "FAULTREAD", pre=pre19, fault_mem=True)
 
-        self.service("ClearAllDiagnosticInformation",
-                     [_const("SID_RQ", 0, 0x14), _const("GroupOfDTC", 1, 0xFFFFFF, 24, "DATA")],
+        # groupOfDTC as a value: 0xFFFFFF clears every DTC, a DTC's code that one
+        # (core/uds_services/service_0x14.c), anything else is NRC 0x31. A raw
+        # 24-bit value, not the DTC-DOP: 0xFFFFFF is not a DTC.
+        self.service("ClearDiagnosticInformation",
+                     [_const("SID_RQ", 0, 0x14), _value("GroupOfDTC", 1, self.raw_dop(24))],
                      [_const("SID_PR", 0, 0x54)], "FAULTCLEAR", pre=self.preconditions(0x14), fault_mem=True)
 
     def _env_data_desc(self, label: str, key: str, snapshot: bool) -> Optional[EnvironmentDataDescription]:
@@ -657,7 +750,9 @@ class _Builder:
         self.state_charts()
         self.session_services()
         self.misc_services()
+        self.mode_services()
         self.did_services()
+        self.io_control_services()
         self.routine_services()
         self.dtc_services()
         if self.units:

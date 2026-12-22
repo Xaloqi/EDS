@@ -51,17 +51,21 @@ services:
 #   when            absent = always served; "fingerprint" = only with
 #                   programming.fingerprint in the YAML
 #   encoding        as a YAML DID's encoding block
+#   category        the data category (codegen.DID_CATEGORIES), description 1.2.0
 stack_dids:
   - id: "0xF184"
     name: ApplicationSoftwareFingerprint
+    category: identData
     length: fingerprint
     when: fingerprint
     encoding: {type: bytes}
   - id: "0xF186"
     name: ActiveDiagnosticSession
+    category: currentData
     length: 1
     encoding: {type: enum, values: {1: default, 2: programming, 3: extended, 4: safety_system}}
   - id: "0xFF00"
     name: UDSVersionDataIdentifier
+    category: identData
     length: 4
     encoding: {type: bytes}

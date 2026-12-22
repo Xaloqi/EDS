@@ -345,13 +345,153 @@ def test_fault_memory_services_carry_the_faultmem_class(tmp_path: Path) -> None:
     _, db, _ = _export("robot_joint_controller_ecu", tmp_path)
     bv = db.base_variants[0]
     classes = {fc.short_name for fc in bv.diag_layer_raw.functional_classes}
-    assert classes == {"FaultMem"}
-    for name in ("ClearAllDiagnosticInformation", "ReportDTCByStatusMask",
+    assert "FaultMem" in classes
+    for name in ("ClearDiagnosticInformation", "ReportDTCByStatusMask",
                  "ReportDTCSnapshotRecordByDTCNumber", "ReportDTCExtDataRecordByDTCNumber"):
         refs = [r.ref_id.rsplit(".", 1)[-1] for r in bv.services[name].functional_class_refs]
         assert refs == ["FaultMem"], name
-    # nothing else is classified
-    assert not bv.services["ActiveDiagnosticSession_Read"].functional_class_refs
+    # only the fault-memory services are FaultMem
+    for svc in bv.services:
+        refs = {r.ref_id.rsplit(".", 1)[-1] for r in svc.functional_class_refs}
+        if "FaultMem" in refs:
+            assert svc.request.parameters[0].coded_value in (0x14, 0x19), svc.short_name
+
+
+def _class_of(bv, name: str) -> list:
+    return [r.ref_id.rsplit(".", 1)[-1] for r in bv.services[name].functional_class_refs]
+
+
+@needs_odxtools
+def test_did_services_carry_their_category_as_a_functional_class(tmp_path: Path) -> None:
+    """ISO 17978-3 ⬥2(a): the OpenSOVD CDA puts a 0x22/0x2E service in the /data
+    category its functional class maps to (category_mapping), else in its
+    default x-sovd2uds-unmapped. Each DID's description category becomes
+    IdentData / CurrentData / StoredData / SysInfo on both its services."""
+    import odx_export
+    desc, db, _ = _export("robot_joint_controller_ecu", tmp_path)
+    bv = db.base_variants[0]
+    names = {"identData": "IdentData", "currentData": "CurrentData",
+             "storedData": "StoredData", "sysInfo": "SysInfo"}
+    for did in desc["dids"]:
+        short = odx_export.short_name(did["name"])
+        for suffix, access in (("_Read", "read"), ("_Write", "write")):
+            if access in did["access"]:
+                assert _class_of(bv, short + suffix) == [names[did["category"]]], short + suffix
+    # the stack's own: VIN-style identification vs. the active session
+    assert _class_of(bv, "ActiveDiagnosticSession_Read") == ["CurrentData"]
+    assert _class_of(bv, "UDSVersionDataIdentifier_Read") == ["IdentData"]
+
+
+@needs_odxtools
+@pytest.mark.parametrize("name", _EXAMPLES)
+def test_dtc_severity_is_the_odx_level(name: str, tmp_path: Path) -> None:
+    """ISO 17978-3 ⬥2(b): a classic ECU's fault severity is the ODX DTC level
+    (lower = more severe); the OpenSOVD CDA reads it as `severity`."""
+    import odx_export
+    desc, db, _ = _export(name, tmp_path)
+    if not desc["dtcs"]:
+        return
+    bv = db.base_variants[0]
+    levels = {dtc.trouble_code: dtc.level
+              for dop in bv.diag_layer_raw.diag_data_dictionary_spec.dtc_dops for dtc in dop.dtcs}
+    for dtc in desc["dtcs"]:
+        assert levels[int(dtc["code"], 16)] == odx_export._DTC_LEVEL[dtc["severity"]], dtc["code"]
+    assert sorted(odx_export._DTC_LEVEL, key=odx_export._DTC_LEVEL.get) == [
+        "check_immediately", "check_at_next_halt", "maintenance_only", "none"]
+    assert set(odx_export._DTC_LEVEL) == set(codegen._DTC_SEVERITY_BYTES)
+
+
+@needs_odxtools
+def test_clear_takes_a_group_or_one_dtc(tmp_path: Path) -> None:
+    """ISO 17978-3 ⬥2(c): DELETE /faults clears all, DELETE /faults/{code} one.
+    The service's groupOfDTC is a value, so both requests encode from the ODX:
+    0xFFFFFF (all) and a DTC's own code (core/uds_services/service_0x14.c)."""
+    desc, db, _ = _export("robot_joint_controller_ecu", tmp_path)
+    clear = db.base_variants[0].services["ClearDiagnosticInformation"]
+    assert clear.encode_request(GroupOfDTC=0xFFFFFF) == bytes([0x14, 0xFF, 0xFF, 0xFF])
+    code = int(desc["dtcs"][0]["code"], 16)
+    assert clear.encode_request(GroupOfDTC=code) == bytes([0x14]) + code.to_bytes(3, "big")
+
+
+@needs_odxtools
+def test_commctrl_and_dtcsetting_modes(tmp_path: Path) -> None:
+    """ISO 17978-3 ⬥3: clause 8 maps 0x28 to the `commctrl` mode and 0x85 to
+    `dtcsetting`. The OpenSOVD CDA offers each mode when the SID has a service,
+    and picks the service whose short name starts with the mode value (after its
+    default prefix DTC_Setting_Mode_ for 0x85): its default commctrl value is
+    enablerxandenabletx, its dtcsetting values on and off."""
+    _, db, _ = _export("robot_joint_controller_ecu", tmp_path)
+    bv = db.base_variants[0]
+    for sub, name in ((0x00, "EnableRxAndEnableTx_Control"), (0x01, "EnableRxAndDisableTx_Control"),
+                      (0x02, "DisableRxAndEnableTx_Control"), (0x03, "DisableRxAndDisableTx_Control")):
+        assert bv.services[name].encode_request() == bytes([0x28, sub, 0x01]), name
+        assert _class_of(bv, name) == ["CommCtrl"]
+        assert _pre(bv, name) == {"Programming", "Extended"}, name
+    assert "enablerxandenabletx_control".startswith("enablerxandenabletx")
+    for sub, name in ((0x01, "DTC_Setting_Mode_On"), (0x02, "DTC_Setting_Mode_Off")):
+        assert bv.services[name].encode_request() == bytes([0x85, sub]), name
+        assert _class_of(bv, name) == ["DtcSetting"]
+        assert _pre(bv, name) == {"Programming", "Extended"}, name
+    msg = bv.decode_response(bytes([0xC5, 0x02]), bytes([0x85, 0x02]))[0]
+    assert msg.service.short_name == "DTC_Setting_Mode_Off"
+
+
+@needs_odxtools
+def test_no_mode_services_without_a_services_row(tmp_path: Path) -> None:
+    import odx_export
+    desc = _desc("robot_joint_controller_ecu")
+    desc["services"] = [s for s in desc["services"] if s["sid"] not in ("0x28", "0x85")]
+    db = odx_export.build_database(desc)
+    names = {s.short_name for s in db.base_variants[0].services}
+    assert not any(n.endswith("_Control") or n.startswith("DTC_Setting_Mode_") for n in names)
+
+
+@needs_odxtools
+def test_io_control_operations(tmp_path: Path) -> None:
+    """ISO 17978-3 ⬥3: 0x2F becomes I/O-control operations (Table 178). One
+    service per inputOutputControlParameter for each io_control DID; the
+    OpenSOVD CDA runs one by its exact short name (POST
+    /operations/<name>/executions, synchronous)."""
+    _, db, _ = _export("robot_joint_controller_ecu", tmp_path)
+    bv = db.base_variants[0]
+    for iocp, label in ((0x00, "ReturnControlToECU"), (0x01, "ResetToDefault"),
+                        (0x02, "FreezeCurrentState")):
+        name = f"Axis0BrakeOutput_{label}"
+        assert bv.services[name].encode_request() == bytes([0x2F, 0xA0, 0x20, iocp]), name
+        assert _pre(bv, name) == {"Extended", "Level_1"}, name
+    sta = bv.services["Axis0BrakeOutput_ShortTermAdjustment"]
+    assert sta.encode_request(ControlState="RELEASED") == bytes([0x2F, 0xA0, 0x20, 0x03, 0x01])
+    msg = bv.decode_response(bytes([0x6F, 0xA0, 0x20, 0x03, 0x01]), bytes([0x2F, 0xA0, 0x20, 0x03, 0x01]))[0]
+    assert msg.service.short_name == "Axis0BrakeOutput_ShortTermAdjustment"
+    assert msg.param_dict["ControlStatusRecord"] == bytes([0x01])
+    # returnControlToECU may answer with no status record (service_0x2F.c, EDS#654)
+    msg = bv.decode_response(bytes([0x6F, 0xA0, 0x20, 0x00]), bytes([0x2F, 0xA0, 0x20, 0x00]))[0]
+    assert msg.param_dict["ControlStatusRecord"] == b""
+    # a DID without io_control has none
+    assert not [s for s in bv.services if s.short_name.startswith("Axis0MotorTemperature_Return")]
+
+
+def test_did_category_defaults_and_validation() -> None:
+    assert codegen.did_category({"id": "0xF190"}) == "identData"
+    assert codegen.did_category({"id": "0xF100"}) == "identData"
+    assert codegen.did_category({"id": "0xF1FF"}) == "identData"
+    assert codegen.did_category({"id": "0xF0FF"}) == "currentData"
+    assert codegen.did_category({"id": "0xF200"}) == "currentData"
+    assert codegen.did_category({"id": "0xA000"}) == "currentData"
+    assert codegen.did_category({"id": 0xF18C}) == "identData"
+    assert codegen.did_category({"id": "0xA000", "category": "storedData"}) == "storedData"
+    # both validators know the key: config_parser (unknown keys) and codegen
+    import config_parser
+    assert config_parser.DID_ENTRY_SCHEMA["properties"]["category"]["enum"] == list(codegen.DID_CATEGORIES)
+    cfg = codegen.load_config(_REPO_ROOT / "examples" / "basic_ecu_cda_demo" / "diagnostics_config.yaml")
+    cfg["dids"][0]["category"] = "storedData"
+    assert not config_parser.validate_config(cfg)
+    codegen.validate_config(cfg)
+    assert codegen.build_description(cfg)["dids"][0]["category"] in codegen.DID_CATEGORIES
+    # config_parser checks the keys; codegen checks the value
+    cfg["dids"][0]["category"] = "parameters"
+    with pytest.raises(SystemExit):
+        codegen.validate_config(cfg)
 
 
 @needs_odxtools

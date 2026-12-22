@@ -142,6 +142,15 @@ DID_ENTRY_SCHEMA = {
                 "Description only: the generated C does not change."
             )
         },
+        "category": {
+            "enum": ["identData", "currentData", "storedData", "sysInfo"],
+            "description": (
+                "The DID's data category, as ISO 17978-3 (SOVD) names them. "
+                "Optional: default identData for 0xF100-0xF1FF, currentData "
+                "otherwise. Description and --odx only: the generated C does "
+                "not change."
+            )
+        },
         "source": {
             "enum": ["stub", "app"],
             "default": "stub",

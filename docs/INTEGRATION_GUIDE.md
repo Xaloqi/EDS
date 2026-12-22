@@ -466,6 +466,16 @@ A DID, field or parameter with no `encoding:` simply stays raw bytes. Type only 
 states, and when it states nothing, add the one line first; see `examples/robot_joint_controller_ecu`,
 `motor_controller_ecu`, `bms_ecu` and `basic_ecu`.
 
+A DID may also say what kind of data it is, with `category:` (optional): `identData` (fixed identification, such as
+a part number or the VIN), `currentData` (a value that changes, such as a measurement), `storedData` (a parameter the
+tester reads and writes) or `sysInfo` (system resources, such as CPU load). These are the data categories of
+ISO 17978-3 (SOVD). Without it, a DID in the ISO 14229-1 identification ranges 0xF100–0xF1FF is `identData` and any
+other DID `currentData`. Only the description and the `--odx` export carry it (§7b, §7c.4); the firmware is the same.
+
+```yaml
+  - {id: "0xA010", name: KpGain, data_length: 2, access: [read, write], category: storedData}
+```
+
 ---
 
 ### Step 3 — Wire into CMakeLists.txt
@@ -1895,12 +1905,12 @@ template), with no timestamp: two runs over one config and one codegen version a
 
 | Key | Holds |
 |---|---|
-| `description_version` | Semver of the format: `1.0.0` to start, `1.1.0` adds `services` and the stack's own DIDs. A minor version adds optional keys, a major version removes or re-types one. Readers of a 1.x file ignore keys they do not know. It is not the EDS version |
+| `description_version` | Semver of the format: `1.0.0` to start, `1.1.0` adds `services` and the stack's own DIDs, `1.2.0` each DID's `category`. A minor version adds optional keys, a major version removes or re-types one. Readers of a 1.x file ignore keys they do not know. It is not the EDS version |
 | `generator`, `ecu` | Codegen version; `metadata` of the YAML |
 | `transport` | `kind` (`can`, `doip`, `both`); `can`: request, response, functional and periodic IDs, 29-bit flags (always false: codegen refuses a 29-bit ID, §1.2), CAN FD; `doip`: logical and source address, port, discovery |
 | `timing` | P2, P2\*, S3 in ms |
 | `sessions`, `security_levels`, `authentication` | The sessions on offer; the 0x27 levels the config uses, with their seed and key sub-functions; the SID 0x29 roles |
-| `dids` | Id, name, length, access, session, security levels, `io_control`, `write_range`, and `encoding` when the YAML has one. Since 1.1.0 also the DIDs the stack serves itself, marked `served_by: "stack"` (§7b.4) |
+| `dids` | Id, name, length, access, session, security levels, `category` (since 1.2.0), `io_control`, `write_range`, and `encoding` when the YAML has one. Since 1.1.0 also the DIDs the stack serves itself, marked `served_by: "stack"` (§7b.4) |
 | `dtcs` | Code, `text`, description, severity name and byte, and the `snapshots` and `extended_data` the DTC stores, by record number |
 | `routines` | Id, name, session, level, sub-functions, typed `parameters` and `results` |
 | `services` | Since 1.1.0: each service the ECU serves, with its sessions and level (§7b.4) |
@@ -1943,7 +1953,8 @@ default access table (`core/uds_access_table.c`) has them. Two keys say more:
 
 The DIDs the stack serves itself are in `dids` with `served_by: "stack"`: 0xF186 (the active session, an `enum`),
 0xFF00 (UDS version, 4 bytes) and, with `programming.fingerprint`, 0xF184. They are read only, in every session, with
-no SecurityAccess.
+no SecurityAccess. Their `category` (1.2.0) is fixed: 0xF186 `currentData` (the session changes), 0xFF00 and 0xF184
+`identData`.
 
 Both lists come from `tools/uds_services.yaml`, which codegen reads; the firmware does not. `tests/test_uds_services_data.py`
 parses the access table, the service registration table and `core/uds_core_dids.h`, and fails when the file differs.
@@ -1976,12 +1987,15 @@ odxtools brings python-can (LGPL-3.0) with it. Both are host tools; nothing reac
 |---|---|
 | One `BASE-VARIANT` named after `metadata.ecu_name` | `ecu` |
 | `STATE-CHART`s `Session` and `SecurityAccess` | `sessions` (with the transitions `core/uds_session.c` allows) and `security_levels` |
-| `DIAG-SERVICE`s 0x10 per session, 0x11 (01/02/03), 0x3E, 0x27 per level, 0x14, 0x19 02/04/06 | fixed by the stack |
-| One `FUNCT-CLASS` `FaultMem`, on the 0x14 and 0x19 services | fixed by the stack |
+| `DIAG-SERVICE`s 0x10 per session, 0x11 (01/02/03), 0x3E, 0x27 per level, 0x14, 0x19 02/04/06 | fixed by the stack. 0x14 `ClearDiagnosticInformation` takes `GroupOfDTC` as a value: 0xFFFFFF clears every DTC, a DTC's code that one |
+| 0x28 `<controlType>_Control` (00–03, normal communication messages) and 0x85 `DTC_Setting_Mode_On` / `_Off`, with the `FUNCT-CLASS` `CommCtrl` and `DtcSetting` | when `services` has the SID (every EDS ECU does) |
+| 0x2F per `io_control` DID: `<DID>_ReturnControlToECU`, `_ResetToDefault`, `_FreezeCurrentState`, `_ShortTermAdjustment` (with the DID's value); the controlStatusRecord as raw bytes | `dids` with `io_control`, its session and level |
+| `FUNCT-CLASS` `FaultMem`, on the 0x14 and 0x19 services | fixed by the stack |
+| `FUNCT-CLASS` `IdentData`, `CurrentData`, `StoredData` or `SysInfo` on each DID's 0x22 / 0x2E services | each DID's `category` (§7c.4) |
 | 0x22 / 0x2E per DID, 0x31 per routine and sub-function | `dids` (the stack's own included), `routines` |
 | `PRE-CONDITION-STATE-REF`s on each service except 0x10 | `services` sessions and levels, narrowed by the DID's or routine's `min_session` and level. The 0x10 services carry `STATE-TRANSITION-REF`s only: they say which sessions a change can be made from, and a CDA that sees both reads the transition sources as allowed security states as well (EDS#787) |
 | `DATA-OBJECT-PROP`s | each `encoding`: `LINEAR` (scale, offset, unit) for numbers, `TEXTTABLE` for `enum`, raw for `bitfield`, `ascii`, `bytes`; `fields` become a `STRUCTURE` |
-| `DTC-DOP` with each DTC's `TEXT` | `dtcs` (`text`, else the description) |
+| `DTC-DOP` with each DTC's `TEXT` and `LEVEL` | `dtcs` (`text`, else the description); the level from `severity`: `check_immediately` 1, `check_at_next_halt` 2, `maintenance_only` 3, `none` 4 (lower is more severe, as ISO 17978-3 reads the ODX level of a classic ECU) |
 | `ENV-DATA` per DTC in 0x19 04 and 06 | the snapshot and extended-data records: what the ECU answers to record number 0xFF |
 | `COMPARAM-SUBSET`s, `COMPARAM-SPEC`, `PROTOCOL` `UDS_CAN` and/or `UDS_Ethernet_DoIP` | `transport` and `timing`: `CP_CanPhysReqId`, `CP_CanRespUSDTId`, `CP_CanFuncReqId`, `CP_UniqueRespIdTable`, `CP_DoIPLogicalGatewayAddress`, `CP_DoIPLogicalTesterAddress`, `CP_P2Max`, `CP_P2Star` |
 
@@ -1991,12 +2005,13 @@ Two runs over one config write the same bytes: the time odxtools stamps in is re
 ### 7c.2 What is not in it
 
 - ODX-F (flash), ODX-C/V (vehicle topology) and ECU variants.
-- The services of `services` other than those above (0x23, 0x28, 0x29, 0x2A, 0x2F, 0x34–0x37, 0x3D, 0x85),
-  and negative responses.
-- The EDS severity names, and the bit names of a `bitfield`: a bitfield is its raw unsigned value. The
-  description keeps both.
+- The services of `services` other than those above (0x23, 0x29, 0x2A, 0x34–0x37, 0x3D), and negative
+  responses. 0x29 stays out: with a SOVD server, authentication is the server's (ISO 17978-3 8.3.3), and the
+  certificates are the integrator's.
+- The EDS severity names (the `LEVEL` keeps their order) and the bit names of a `bitfield`: a bitfield is its raw
+  unsigned value. The description keeps both.
 - A record number other than 0xFF in 0x19 04 / 06: the ENV-DATA describes every record of the DTC in a row.
-- Functional classes other than `FaultMem` (on 0x14 and 0x19: the OpenSOVD CDA looks the clear-DTC service up by it, EDS#788), administrative data, special data groups.
+- Functional classes other than `FaultMem` (on 0x14 and 0x19: the OpenSOVD CDA looks the clear-DTC service up by it, EDS#788), `CommCtrl`, `DtcSetting` and the four DID categories (§7c.4); administrative data, special data groups.
 
 ### 7c.3 What is checked
 
@@ -2012,6 +2027,57 @@ against the schema, then converted to `.mdd` with the OpenSOVD `odx-converter`. 
 fix for #783) found no schema errors, and every example converted. To run it yourself you need your own copy of the
 schema, as `odx-converter` does to read the PDX into the OpenSOVD CDA. The schema check covers structure only; what
 the CDA does with the `.mdd` is not tested here.
+
+### 7c.4 Reading the export with the OpenSOVD CDA
+
+The Eclipse OpenSOVD classic-diagnostic-adapter (CDA) maps an EDS ECU to SOVD resources from the `.mdd` that
+`odx-converter` builds from this PDX. EDS is the UDS side of that mapping: the SOVD server and its adapter are not
+part of EDS.
+
+**Data categories.** The CDA puts a 0x22 / 0x2E service in the `/data` category its `FUNCT-CLASS` maps to, and every
+service without a mapping in `x-sovd2uds-unmapped`. Its default configuration maps no class, so give it the four EDS
+classes in its configuration file:
+
+```toml
+[[database.naming_convention.category_mapping]]
+functional_class = "IdentData"
+category = "identData"
+
+[[database.naming_convention.category_mapping]]
+functional_class = "CurrentData"
+category = "currentData"
+
+[[database.naming_convention.category_mapping]]
+functional_class = "StoredData"
+category = "storedData"
+
+[[database.naming_convention.category_mapping]]
+functional_class = "SysInfo"
+category = "sysInfo"
+```
+
+**Clearing faults.** The CDA finds the 0x14 service by its `FaultMem` class and builds the request itself:
+`DELETE /faults` sends 0xFFFFFF, `DELETE /faults/{code}` the one DTC. EDS answers both (§7c.1).
+
+**Modes.** Next to `session` and `security`, the CDA offers `commctrl` (0x28) and `dtcsetting` (0x85) when the ECU
+has services for them. A `PUT` with `{"value": "disablerxanddisabletx"}` or `{"value": "off"}` picks the service
+whose short name starts with the value (the CDA strips its default prefix `DTC_Setting_Mode_` for 0x85). EDS serves
+both in the programming and extended sessions only; in the default session the ECU answers NRC 0x7F.
+
+**I/O control.** Each 0x2F service is an operation the CDA runs synchronously by its exact name, for example
+`POST /operations/Axis0BrakeOutput_ShortTermAdjustment/executions` with the value as its parameter
+(`robot_joint_controller_ecu`). The CDA at `5e4e2faa` does not list them under `GET /operations`, which lists the
+0x31 routines only.
+
+**Fault severity.** The CDA gives each fault the `LEVEL` of its DTC as `severity` (§7c.1), so a SOVD client can
+filter EDS faults by it.
+
+Run by Xaloqi on 2026-12-22 against `basic_ecu_cda_demo` on native_sim over virtual CAN (CDA `5e4e2faa`,
+odx-converter `2034963`, the `category_mapping` block above and `[ecu.BasicECU_CDA_Demo] protocol = "UDS_CAN"`):
+the DIDs came out under `identData` and `currentData`, the faults with severity 2 and 3, both deletes as 204 with
+`14 C0 01 00` and `14 FF FF FF` on the bus, and `commctrl` and `dtcsetting` in both directions in the extended session
+(refused by the CDA in the default session). Not in CI. The 0x2F operations were not run: that example has no
+`io_control` DID.
 
 ---
 
@@ -2046,7 +2112,7 @@ let only the identity and transport differ. `examples/robot_arm_three_joints/` d
 | ROS 2 bridge ([Xaloqi/eds-ros2-diagnostics](https://github.com/Xaloqi/eds-ros2-diagnostics), Apache-2.0) | `eds_description.json`: publishes fault memory and allowlisted DIDs on `/diagnostics` | public; runs against native_sim in its CI |
 | Your own tool | `eds_description.json` and `schema/eds_description.schema.json` (Apache-2.0, vendor it) | §7b |
 | ODX tooling | `<ecu>.pdx`, the ODX-D 2.2.0 export generated with odxtools | read back by odxtools in CI; checked against the ISO 22901-1 schema outside CI (§7c.3) |
-| OpenSOVD classic-diagnostic-adapter | its own `.mdd` format, which `odx-converter` builds from a PDX and the ISO 22901-1 schema | not run against an EDS ECU yet |
+| OpenSOVD classic-diagnostic-adapter | its own `.mdd` format, which `odx-converter` builds from a PDX and the ISO 22901-1 schema | run once by Xaloqi against `basic_ecu_cda_demo` on native_sim (2026-12-21, CDA `5e4e2faa`); not in CI (§7c.4) |
 
 **5. Licences.** The runtime that answers on the bus is GPL v2 or commercial. The description's schema and the ROS 2
 bridge are Apache-2.0, so a host tool can vendor the one and link the other. The JSON codegen writes from your

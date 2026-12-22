@@ -8,6 +8,38 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ---
 ## [Unreleased]
 
+### Added
+
+- **A DID's data category, in the description and the `--odx` export** (ISO 17978-3 reading, KB). A DID may set
+  `category:` to `identData`, `currentData`, `storedData` or `sysInfo` (the data categories of ISO 17978-3); without
+  it, 0xF100–0xF1FF (the ISO 14229-1 identification ranges) is `identData` and any other DID `currentData`. The description (now **1.2.0**) carries
+  `category` on every DID, and `--odx` puts it on each DID's 0x22 / 0x2E services as the `FUNCT-CLASS` `IdentData`,
+  `CurrentData`, `StoredData` or `SysInfo`. The OpenSOVD CDA used to file every EDS DID under its fallback
+  category `x-sovd2uds-unmapped`; with the `category_mapping` block of `docs/INTEGRATION_GUIDE.md` §7c.4 it files
+  them by category. No firmware change. Tests: `test_odx_export.py`
+  (`test_did_services_carry_their_category_as_a_functional_class`, `test_did_category_defaults_and_validation`).
+- **A DTC's severity, as its ODX `LEVEL`, in the `--odx` export.** `check_immediately` 1, `check_at_next_halt` 2,
+  `maintenance_only` 3, `none` 4: lower is more severe, as ISO 17978-3 reads the ODX level of a classic ECU. The
+  OpenSOVD CDA returns it as the fault's `severity`; before, EDS faults had none. Test: `test_odx_export.py`
+  (`test_dtc_severity_is_the_odx_level`).
+- **0x28 and 0x85 in the `--odx` export**: `EnableRxAndEnableTx_Control` … `DisableRxAndDisableTx_Control`
+  (controlType 0x00–0x03, normal communication messages) and `DTC_Setting_Mode_On` / `_Off`, with the session
+  preconditions of the access table and the classes `CommCtrl` / `DtcSetting`. The OpenSOVD CDA offers them as the
+  `commctrl` and `dtcsetting` modes, which ISO 17978-3 clause 8 maps from 0x28 and 0x85. 0x29 stays out of the
+  export. Tests: `test_odx_export.py` (`test_commctrl_and_dtcsetting_modes`, `test_no_mode_services_without_a_services_row`).
+- **0x2F in the `--odx` export**: for each `io_control` DID, `<DID>_ReturnControlToECU`, `_ResetToDefault`,
+  `_FreezeCurrentState` and `_ShortTermAdjustment` (with the DID's value), with the DID's session and level. A SOVD
+  server's adapter offers them as I/O-control operations (ISO 17978-3 Table 178). Test: `test_odx_export.py`
+  (`test_io_control_operations`).
+
+### Changed
+
+- **`--odx`: the 0x14 service is `ClearDiagnosticInformation`, with `GroupOfDTC` as a value** (was
+  `ClearAllDiagnosticInformation`, with 0xFFFFFF as a constant). An ODX tool can now clear one DTC (its code) as
+  well as all (0xFFFFFF), as the firmware already allows; a tool that called the old name by name must use the new
+  one. The OpenSOVD CDA is not affected: it finds the service by functional class and builds the request itself.
+  Test: `test_odx_export.py` (`test_clear_takes_a_group_or_one_dtc`).
+
 ## [1.36.0] — 2026-12-22
 
 ### Changed
