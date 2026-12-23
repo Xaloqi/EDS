@@ -1205,17 +1205,17 @@ ZTEST(test_service_0x29, tc036_role_of_source_zero_keeps_control)
 ZTEST(test_service_0x29, tc037_auth_level_counts_and_is_restored)
 {
     setup();
-    authenticate(SRC_CAN);
     extended(SRC_CAN);
+    g_sec.active_level = 0x01U;          /* control is taken under the 0x27 level; no role is live */
     take_io(SRC_CAN);
     g_sec.active_level = 0U;
-    g_sec.auth_level   = 0x01U;
+    g_sec.auth_level   = 0x01U;          /* the request in hand carries a role mapped to Level 1 */
     uds_server_end_disallowed_io_control(&g_srv, false);
-    expect_kept();           /* no role ended: the request's own role allows it */
+    expect_kept();                       /* no role ended: that level allows it */
     uds_server_end_io_control_after_role_end(&g_srv);
     zassert_equal(g_sec.auth_level, 0x01U, "auth_level is put back");
+    expect_handed_back();                /* a role ended and none is live: nothing allows it now */
     g_sec.auth_level = 0U;
-    uds_io_control_init();
 }
 
 /* The failure counting of the 0x29 path ends in the same lockout as a wrong key. */
