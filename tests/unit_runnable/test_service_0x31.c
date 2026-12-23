@@ -589,6 +589,27 @@ ZTEST(svc_0x31, test_security_level_unlocked_accepted)
     zassert_equal(0x71U, s_resp.data[0], "");
 }
 
+/* EDS#807: the level check is an exact match. A Level 2 unlock (UDS_SEC_LEVEL_2_SEED
+ * is 0x03) does not satisfy a Level 1 rule, and a Level 1 unlock does not satisfy a
+ * Level 2 rule. */
+ZTEST(svc_0x31, test_security_level_exact_match)
+{
+    register_secured_routine(RID_SEC_L1, 1U);
+    register_secured_routine(RID_SEC_L3, 3U);
+
+    s_sec.active_level = 3U;
+    build_req(0x01U, RID_SEC_L1);
+    zassert_equal(UDS_STATUS_ERR_SEC_NOT_UNLOCKED,
+                  uds_service_0x31_handler(&s_srv, &s_req, &s_resp),
+                  "Level 2 unlock must not satisfy a Level 1 routine");
+
+    s_sec.active_level = 1U;
+    build_req(0x01U, RID_SEC_L3);
+    zassert_equal(UDS_STATUS_ERR_SEC_NOT_UNLOCKED,
+                  uds_service_0x31_handler(&s_srv, &s_req, &s_resp),
+                  "Level 1 unlock must not satisfy a Level 2 routine");
+}
+
 /* ==========================================================================
  * run_all_tests
  * ========================================================================== */
@@ -603,6 +624,7 @@ void run_all_tests(void)
     RUN_TEST(svc_0x31__test_session_too_low);
     RUN_TEST(svc_0x31__test_security_level_locked_refused);
     RUN_TEST(svc_0x31__test_security_level_unlocked_accepted);
+    RUN_TEST(svc_0x31__test_security_level_exact_match);
     RUN_TEST(svc_0x31__test_start_success_empty_result);
     RUN_TEST(svc_0x31__test_start_success_with_result_record);
     RUN_TEST(svc_0x31__test_start_callback_failure);

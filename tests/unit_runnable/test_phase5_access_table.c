@@ -523,6 +523,33 @@ ZTEST(test_phase5_access_table, tc030_0x31_has_explicit_row_all_sessions)
         " in DEFAULT session — per-routine gating happens inside the handler");
 }
 
+/**
+ * TC-ACL-031: [EDS#807] enforce() is an exact-match level check. A Level 2
+ * unlock does not satisfy a Level 1 rule, and the reverse.
+ */
+ZTEST(test_phase5_access_table, tc031_enforce_level_is_exact_match)
+{
+    static const uds_access_entry_t l1 = {
+        .service_id = UDS_SID_WRITE_DATA_BY_ID, .session_mask = UDS_ACL_SESSION_EXTENDED,
+        .required_sec_level = UDS_SEC_LEVEL_1_SEED, .require_unlocked = true };
+    static const uds_access_entry_t l2 = {
+        .service_id = UDS_SID_WRITE_DATA_BY_ID, .session_mask = UDS_ACL_SESSION_EXTENDED,
+        .required_sec_level = UDS_SEC_LEVEL_2_SEED, .require_unlocked = true };
+    uds_security_ctx_t sec;
+
+    (void)memset(&sec, 0, sizeof(sec));
+    sec.initialized  = true;
+    sec.active_level = (uint8_t)UDS_SEC_LEVEL_2_SEED;
+    zassert_equal(uds_access_table_enforce(&l1, &sec), UDS_STATUS_ERR_SEC_NOT_UNLOCKED,
+        "Level 2 unlock must not satisfy a Level 1 rule");
+    zassert_equal(uds_access_table_enforce(&l2, &sec), UDS_STATUS_OK, "Level 2 satisfies Level 2");
+
+    sec.active_level = (uint8_t)UDS_SEC_LEVEL_1_SEED;
+    zassert_equal(uds_access_table_enforce(&l2, &sec), UDS_STATUS_ERR_SEC_NOT_UNLOCKED,
+        "Level 1 unlock must not satisfy a Level 2 rule");
+    zassert_equal(uds_access_table_enforce(&l1, &sec), UDS_STATUS_OK, "Level 1 satisfies Level 1");
+}
+
 /* =========================================================================
  * run_all_tests
  * ========================================================================= */
@@ -557,6 +584,7 @@ extern void test_phase5_access_table__tc027_fake_sid_0x99_denied_extended(void);
 extern void test_phase5_access_table__tc028_fake_sid_0x99_denied_programming(void);
 extern void test_phase5_access_table__tc029_fake_sid_0x99_denial_status(void);
 extern void test_phase5_access_table__tc030_0x31_has_explicit_row_all_sessions(void);
+extern void test_phase5_access_table__tc031_enforce_level_is_exact_match(void);
 
 void run_all_tests(void)
 {
@@ -590,4 +618,5 @@ void run_all_tests(void)
     RUN_TEST(test_phase5_access_table__tc028_fake_sid_0x99_denied_programming);
     RUN_TEST(test_phase5_access_table__tc029_fake_sid_0x99_denial_status);
     RUN_TEST(test_phase5_access_table__tc030_0x31_has_explicit_row_all_sessions);
+    RUN_TEST(test_phase5_access_table__tc031_enforce_level_is_exact_match);
 }
