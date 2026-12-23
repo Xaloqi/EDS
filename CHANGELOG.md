@@ -11,6 +11,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ### Fixed
 
 - **`sovd_cda.json` docs: the two reasons for "not a capability description" were wrong** (Fixes #800). In ISO 17978-3 a capability description is an OpenAPI description of a SOVD server's API, online per resource or offline for a whole vehicle (clause 6.3), not an ECU inventory; and the 1–4 severity scale is for high-performance computers only (for a classic ECU, severity resembles the ODX level). The conclusion stands; `codegen.py`, `INTEGRATION_GUIDE.md` §7 and `CODEGEN_ARCHITECTURE.md` say so now. The one SOVD sentence of the project is in `README.md`, `INTEGRATION_GUIDE.md` and `AI_CONTEXT.md`.
+- **`basic_ecu` and `basic_ecu_cda_demo` handled a functional request (0x7DF) as a physical one** (Fixes #793). The ISO-TP receive callback called `uds_server_process_request()` without the addressing type, so a functional request for an unsupported service drew NRC 0x11. Both now pass the type `isotp_get_rx_addressing()` reports, as the other CAN examples do. Test: `scripts/e2e_functional_addressing.py` (CI, native_sim over SocketCAN).
 
 ### Added
 
