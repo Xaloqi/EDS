@@ -61,6 +61,9 @@ static uint32_t          g_abort_calls;
 static uint32_t          g_fail_on_call;   /* 0 = never */
 static uds_nrc_t         g_fail_nrc;
 static bool              g_empty_done;
+static bool              g_fail_no_nrc;     /* FAILED without writing *nrc */
+static bool              g_done_no_length;  /* DONE without writing the length */
+static uint16_t          g_done_length;     /* DONE with this length (0 = the default 4 bytes) */
 static int               g_reenter;        /* 0 none, 1 poll, 2 process */
 static uds_server_ctx_t  g_srv;
 
@@ -84,11 +87,18 @@ static uds_step_result_t mock_step(uds_msg_buf_t *final_resp, uds_nrc_t *nrc)
     }
 
     if (g_step_calls == g_fail_on_call) {
-        *nrc = g_fail_nrc;
+        if (!g_fail_no_nrc) {
+            *nrc = g_fail_nrc;
+        }
         return UDS_STEP_FAILED;
     }
     if ((g_steps_needed != 0U) && (g_step_calls >= g_steps_needed)) {
-        if (g_empty_done) {
+        if (g_done_no_length) {
+            /* leaves final_resp->length as the server set it */
+        } else if (g_done_length != 0U) {
+            final_resp->data[0] = 0x71U;
+            final_resp->length  = g_done_length;
+        } else if (g_empty_done) {
             final_resp->length = 0U;
         } else {
             final_resp->data[0] = 0x71U;
@@ -108,6 +118,7 @@ static void mock_abort(void)
 }
 
 static uint32_t g_step_max_ms;
+static uint32_t g_p2_star_cfg = 5000U;
 
 /* SID 0x31 stub: defers whatever it gets. */
 static uds_status_t stub_deferring_handler(uds_server_ctx_t    *ctx,
@@ -185,7 +196,7 @@ static void server_up(uint32_t s3_ms)
 
     memset(&cfg, 0, sizeof(cfg));
     cfg.p2_server_max_ms      = 50U;
-    cfg.p2_star_server_max_ms = 5000U;
+    cfg.p2_star_server_max_ms = g_p2_star_cfg;
     cfg.session_ctx           = &g_sess;
     cfg.security_ctx          = &g_sec;
     cfg.service_table         = g_table;
@@ -202,7 +213,11 @@ void setUp(void)
     g_abort_calls  = 0U;
     g_fail_on_call = 0U;
     g_fail_nrc     = UDS_NRC_CONDITIONS_NOT_CORRECT;
+    g_p2_star_cfg  = 5000U;
     g_empty_done   = false;
+    g_fail_no_nrc  = false;
+    g_done_no_length = false;
+    g_done_length  = 0U;
     g_reenter      = 0;
     g_step_max_ms  = 1U;
     memset(&g_req,   0, sizeof(g_req));
@@ -588,6 +603,149 @@ ZTEST(uds_server_pending, test_server_free_after_final_sent)
     zassert_equal(0x7EU, g_resp.data[0], "served normally once the job is over");
 }
 
+/* =========================================================================
+ * Survivor tests (weekly Mull run, E2): the edges of the pending-job timing
+ * ========================================================================= */
+
+ZTEST_SUITE(uds_server_pending_edges, NULL, NULL, NULL, NULL, NULL);
+
+/* With a step that credits no time, the keepalive is due exactly at half of P2*. */
+ZTEST(uds_server_pending_edges, test_keepalive_due_exactly_at_the_interval)
+{
+    g_step_max_ms = 0U;
+    start_job(false);
+    zassert_equal(1U, g_srv.pending.keepalive_count, "the 0x78 in the first response counts");
+    tick_ms(2499U);
+    zassert_equal((int)UDS_POLL_NOTHING_NOW, (int)uds_server_poll(&g_srv, &g_frame), "");
+    tick_ms(1U);
+    uint32_t steps_before = g_step_calls;
+    zassert_equal((int)UDS_POLL_FRAME, (int)uds_server_poll(&g_srv, &g_frame),
+                  "due at 2500 ms, not 2501");
+    zassert_true(is_nrc(&g_frame, 0x31U, 0x78U), "");
+    zassert_equal(steps_before, g_step_calls, "a due keepalive is sent before the next step runs");
+    zassert_equal(2U, g_srv.pending.keepalive_count, "");
+    uds_server_frame_sent(&g_srv);
+    /* The interval restarts at 0 when the frame is sent. */
+    tick_ms(2499U);
+    zassert_equal((int)UDS_POLL_NOTHING_NOW, (int)uds_server_poll(&g_srv, &g_frame), "");
+    tick_ms(1U);
+    zassert_equal((int)UDS_POLL_FRAME, (int)uds_server_poll(&g_srv, &g_frame), "");
+    uds_server_pending_abort(&g_srv);
+}
+
+/* S3 of 4 s: the keepalive is clamped to S3/2 = 2 s, below half of P2* = 2.5 s. */
+ZTEST(uds_server_pending_edges, test_keepalive_clamp_applies_only_below_the_interval)
+{
+    server_up(4000U);
+    g_step_max_ms = 0U;
+    start_job(false);
+    tick_ms(1999U);
+    zassert_equal((int)UDS_POLL_NOTHING_NOW, (int)uds_server_poll(&g_srv, &g_frame), "");
+    tick_ms(1U);
+    zassert_equal((int)UDS_POLL_FRAME, (int)uds_server_poll(&g_srv, &g_frame),
+                  "clamped to S3/2 = 2000 ms");
+    uds_server_pending_abort(&g_srv);
+}
+
+/* P2* configured as 0 means the default 5000 ms: a step as long as that is refused. */
+ZTEST(uds_server_pending_edges, test_default_p2_star_bounds_the_step)
+{
+    g_p2_star_cfg = 0U;
+    server_up(5000U);
+    g_step_max_ms = 5000U;
+    start_job(false);
+    zassert_true(is_nrc(&g_resp, 0x31U, 0x22U), "step_max >= the default P2* is refused");
+    g_step_max_ms = 4999U;
+    start_job(false);
+    zassert_true(is_nrc(&g_resp, 0x31U, 0x78U), "");
+    uds_server_pending_abort(&g_srv);
+}
+
+ZTEST(uds_server_pending_edges, test_release_clears_the_slot_without_abort)
+{
+    start_job(false);
+    zassert_true(uds_server_pending_active(&g_srv), "");
+    uds_server_pending_release(&g_srv);
+    zassert_false(uds_server_pending_active(&g_srv), "");
+    zassert_equal(0U, g_abort_calls, "release does not call abort");
+    uds_server_pending_release(NULL);
+}
+
+ZTEST(uds_server_pending_edges, test_failed_step_without_nrc_is_general_reject)
+{
+    g_fail_on_call = 1U;
+    g_fail_no_nrc  = true;
+    start_job(false);
+    zassert_equal((int)UDS_POLL_FRAME, (int)uds_server_poll(&g_srv, &g_frame), "");
+    zassert_true(is_nrc(&g_frame, 0x31U, 0x10U), "no NRC given: generalReject");
+    uds_server_frame_sent(&g_srv);
+}
+
+ZTEST(uds_server_pending_edges, test_done_without_a_response_is_general_reject)
+{
+    g_steps_needed   = 1U;
+    g_done_no_length = true;
+    start_job(false);
+    zassert_equal((int)UDS_POLL_FRAME, (int)uds_server_poll(&g_srv, &g_frame), "");
+    zassert_true(is_nrc(&g_frame, 0x31U, 0x10U), "the server clears the length before each step");
+    uds_server_frame_sent(&g_srv);
+}
+
+ZTEST(uds_server_pending_edges, test_done_with_the_maximum_response_is_sent)
+{
+    g_steps_needed = 1U;
+    g_done_length  = (uint16_t)UDS_MAX_PAYLOAD_LEN;
+    start_job(false);
+    zassert_equal((int)UDS_POLL_FRAME, (int)uds_server_poll(&g_srv, &g_frame), "");
+    zassert_equal((uint16_t)UDS_MAX_PAYLOAD_LEN, g_frame.length, "exactly the maximum is allowed");
+    zassert_equal(0x71U, g_frame.data[0], "");
+    uds_server_frame_sent(&g_srv);
+}
+
+ZTEST(uds_server_pending_edges, test_done_above_the_maximum_is_general_reject)
+{
+    g_steps_needed = 1U;
+    g_done_length  = (uint16_t)(UDS_MAX_PAYLOAD_LEN + 1U);
+    start_job(false);
+    zassert_equal((int)UDS_POLL_FRAME, (int)uds_server_poll(&g_srv, &g_frame), "");
+    zassert_true(is_nrc(&g_frame, 0x31U, 0x10U), "");
+    uds_server_frame_sent(&g_srv);
+}
+
+ZTEST(uds_server_pending_edges, test_failed_step_counts_as_a_negative_response)
+{
+    g_fail_on_call = 1U;
+    start_job(false);
+    uint32_t before = g_srv.negative_response_count;
+    zassert_equal((int)UDS_POLL_FRAME, (int)uds_server_poll(&g_srv, &g_frame), "");
+    zassert_equal(before + 1U, g_srv.negative_response_count, "");
+    uds_server_frame_sent(&g_srv);
+}
+
+ZTEST(uds_server_pending_edges, test_busy_answer_counts_as_a_negative_response)
+{
+    start_job(false);
+    uint32_t before = g_srv.negative_response_count;
+    zassert_equal(UDS_STATUS_OK, send2(0x22U, 0xF1U, UDS_ADDRESSING_PHYSICAL), "");
+    zassert_true(is_nrc(&g_resp, 0x22U, 0x21U), "");
+    zassert_equal(before + 1U, g_srv.negative_response_count, "");
+    uds_server_pending_abort(&g_srv);
+}
+
+ZTEST(uds_server_pending_edges, test_silent_tester_present_restarts_s3)
+{
+    /* S3 runs only outside the default session. */
+    zassert_equal(UDS_STATUS_OK, uds_session_transition(&g_sess, UDS_SESSION_EXTENDED), "");
+    start_job(false);
+    tick_ms(100U);
+    zassert_true(g_sess.s3_timer_ms < g_sess.s3_timeout_cfg_ms, "S3 has run down");
+    zassert_equal(UDS_STATUS_OK, send2(0x3EU, 0x80U, UDS_ADDRESSING_PHYSICAL), "");
+    zassert_equal(0U, g_resp.length, "no response");
+    zassert_equal(g_sess.s3_timeout_cfg_ms, g_sess.s3_timer_ms, "S3 restarted");
+    uds_server_pending_abort(&g_srv);
+}
+
+
 /* ==========================================================================
  * run_all_tests
  * ========================================================================== */
@@ -612,4 +770,15 @@ void run_all_tests(void)
     RUN_TEST(uds_server_pending__test_pending_abort);
     RUN_TEST(uds_server_pending__test_done_with_empty_response_rejected);
     RUN_TEST(uds_server_pending__test_server_free_after_final_sent);
+    RUN_TEST(uds_server_pending_edges__test_keepalive_due_exactly_at_the_interval);
+    RUN_TEST(uds_server_pending_edges__test_keepalive_clamp_applies_only_below_the_interval);
+    RUN_TEST(uds_server_pending_edges__test_default_p2_star_bounds_the_step);
+    RUN_TEST(uds_server_pending_edges__test_release_clears_the_slot_without_abort);
+    RUN_TEST(uds_server_pending_edges__test_failed_step_without_nrc_is_general_reject);
+    RUN_TEST(uds_server_pending_edges__test_done_without_a_response_is_general_reject);
+    RUN_TEST(uds_server_pending_edges__test_done_with_the_maximum_response_is_sent);
+    RUN_TEST(uds_server_pending_edges__test_done_above_the_maximum_is_general_reject);
+    RUN_TEST(uds_server_pending_edges__test_failed_step_counts_as_a_negative_response);
+    RUN_TEST(uds_server_pending_edges__test_busy_answer_counts_as_a_negative_response);
+    RUN_TEST(uds_server_pending_edges__test_silent_tester_present_restarts_s3);
 }
