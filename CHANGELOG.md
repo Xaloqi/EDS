@@ -16,6 +16,15 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **Weekly mutation testing on `core/uds_server.c`, `core/uds_session.c` and `core/uds_security.c`** (Fixes #359).
+  The workflow `mutation weekly` builds the host suite with clang and the Mull plugin (0.39.2, release `.deb`
+  pinned by sha256), runs `mull-runner` on every CTest executable, and `scripts/mutation_report.py` sorts each
+  mutant into killed, survived, equivalent (listed by hand in `tests/mutation/equivalent.tsv`), not-covered and
+  not-executed (ADR-005). Weekly and on demand, not per PR. First full run, measured on the host suite at 81b1513:
+  483 killed, 84 survived, 15 equivalent, 10 not-covered, score 85.2 %; the floor (`tests/mutation/floor.tsv`) is
+  85.1 % and 552 executed mutants. Below the score floor the job fails; with a tool missing or too few mutants it is
+  BLOCKED. `docs/TESTING_STRATEGY.md` §12 describes it. The coverage ratchet rows were raised to the CI measurement
+  of main 81b1513 (run 51299411884).
 - **A DID's data category, in the description and the `--odx` export** (ISO 17978-3 reading, KB). A DID may set
   `category:` to `identData`, `currentData`, `storedData` or `sysInfo` (the data categories of ISO 17978-3); without
   it, 0xF100–0xF1FF (the ISO 14229-1 identification ranges) is `identData` and any other DID `currentData`. The description (now **1.2.0**) carries

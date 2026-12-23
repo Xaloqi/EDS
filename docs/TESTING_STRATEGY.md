@@ -832,6 +832,37 @@ branches no caller can reach (the self-test's own failure returns, a DID count
 above `UDS_MAX_DID_COUNT`, the default case of an internal switch). They stay
 in the code and in the count; nothing is excluded from the measurement.
 
+### Mutation testing, weekly (#359)
+
+The workflow `mutation weekly` (`.github/workflows/mutation-weekly.yml`, job
+"Mutation testing — core slice (Mull)") runs on Saturdays and on demand, not
+per PR. It mutates three files, `core/uds_server.c`, `core/uds_session.c` and
+`core/uds_security.c`, with [Mull](https://github.com/mull-project/mull)
+0.39.2 (clang 18, operator group `cxx_all`), installed from Mull's release
+`.deb` files pinned by sha256.
+
+- `scripts/mutation_run.sh` builds `tests/CMakeLists.txt` with clang and the
+  Mull IR plugin, checks that the unmutated suite passes, then runs
+  `mull-runner` on every CTest executable into one SQLite database. Mull
+  mutates the compiled IR, so every mutant builds. The mutant timeout has a
+  10 s minimum: Mull's 30 ms default counted slow runs as kills.
+- `scripts/mutation_report.py` merges each mutant's rows: **killed** when any
+  executable fails, crashes or times out with it; **survived** when none kills
+  it and one that runs its line passes; **not-covered** when no executable
+  runs its line; **not-executed** otherwise. Survivors that behave exactly
+  like the original are listed by hand, with the reason, in
+  `tests/mutation/equivalent.tsv` and shown in the job summary as
+  **equivalent**. A listed mutant that gets killed fails the job.
+- Score = killed / (killed + survived). The floor is in
+  `tests/mutation/floor.tsv` (score and executed mutants), declared after the
+  first full run (ADR-005). Below the score floor: FAIL. Below the executed
+  floor, no floor, a missing tool or a slice file with no mutants: BLOCKED
+  (exit 2), never green.
+
+The score, the counts and the survivors go to the job summary and
+`test-outcomes.json`, never into the job name. Every figure is measured on the
+host suite at a given commit. The test tree is the public checkout.
+
 ---
 
 ## 13. Fault Injection Testing
