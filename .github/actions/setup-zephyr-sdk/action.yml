@@ -62,8 +62,8 @@ runs:
       shell: bash
       run: pip install west
 
-    # [RC-7] Install Zephyr SDK — minimal bundle only, then setup.sh handles
-    # the ARM toolchain download and extraction with correct directory layout.
+    # [RC-7] Install Zephyr SDK: the minimal bundle and the ARM toolchain,
+    # downloaded and sha256-checked by fetch-sdk.sh (#823), then setup.sh.
     #
     # Step-by-step:
     #   1. Download zephyr-sdk-<ver>_linux-x86_64_minimal.tar.xz
@@ -71,13 +71,14 @@ runs:
     #      --strip-components=1 removes the wrapper, placing setup.sh and cmake/
     #      directly into SDK_DIR. This is correct for the minimal bundle.
     #
-    #   2. Run setup.sh -t arm-zephyr-eabi
-    #      setup.sh checks: does SDK_DIR/arm-zephyr-eabi/ exist?
-    #      No → downloads toolchain_linux-x86_64_arm-zephyr-eabi.tar.xz from
-    #      GitHub and extracts it with: tar xf tarball -C SDK_DIR
-    #      (no --strip-components). The tarball has arm-zephyr-eabi/ at root
-    #      (no version wrapper), so extraction gives SDK_DIR/arm-zephyr-eabi/.
-    #      setup.sh also sets executable bits and creates the cmake config file.
+    #   2. Download toolchain_linux-x86_64_arm-zephyr-eabi.tar.xz the same way
+    #      and extract it with: tar xf tarball -C SDK_DIR (no --strip-components;
+    #      the tarball has arm-zephyr-eabi/ at root), which is what setup.sh
+    #      itself would do. Both files are checked against the pinned sha256
+    #      before either is extracted.
+    #
+    #   2b. Run setup.sh -t arm-zephyr-eabi: it sees SDK_DIR/arm-zephyr-eabi/
+    #      and skips its own (unchecked) download.
     #
     #   3. Run setup.sh -c
     #      Registers ~/.cmake/packages/Zephyr-sdk/ so find_package(Zephyr-sdk)
@@ -96,22 +97,11 @@ runs:
         fi
         SDK_VER="${ZEPHYR_SDK_VERSION}"
         SDK_DIR="${HOME}/zephyr-sdk-${SDK_VER}"
-        BASE_URL="https://github.com/zephyrproject-rtos/sdk-ng/releases/download/v${SDK_VER}"
-
-        echo "=== Downloading minimal bundle ==="
-        wget -q --show-progress \
-          "${BASE_URL}/zephyr-sdk-${SDK_VER}_linux-x86_64_minimal.tar.xz" \
-          -O /tmp/zephyr-sdk-minimal.tar.xz
-
-        echo "=== Extracting minimal bundle ==="
-        mkdir -p "${SDK_DIR}"
-        tar -xf /tmp/zephyr-sdk-minimal.tar.xz --strip-components=1 -C "${SDK_DIR}"
-
-        if [ ! -f "${SDK_DIR}/setup.sh" ]; then
-          echo "ERROR: setup.sh not found in ${SDK_DIR}"
-          ls -la "${SDK_DIR}"
-          exit 1
-        fi
+        # [#823] Minimal bundle and arm toolchain, each checked against the sha256
+        # pinned in sdk-<version>.sha256 next to this file before anything is
+        # extracted. setup.sh then finds arm-zephyr-eabi/ present and downloads
+        # nothing itself.
+        bash "${GITHUB_ACTION_PATH}/fetch-sdk.sh" "${SDK_VER}" "${SDK_DIR}" arm-zephyr-eabi
 
         echo "=== Installing ARM toolchain via setup.sh ==="
         cd "${SDK_DIR}"

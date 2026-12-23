@@ -23,6 +23,15 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   - TCP header linearisation use-after-free (GHSA-5g8m-jj22-82f5, Fixes #820): backport zephyr#120849.
   - TCP out-of-order queue NULL dereference, a halt with `CONFIG_ASSERT=y`, which the examples set
     (GHSA-9765-qg6p-7r6w, Fixes #821): backport zephyr#121908.
+- **CI checks every Zephyr SDK download against a sha256 pinned in the repository** (Fixes #823).
+  `.github/actions/setup-zephyr-sdk/fetch-sdk.sh` downloads the minimal bundle and the toolchain a job needs, checks
+  each against `sdk-<version>.sha256` next to it, and only then extracts them; `setup.sh` finds the toolchain present
+  and downloads nothing unchecked. The cross-compile jobs, `release.yml` and the DoIP integration job use it, and a
+  version with no pinned sums fails. The sums are those of the 0.16.8 release, matching a copy downloaded earlier. A
+  checksum stops a changed or truncated download; it does not show what the release was built from. Zephyr advisory
+  GHSA-hqx8-4cqp-7hxg (sdk-ng's CI exposed its source-cache keys to fork pull requests from 2022-03-31 to 2026-04-03)
+  stays open for 0.16.8, and for every SDK release so far: none has been published since the fix. CI stays on
+  0.16.8 until one is. `docs/GETTING_STARTED.md` shows the same check. Test: `tests/test_sdk_download_checked.py`.
 - **`basic_ecu_doip` and `dual_transport_ecu` build without IPv6** (`CONFIG_NET_IPV6=n`, #817, #818, #819). EDS's DoIP
   code opens no IPv6 socket, and IPv6 was on only as a Zephyr default. NUCLEO-H753ZI `basic_ecu_doip` on v3.7.2: 30,992 bytes less
   flash, 2,992 bytes less RAM. The three IPv6 advisories are fixed at the pin as well; the setting stays, because code
