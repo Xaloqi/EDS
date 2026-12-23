@@ -10,22 +10,24 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Security
 
-- **Zephyr advisories triaged against EDS; five reach the two examples with networking** (Refs #815). All 122 High and
-  Critical Zephyr advisories published since v3.7.0 (2024-07-26) were checked against ten CI reference builds (their
-  `.config`, compiled files and linked symbols). The CAN-only examples are reached by none. `basic_ecu_doip` and
-  `dual_transport_ecu`, on every board, are reached by five, none of them fixed in a v3.7 release:
-  - IPv6 hosts relay foreign packets, a broadcast storm (GHSA-w728-7p25-36rw, #817): **mitigated**, IPv6 off below.
-  - IPv6 route lookup reads past the neighbour table (GHSA-vv76-4m89-95q5, #818): **mitigated**, IPv6 off.
-  - IPv6 Neighbor Discovery hop-limit and source checks bypassed (GHSA-cpjw-rvwx-ph9f, #819; fixed in v3.7.3-rc1,
-    not released): **mitigated**, IPv6 off.
-  - TCP header linearisation use-after-free (GHSA-5g8m-jj22-82f5, #820): **open**. DoIP needs TCP; the v3.7 fix is on
-    `v3.7-branch` only.
+- **Zephyr advisories triaged against EDS; the five that reach the examples with networking are fixed by the pin**
+  (Refs #815). All 122 High and Critical Zephyr advisories published since v3.7.0 (2024-07-26) were checked against ten
+  CI reference builds (their `.config`, compiled files and linked symbols). The CAN-only examples are reached by none.
+  `basic_ecu_doip` and `dual_transport_ecu`, on every board, were reached by five, none of them fixed in a v3.7
+  release. Each is fixed by its backport on `v3.7-branch`, and all five backports are in the commit `west.yml` now pins
+  (below):
+  - IPv6 hosts relay foreign packets, a broadcast storm (GHSA-w728-7p25-36rw, Fixes #817): backport zephyr#123086.
+  - IPv6 route lookup reads past the neighbour table (GHSA-vv76-4m89-95q5, Fixes #818): backport zephyr#116427.
+  - IPv6 Neighbor Discovery hop-limit and source checks bypassed (GHSA-cpjw-rvwx-ph9f, Fixes #819): zephyr#108195, in
+    v3.7.3-rc1 (not released).
+  - TCP header linearisation use-after-free (GHSA-5g8m-jj22-82f5, Fixes #820): backport zephyr#120849.
   - TCP out-of-order queue NULL dereference, a halt with `CONFIG_ASSERT=y`, which the examples set
-    (GHSA-9765-qg6p-7r6w, #821): **open**, as #820.
+    (GHSA-9765-qg6p-7r6w, Fixes #821): backport zephyr#121908.
 - **`basic_ecu_doip` and `dual_transport_ecu` build without IPv6** (`CONFIG_NET_IPV6=n`, #817, #818, #819). EDS's DoIP
   code opens no IPv6 socket, and IPv6 was on only as a Zephyr default. NUCLEO-H753ZI `basic_ecu_doip` on v3.7.2: 30,992 bytes less
-  flash, 2,992 bytes less RAM. A project that needs IPv6 turns it back on in its own configuration and takes the three
-  advisories with it.
+  flash, 2,992 bytes less RAM. The three IPv6 advisories are fixed at the pin as well; the setting stays, because code
+  that is not built cannot be reached by the next one. A project that needs IPv6 turns it back on in its own
+  configuration.
 
 ### Fixed
 
@@ -82,13 +84,19 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
-- **Zephyr pin: v3.7.0 → v3.7.2** (Fixes #815). The modules EDS builds against move with it: hal_stm32 `0657d9f9`,
-  mbedTLS 3.6.0 → 3.6.5 (the SID 0x29 provider's tests pass unchanged: CAVP vectors, the arena at most 68 bytes in one
-  block per verify), MCUboot `fb2cf0ec` → `6127fc06` (v2.1.0+140). `sbom.json` is regenerated. Measured on the CI
-  reference builds: flash changes by −40 to +712 bytes and RAM by 0 to +112 bytes. MCUboot 6127fc06 selects mbedTLS's
-  generic configuration file in place of its own (a new Kconfig warning in the MCUboot build, +416 B; RSA signature
-  checking still selected). The v3.7.2 fixes do not include any of the five advisories above. Statements that record a
-  measurement on v3.7.0 are left as recorded.
+- **Zephyr pin: v3.7.0 → v3.7-branch commit `f59f0907367704a47b483b0109d1e232ec82fadf`** (v3.7.3-rc1 + 343
+  commits, 2026-12-19; Fixes #815). The v3.7 LTS has no release with the TCP fixes for #820 and #821 (v3.7.3-rc1 is
+  from 2026-08-06 and does not have them), so the pin is the newest `v3.7-branch` commit, which contains both
+  backports, zephyr#120849 (merge `93a19b89`) and zephyr#121908 (merge `0f189d81`). Zephyr's CI passed on it (27
+  checks). The pin moves to the v3.7.3 tag once it is released (`SECURITY.md`). The step went through v3.7.2
+  first. The modules EDS builds against move with it: hal_stm32 `0657d9f9`, mbedTLS 3.6.0 → 3.6.7 (the SID 0x29
+  provider's tests pass unchanged: CAVP vectors, the arena at most 68 bytes in one block per verify), MCUboot
+  `fb2cf0ec` → `84615db3` (v2.1.0+155; it adds a TLV length bounds check and swap-mode fixes). `sbom.json` is
+  regenerated; Zephyr's component version is `3.7.3-rc1-343-gf59f0907367`. Measured on the CI reference builds against
+  v3.7.2: flash −28 to +1,796 bytes (DoIP builds +1,592 / +1,796, the TCP fixes) and RAM 0 to +128 bytes. MCUboot
+  selects mbedTLS's generic configuration file in place of its own (a Kconfig warning in the MCUboot build since the
+  v3.7.2 step, +416 B; RSA signature checking still selected); a signed download on the NUCLEO-H743ZI is checked on
+  the bench before release. Statements that record a measurement on v3.7.0 are left as recorded.
 
 - **`SECURITY.md` is a vulnerability-handling policy, and a report is acknowledged within 5 business days, not
   48 hours** (Evidence theme E4, Refs #815). New sections: how long a Zephyr version is covered (tied to the v3.7 LTS

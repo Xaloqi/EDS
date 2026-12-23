@@ -3,22 +3,22 @@
 # Copyright (c) 2026 Xaloqi
 #
 # tests/auth_crypto_psa/run.sh — build and run the SID 0x29 crypto provider
-# host test (EDS#52 A1; certificate chain check A2) against mbedTLS 3.6.5 with the FreeRTOS reference
-# configuration. Needs an mbedTLS 3.6.5 source tree:
+# host test (EDS#52 A1; certificate chain check A2) against mbedTLS 3.6.7 with the FreeRTOS reference
+# configuration. Needs an mbedTLS 3.6.7 source tree:
 #
 #   MBEDTLS_DIR=<west-workspace>/modules/crypto/mbedtls bash tests/auth_crypto_psa/run.sh
 #
-# CI clones zephyrproject-rtos/mbedtls at the revision Zephyr v3.7.2 pins
+# CI clones zephyrproject-rtos/mbedtls at the revision the pinned Zephyr commit names
 # (the module the Zephyr binding builds against), so both bindings are
 # tested against the same mbedTLS.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-: "${MBEDTLS_DIR:?set MBEDTLS_DIR to an mbedTLS 3.6.5 source tree}"
+: "${MBEDTLS_DIR:?set MBEDTLS_DIR to an mbedTLS 3.6.7 source tree}"
 OUT="${OUT:-$(mktemp -d)}"
 CC="${CC:-gcc}"
 
-grep -q '#define MBEDTLS_VERSION_STRING *"3.6.5"' "$MBEDTLS_DIR/include/mbedtls/build_info.h" \
-  || { echo "FAIL: $MBEDTLS_DIR is not mbedTLS 3.6.5"; exit 1; }
+grep -q '#define MBEDTLS_VERSION_STRING *"3.6.7"' "$MBEDTLS_DIR/include/mbedtls/build_info.h" \
+  || { echo "FAIL: $MBEDTLS_DIR is not mbedTLS 3.6.7"; exit 1; }
 
 CFG=(-DMBEDTLS_CONFIG_FILE='"eds_mbedtls_config.h"' -DMBEDTLS_MEMORY_DEBUG
      -I"$ROOT/platform/freertos" -I"$MBEDTLS_DIR/include")

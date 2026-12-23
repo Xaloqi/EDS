@@ -342,7 +342,7 @@ config EDS_AUTH_CRYPTO_PSA
 	  platform/zephyr/zephyr_auth_crypto.c, with platform/crypto on the
 	  include path (examples/basic_ecu/CMakeLists.txt shows how).
 
-	  Memory: mbedTLS 3.6 (3.6.5 at the Zephyr v3.7.2 pin) takes each
+	  Memory: mbedTLS 3.6 (3.6.7 at the pinned Zephyr v3.7-branch commit) takes each
 	  imported key from mbedtls_calloc().
 	  This option gives mbedTLS its own static arena
 	  (CONFIG_MBEDTLS_HEAP_SIZE, MBEDTLS_MEMORY_BUFFER_ALLOC_C); a verify

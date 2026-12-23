@@ -5,7 +5,7 @@
 | Field | Value |
 |---|---|
 | Stack version | 1.36.0 |
-| Zephyr version | v3.7.2 (pinned in `west.yml`) |
+| Zephyr version | v3.7 LTS, v3.7-branch commit `f59f0907367` (pinned in `west.yml`) |
 | FreeRTOS version | FreeRTOS-Kernel (any recent release; tested with HEAD) |
 | ISO standard | ISO 14229-1:2020 (UDS), ISO 15765-2:2016 (ISO-TP), ISO 13400-2 (DoIP) |
 | Safety target | ASIL-B candidate |

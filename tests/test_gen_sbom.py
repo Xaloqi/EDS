@@ -263,10 +263,22 @@ def test_committed_sbom_is_cyclonedx_with_unique_bom_refs():
 
 
 def test_committed_zephyr_version_is_the_one_west_yml_pins():
-    pinned = re.search(r"revision:\s*(v[\d.]+)", (ROOT / "west.yml").read_text()).group(1)
+    # The pin is a release tag (v3.7.2) or, when a fix is only on the LTS branch, a full
+    # commit id (SECURITY.md). A commit's version is the `git describe` form stated in
+    # sbom_components.json for exactly that commit.
+    pinned = re.search(r"^\s*revision:\s*(v[\d.]+|[0-9a-f]{40})\s*$",
+                       (ROOT / "west.yml").read_text(), re.M).group(1)
     sbom = json.loads((ROOT / "sbom.json").read_text())
     z = sbom["components"][0]
-    assert z["version"] == pinned[1:] and z["purl"].endswith("@" + pinned)
+    assert z["name"] == "zephyr" and z["purl"].endswith("@" + pinned)
+    if pinned.startswith("v"):
+        assert z["version"] == pinned[1:]
+    else:
+        info = json.loads((ROOT / "scripts/sbom_components.json").read_text())
+        stated = [v for v in info["west"].values() if v.get("kind") == "zephyr"]
+        assert len(stated) == 1 and stated[0]["version_for_revision"] == pinned
+        assert z["version"] == stated[0]["version"]
+        assert re.fullmatch(r"\d+\.\d+\.\d+(-rc\d+)?-\d+-g" + pinned[:11], z["version"])
 
 
 def test_release_workflow_builds_with_the_sdk_version_ci_uses():

@@ -15,7 +15,7 @@ versions are not supported. Update to the latest tagged release before reporting
 ### How long a Zephyr version is covered
 
 Every EDS release is built and gated on the Zephyr LTS that `west.yml` pins: today
-**Zephyr v3.7** (`v3.7.2`). Zephyr supports v3.7 as an LTS until 2029-07-27 by its own
+**Zephyr v3.7** (v3.7-branch commit `f59f0907367`, after `v3.7.2`; see below). Zephyr supports v3.7 as an LTS until 2029-07-27 by its own
 [release plan](https://github.com/zephyrproject-rtos/zephyr/wiki/Release-Management).
 While v3.7 is the pin, every EDS release, and so every security fix, is built and tested
 on it.
@@ -270,9 +270,9 @@ was not:
   where 0x27 falls back to its LFSR. A predictable challenge lets a tester have it
   signed in advance or replay a recorded proof. `CONFIG_EDS_AUTH_DEV_LFSR_CHALLENGE`
   allows the LFSR for bring-up on a board with no RNG; it is a compile error in a
-  production build. On Zephyr v3.7 (v3.7.0 and v3.7.2) the FRDM-MCXN947 has no hardware RNG (#670), so
+  production build. On Zephyr v3.7 (v3.7.0 to the pinned v3.7-branch commit) the FRDM-MCXN947 has no hardware RNG (#670), so
   0x29 challenges are refused there; the NUCLEO-H753ZI has one.
-- **Memory.** mbedTLS 3.6 (3.6.5 at the Zephyr v3.7.2 pin; 3.6.0 before it) takes every
+- **Memory.** mbedTLS 3.6 (3.6.7 at the pinned v3.7-branch commit; 3.6.0 at v3.7.0) takes every
   imported key from `mbedtls_calloc()` (static key slots, an option since 3.6.3, are not
   enabled). The bindings give mbedTLS its own fixed static arena (512 bytes
   by default); one verify takes one 68-byte block from it and returns it before the
@@ -322,7 +322,7 @@ ISO 14229-1:2026 clause 9.6 by the founder (values and NRCs). What it does and d
   published in TestLab. A build that trusts it accepts certificates anyone can sign.
 - Builds without `CONFIG_EDS_AUTH` are byte-identical to builds before this change.
 - **It needs a hardware RNG in every build**, development included: without one every challenge is
-  refused with NRC 0x59. Of the Zephyr example boards on v3.7 (v3.7.0 and v3.7.2), the NUCLEO-H743ZI/H753ZI have one;
+  refused with NRC 0x59. Of the Zephyr example boards on v3.7 (v3.7.0 to the pinned v3.7-branch commit), the NUCLEO-H743ZI/H753ZI have one;
   the FRDM-MCXN947 and the MR-CANHUBK3 do not ([per board](docs/SECURITY_NOTICE.md#entropy-per-board-zephyr-examples)).
 - **A signature check takes long on a microcontroller:** about 225 ms per check on a Cortex-M7 at
   480 MHz. The Zephyr provider therefore verifies on its own low-priority thread

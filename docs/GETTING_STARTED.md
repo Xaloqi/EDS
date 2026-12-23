@@ -199,7 +199,7 @@ west build -t run
 You should see the ECU boot log:
 
 ```
-*** Booting Zephyr OS build v3.7.2 ***
+*** Booting Zephyr OS build v3.7.3-rc1-343-gf59f0907367 ***
 <inf> basic_ecu: Xaloqi EDS BasicECU starting
 <wrn> zephyr_wdt: WDT: No watchdog device available — running without HW supervision.
 <inf> zephyr_can: CAN: functional filter installed (ID=0x7DF, slot 0).
@@ -489,7 +489,7 @@ Your Zephyr version is newer than the pinned revision in `west.yml`. Run:
 ```bash
 west update   # re-pins to the correct revision
 ```
-If the error persists, check `west.yml` and confirm the Zephyr revision is pinned to `v3.7.2`.
+If the error persists, check `west.yml` and confirm the Zephyr revision is pinned to v3.7-branch commit `f59f0907367704a47b483b0109d1e232ec82fadf`.
 
 ### `codegen.py` fails: `ModuleNotFoundError: No module named 'jinja2'`
 
