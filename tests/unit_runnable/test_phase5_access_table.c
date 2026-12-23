@@ -550,6 +550,49 @@ ZTEST(test_phase5_access_table, tc031_enforce_level_is_exact_match)
     zassert_equal(uds_access_table_enforce(&l1, &sec), UDS_STATUS_OK, "Level 1 satisfies Level 1");
 }
 
+/**
+ * TC-ACL-032: [EDS#808] The default rows for 0x23, 0x34, 0x35, 0x36, 0x37 and
+ * 0x3D are Programming session only and need a Level 1 unlock.
+ */
+ZTEST(test_phase5_access_table, tc032_memory_services_programming_and_level1)
+{
+    static const uint8_t sids[] = {
+        UDS_SID_READ_MEMORY_BY_ADDRESS, UDS_SID_REQUEST_DOWNLOAD, UDS_SID_REQUEST_UPLOAD,
+        UDS_SID_TRANSFER_DATA, UDS_SID_REQUEST_TRANSFER_EXIT, UDS_SID_WRITE_MEMORY_BY_ADDRESS };
+    uds_security_ctx_t sec;
+    uint32_t i;
+
+    (void)memset(&sec, 0, sizeof(sec));
+    sec.initialized = true;
+
+    for (i = 0U; i < (sizeof(sids) / sizeof(sids[0])); i++) {
+        const uds_access_entry_t *entry = NULL;
+
+        zassert_equal(uds_access_table_lookup(uds_access_table_get_default(),
+                          (uint8_t)UDS_ACCESS_TABLE_DEFAULT_COUNT, sids[i],
+                          UDS_SESSION_PROGRAMMING, &entry), UDS_STATUS_OK, "");
+        zassert_not_null(entry, "SID %02X must have a row", sids[i]);
+        zassert_equal(entry->session_mask, (uint8_t)UDS_ACL_SESSION_PROGRAMMING,
+            "SID %02X: Programming session only", sids[i]);
+        zassert_true(entry->require_unlocked, "SID %02X: unlock required", sids[i]);
+        zassert_equal(entry->required_sec_level, (uint8_t)UDS_SEC_LEVEL_1_SEED,
+            "SID %02X: Level 1", sids[i]);
+
+        /* End to end: Default and Extended refuse, Programming locked refuses,
+         * Programming + Level 1 accepts. */
+        zassert_equal(default_table_decide(sids[i], UDS_SESSION_DEFAULT),
+                      UDS_STATUS_ERR_SERVICE_NOT_SUPPORTED_IN_SESSION, "SID %02X default", sids[i]);
+        zassert_equal(default_table_decide(sids[i], UDS_SESSION_EXTENDED),
+                      UDS_STATUS_ERR_SERVICE_NOT_SUPPORTED_IN_SESSION, "SID %02X extended", sids[i]);
+        sec.active_level = (uint8_t)UDS_SEC_LEVEL_UNLOCKED;
+        zassert_equal(uds_access_table_enforce(entry, &sec), UDS_STATUS_ERR_SEC_NOT_UNLOCKED,
+            "SID %02X locked", sids[i]);
+        sec.active_level = (uint8_t)UDS_SEC_LEVEL_1_SEED;
+        zassert_equal(uds_access_table_enforce(entry, &sec), UDS_STATUS_OK,
+            "SID %02X Level 1", sids[i]);
+    }
+}
+
 /* =========================================================================
  * run_all_tests
  * ========================================================================= */
@@ -585,6 +628,7 @@ extern void test_phase5_access_table__tc028_fake_sid_0x99_denied_programming(voi
 extern void test_phase5_access_table__tc029_fake_sid_0x99_denial_status(void);
 extern void test_phase5_access_table__tc030_0x31_has_explicit_row_all_sessions(void);
 extern void test_phase5_access_table__tc031_enforce_level_is_exact_match(void);
+extern void test_phase5_access_table__tc032_memory_services_programming_and_level1(void);
 
 void run_all_tests(void)
 {
@@ -619,4 +663,5 @@ void run_all_tests(void)
     RUN_TEST(test_phase5_access_table__tc029_fake_sid_0x99_denial_status);
     RUN_TEST(test_phase5_access_table__tc030_0x31_has_explicit_row_all_sessions);
     RUN_TEST(test_phase5_access_table__tc031_enforce_level_is_exact_match);
+    RUN_TEST(test_phase5_access_table__tc032_memory_services_programming_and_level1);
 }
