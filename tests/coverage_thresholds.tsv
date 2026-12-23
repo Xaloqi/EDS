@@ -7,7 +7,8 @@
 #            0.1; may rise (check_coverage.py INFO --update), never fall
 #            without a reason in the commit
 # Every measured file needs a row. Ratchet rows were first written from the
-# CI measurement of EDS main f0e15d8 (lcov on ubuntu-22.04).
+# CI measurement of EDS main f0e15d8: CI run 51292696127, ubuntu-22.04,
+# gcc 11, lcov 1.14 (the gate-only first commit of the EDS#795 PR).
 # path	kind	min_line_pct	note
 */generated/did_safety_*	hard	95.0	generated safety wrappers
 config/dtc_mirror.c	hard	90.0	DTC NVM mirror
@@ -55,7 +56,7 @@ core/uds_services/service_0x85.c	ratchet	90.9
 core/uds_services/service_registration.c	ratchet	100.0	
 core/uds_services/service_transfer_common.h	ratchet	94.0	
 core/uds_session.c	ratchet	89.6	
-core/uds_session_stats.c	ratchet	86.8	
+core/uds_session_stats.c	ratchet	88.3	
 core/uds_transfer_ctx.c	ratchet	88.8	
 examples/basic_ecu/generated/did_handlers.c	ratchet	96.2	
 examples/basic_ecu/generated/routine_handlers.c	ratchet	0.0	
