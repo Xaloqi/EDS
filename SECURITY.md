@@ -15,15 +15,16 @@ versions are not supported. Update to the latest tagged release before reporting
 ### How long a Zephyr version is covered
 
 Every EDS release is built and gated on the Zephyr LTS that `west.yml` pins: today
-**Zephyr v3.7** (`v3.7.0`). Zephyr supports v3.7 as an LTS until July 2029 by its own
+**Zephyr v3.7** (`v3.7.0`). Zephyr supports v3.7 as an LTS until 2029-07-27 by its own
 [release plan](https://github.com/zephyrproject-rtos/zephyr/wiki/Release-Management).
 While v3.7 is the pin, every EDS release, and so every security fix, is built and tested
 on it.
 
 When EDS adopts the next Zephyr LTS (planned upstream as v4.6, April 2027), it becomes a
 second gated version first and the pin moves no earlier than one EDS release later. The
-old LTS stays a gated version until Zephyr's support for it ends or until no customer
-program needs it, whichever comes first. The end of a Zephyr version's coverage is
+old LTS stays a gated version for at least 12 months after the pin moves, and never past
+Zephyr's own end of support for that LTS: if Zephyr's support ends sooner than 12 months
+after the move, coverage ends with it. The end of a Zephyr version's coverage is
 announced in the CHANGELOG at least one EDS release ahead.
 
 The boards that need Zephyr 4.4 or later (the NXP S32K344 on the MR-CANHUBK3, ARDEP) are
@@ -65,14 +66,15 @@ to keep the report private — this is the preferred channel for sensitive repor
 | Action | Timeframe |
 |---|---|
 | Acknowledgement | Within 5 business days |
-| Initial severity assessment | Within 5 business days |
+| Initial severity assessment | Within 10 business days |
 | Fix or mitigation plan communicated to reporter | Within 15 business days |
 | Patch released — critical or high severity | Within 30 days of confirmed report |
 | Patch released — medium or low severity | Next scheduled release |
 | Coordinated public disclosure | After patch ships, or 90 days from report |
 
-Business days are Monday to Friday, public holidays in Germany excluded, counted from
-the day the report reaches us.
+Business days are Monday to Friday, excluding public holidays observed nationwide in
+Germany. A timeframe is counted from the day the report reaches us, unless its row says
+otherwise; the 30-day and 90-day rows are calendar days.
 
 We follow coordinated disclosure. We will notify you before any public statement
 and credit you in the release notes unless you prefer to remain anonymous.
