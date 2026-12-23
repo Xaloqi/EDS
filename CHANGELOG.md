@@ -8,6 +8,10 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ---
 ## [Unreleased]
 
+### Fixed
+
+- **`sovd_cda.json` docs: the two reasons for "not a capability description" were wrong** (Fixes #800). In ISO 17978-3 a capability description is an OpenAPI description of a SOVD server's API, online per resource or offline for a whole vehicle (clause 6.3), not an ECU inventory; and the 1–4 severity scale is for high-performance computers only (for a classic ECU, severity resembles the ODX level). The conclusion stands; `codegen.py`, `INTEGRATION_GUIDE.md` §7 and `CODEGEN_ARCHITECTURE.md` say so now. The one SOVD sentence of the project is in `README.md`, `INTEGRATION_GUIDE.md` and `AI_CONTEXT.md`.
+
 ### Added
 
 - **A DID's data category, in the description and the `--odx` export** (ISO 17978-3 reading, KB). A DID may set

@@ -598,13 +598,13 @@ When `--sovd` is passed, codegen writes `<out>/sovd_cda.json` — a flat
 Capability Description and Advertisement document describing the ECU's
 complete diagnostic profile, using SOVD-inspired field names.
 
-**Not a conformant ASAM SOVD / ISO 17978-3 artifact.** Checked against the
-published ISO 17978-3 ed.1 OpenAPI specification (2026-10-11): SOVD's real
-"capability description" is a dynamically-served, per-resource OpenAPI
-document (`GET /{entity-path}/docs`), not a static flat JSON file — a
-different kind of artifact. Field-level vocabulary diverges too even where
-concepts overlap (e.g. SOVD's `Fault.fault_name` + integer severity vs. this
-document's `dtcs[].description` + EDS's own severity enum). This file is a
+**Not a conformant ASAM SOVD / ISO 17978-3 artifact.** In ISO 17978-3
+(clause 6.3) a "capability description" is an OpenAPI description of a SOVD
+server's API (online per resource, or offline for a whole vehicle), not an
+ECU inventory like this flat JSON file. Field-level vocabulary diverges too
+even where concepts overlap (e.g. SOVD's `Fault.fault_name` + integer
+severity, lower = more severe, vs. this document's `dtcs[].description` +
+EDS's own severity enum). This file is a
 generic, human/tool-readable diagnostic inventory — not a SOVD REST API
 implementation.
 
