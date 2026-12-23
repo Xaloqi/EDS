@@ -63,6 +63,14 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- **`SECURITY.md` is a vulnerability-handling policy, and a report is acknowledged within 5 business days, not
+  48 hours** (Evidence theme E4, Refs #815). New sections: how long a Zephyr version is covered (tied to the v3.7 LTS
+  pin and the adoption steps for the next LTS), severity and CVE IDs (CVSS v3.1; a CVE through GitHub's CNA at Medium
+  and above), the order in which an advisory is released, and how advisories of Zephyr, MCUboot and Mbed TLS are
+  assessed. Decided 2026-12-23: the acknowledgement takes 5 business days (was 48 hours) and the initial severity
+  assessment 10 (was 5); the fix plan (15 business days) and the patch and disclosure times are unchanged. An old Zephyr
+  LTS stays covered for at least 12 months after the pin moves, never past Zephyr's own end of support for it.
+
 - **`--odx`: the 0x14 service is `ClearDiagnosticInformation`, with `GroupOfDTC` as a value** (was
   `ClearAllDiagnosticInformation`, with 0xFFFFFF as a constant). An ODX tool can now clear one DTC (its code) as
   well as all (0xFFFFFF), as the firmware already allows; a tool that called the old name by name must use the new
