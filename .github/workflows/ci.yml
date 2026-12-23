@@ -3382,6 +3382,10 @@ jobs:
         run: |
           python3 EDS/scripts/e2e_request_checks.py build/zephyr/zephyr.exe zcan0
 
+      - name: End to end — a functional request (0x7DF) is handled as functional (EDS#793)
+        run: |
+          python3 EDS/scripts/e2e_functional_addressing.py build/zephyr/zephyr.exe zcan0
+
       - name: End to end — DID 0xF186 ActiveDiagnosticSession served by the stack (EDS#651)
         run: |
           python3 EDS/scripts/e2e_core_dids.py build/zephyr/zephyr.exe zcan0

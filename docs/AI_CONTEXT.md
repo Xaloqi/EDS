@@ -17,7 +17,8 @@ ASIL-B-oriented safety-wrapped C code ready to compile into your ECU firmware.
 **Target RTOS:** Zephyr v3.7+ · FreeRTOS (any version with static allocation support)
 **Target boards:** native_sim (CI/dev) · STM32 Nucleo-H743ZI2 (Cortex-M7) · NXP FRDM-MCX-N947 (MCX N947, Cortex-M33) · NXP MR-CANHUBK3 (S32K344, Cortex-M7) · QEMU ARM Cortex-M4 (FreeRTOS CI)
 **Transport:** ISO-TP over CAN (default) · DoIP over Ethernet/TCP (v1.6.0+)
-**SOVD CDA:** `--sovd` flag generates `sovd_cda.json` (v1.7.0+) — SOVD-inspired field names, not a conformant ASAM SOVD / ISO 17978-3 capability description (checked 2026-10-11; see tools/codegen.py's `build_sovd_cda()` docstring)
+**SOVD CDA:** `--sovd` flag generates `sovd_cda.json` (v1.7.0+) — SOVD-inspired field names, not a conformant ASAM SOVD / ISO 17978-3 capability description (see tools/codegen.py's `build_sovd_cda()` docstring)
+**SOVD:** An EDS ECU is a UDS (ISO 14229-1) component that a SOVD server's classic diagnostic adapter maps as ISO 17978-3 clause 8 describes; shown with the Eclipse OpenSOVD CDA.
 
 **Licensing split (open-core) — read this before suggesting a `codegen.py` command:**
 - **OSS runtime** (`core/`, `transport/`, `config/`, `platform/`) is GPL v2 and fully

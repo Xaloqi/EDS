@@ -1777,20 +1777,22 @@ No changes to the EDS stack source files are required for new board support. The
 > **Deprecated.** Use `--description` (§7b): it carries what `sovd_cda.json` does, plus the typed encodings, the DTC
 > records and the timing. `--sovd` and `sovd_cda.json` stay, with unchanged output, until nothing reads them.
 
+**SOVD and EDS:** An EDS ECU is a UDS (ISO 14229-1) component that a SOVD server's classic diagnostic adapter maps as ISO 17978-3 clause 8 describes; shown with the Eclipse OpenSOVD CDA.
+
 Added in **v1.7.0**. The `--sovd` flag generates a `sovd_cda.json` file alongside the
 standard C output. The CDA (Capability Description and Advertisement) is a flat JSON
 document that describes your ECU's full diagnostic profile — DIDs, DTCs, routines,
 services, and transport — using SOVD-inspired field names. No Jinja2 template is
 required; the output is built directly from the loaded YAML.
 
-**This is not a conformant ASAM SOVD / ISO 17978-3 capability description.** Checked
-against the published ISO 17978-3 ed.1 OpenAPI specification (`openapi-specification-1.1.0-rc1`,
-2026-10-11): SOVD's own "capability description" is a dynamically-served, per-resource
-OpenAPI document (`GET /{entity-path}/docs`), not a static flat descriptor — a different
-kind of artifact, not just a different version number. Where concepts do overlap (e.g.
-SOVD's `Fault` resource vs. this document's `dtcs`), the field-level vocabulary still
-diverges (SOVD: `fault_name` + integer 1–4 severity; this document: `description` + EDS's
-own UDS-derived severity enum). Treat `sovd_cda.json` as a useful, human/tool-readable
+**This is not a conformant ASAM SOVD / ISO 17978-3 capability description.** In ISO 17978-3
+(clause 6.3) a capability description is an OpenAPI description of a SOVD server's API:
+online (per entity or resource) or offline (one static document for a whole vehicle or
+server). It is not an inventory of one ECU's diagnostics, which is what this file is. Where
+concepts do overlap (e.g. SOVD's `Fault` resource vs. this document's `dtcs`), the
+field-level vocabulary still diverges (SOVD: `fault_name` + an integer severity, lower =
+more severe, for a classic ECU the ODX level; this document: `description` + EDS's own
+UDS-derived severity enum). Treat `sovd_cda.json` as a useful, human/tool-readable
 diagnostic inventory — not as a SOVD REST API implementation or a claim of standard
 conformance.
 

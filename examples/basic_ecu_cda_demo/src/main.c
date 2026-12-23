@@ -135,7 +135,12 @@ static void on_isotp_rx_complete(
     s_req.length  = (uint16_t)length;
     s_resp.length = 0U;
 
-    (void)uds_server_process_request(srv, &s_req, &s_resp);
+    /* [EDS#793] A functional request (ISO 15765-4, GEN_CAN_FUNCTIONAL_RX_ID) must not
+     * draw a negative response for what this ECU does not support: take the
+     * addressing from the ISO-TP layer, which knows which ID the request came in on. */
+    uds_addressing_t addressing = UDS_ADDRESSING_PHYSICAL;
+    (void)isotp_get_rx_addressing(tp, &addressing);
+    (void)uds_server_process_request_ex(srv, &s_req, &s_resp, addressing);
 
     if (s_resp.length > 0U) {
         (void)isotp_transmit(tp, s_resp.data, s_resp.length);

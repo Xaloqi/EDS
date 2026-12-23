@@ -1819,16 +1819,15 @@ def build_sovd_cda(cfg):
     DTCs, routines and transport info, using SOVD-inspired field names.
 
     This is NOT a conformant ASAM SOVD / ISO 17978-3 "capability
-    description". Checked against the published ISO 17978-3 ed.1 OpenAPI
-    specification (openapi-specification-1.1.0-rc1, 2026-10-11): SOVD's own
-    capability description is a dynamically-served, per-resource OpenAPI
-    document (GET /{entity-path}/docs — see that spec's
-    capability-description/capability-description.yaml), not a static flat
-    descriptor — a different kind of artifact, not just a different
-    version. Where field-level concepts do overlap (e.g. SOVD's `Fault`
-    schema vs. this dict's `dtcs`), the vocabulary still diverges: SOVD's
-    Fault uses `fault_name` and an integer 1-4 FATAL..INFO severity scale,
-    this dict uses `description` and EDS's own UDS-derived severity enum.
+    description". In ISO 17978-3 (clause 6.3, Table 21) a capability
+    description is an OpenAPI description of a SOVD server's API (online,
+    served per entity or resource, or offline, one static document for a
+    whole vehicle or server), not an inventory of one ECU's diagnostics.
+    Where field-level concepts do overlap (e.g. SOVD's `Fault` schema vs.
+    this dict's `dtcs`), the vocabulary still diverges: SOVD's Fault uses
+    `fault_name` and an integer severity (lower = more severe; for a classic
+    ECU it resembles the ODX level), this dict uses `description` and EDS's
+    own UDS-derived severity enum.
     See xaloqi-knowledge campaigns/2026-10-11-sovd-cda-vs-iso-17978-3.md for
     the full comparison. Do not describe this output as "OpenSOVD" or
     "ISO 17978-3" anywhere public — see README.md's SOVD CDA row.

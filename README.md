@@ -347,6 +347,8 @@ configuration descriptor, not an ASAM SOVD or ISO 17978 artifact.
 
 ### A real SOVD tester, not just our own — a reference target for the OpenSOVD/CDA ecosystem
 
+An EDS ECU is a UDS (ISO 14229-1) component that a SOVD server's classic diagnostic adapter maps as ISO 17978-3 clause 8 describes; shown with the Eclipse OpenSOVD CDA.
+
 The independent conformance vectors above check protocol mechanics against
 known-good byte sequences. This checks something different: does EDS
 actually interoperate with somebody else's real, independent implementation
