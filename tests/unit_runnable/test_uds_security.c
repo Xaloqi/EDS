@@ -675,6 +675,27 @@ ZTEST(test_uds_security_send_key, test_wrong_key_increments_counter)
 }
 
 /**
+ * [EDS#811] A key of the wrong length: the same NRC source as a wrong key
+ * (ERR_SEC_INVALID_KEY, NRC 0x35), counted as a failed attempt, seed consumed.
+ * The timing is not equalised and the test does not claim it is.
+ */
+ZTEST(test_uds_security_send_key, test_wrong_length_key_is_invalid_key_counted_seed_consumed)
+{
+    uds_security_ctx_t ctx;
+    zassert_equal(default_sec_init(&ctx), UDS_STATUS_OK, "init failed");
+    uint8_t seed[UDS_SECURITY_SEED_LEN]; uint8_t seed_len;
+    do_seed_request(&ctx, seed, &seed_len);
+    zassert_true(ctx.seed_pending, "seed must be pending");
+
+    uint8_t key[UDS_SECURITY_KEY_LEN] = { 0U, 0U, 0U, 0U };
+    zassert_equal(uds_security_send_key(&ctx, UDS_SEC_LEVEL_1_KEY, key,
+                                        (uint8_t)(UDS_SECURITY_KEY_LEN - 1U)),
+                  UDS_STATUS_ERR_SEC_INVALID_KEY, "wrong length is an invalid key");
+    zassert_equal(ctx.failed_attempts, 1U, "counted as a failed attempt");
+    zassert_false(ctx.seed_pending, "seed consumed");
+}
+
+/**
  * TC-SEC-KEY-006: 3 wrong keys → lockout engaged.
  *
  * Validates REQ from uds_security_cfg_t.max_attempts (= 3).
@@ -813,6 +834,23 @@ ZTEST(test_uds_security_is_unlocked, test_initially_locked)
     zassert_equal(uds_security_is_unlocked(&ctx, UDS_SEC_LEVEL_1_SEED, &unlocked),
                   UDS_STATUS_OK, "is_unlocked must succeed");
     zassert_false(unlocked, "Level must be locked initially");
+}
+
+/**
+ * Guards of uds_security_is_unlocked(): NULL arguments and an uninitialised context.
+ */
+ZTEST(test_uds_security_is_unlocked, test_guards)
+{
+    uds_security_ctx_t ctx;
+    bool unlocked = true;
+
+    (void)memset(&ctx, 0, sizeof(ctx));
+    zassert_equal(uds_security_is_unlocked(NULL, UDS_SEC_LEVEL_1_SEED, &unlocked),
+                  UDS_STATUS_ERR_NULL_PTR, "NULL ctx");
+    zassert_equal(uds_security_is_unlocked(&ctx, UDS_SEC_LEVEL_1_SEED, NULL),
+                  UDS_STATUS_ERR_NULL_PTR, "NULL out");
+    zassert_equal(uds_security_is_unlocked(&ctx, UDS_SEC_LEVEL_1_SEED, &unlocked),
+                  UDS_STATUS_ERR_NOT_INITIALIZED, "uninitialised ctx");
 }
 
 /**
@@ -958,7 +996,9 @@ extern void test_uds_security_send_key__test_null_key(void);
 extern void test_uds_security_send_key__test_key_without_seed(void);
 extern void test_uds_security_send_key__test_correct_key_unlocks(void);
 extern void test_uds_security_send_key__test_wrong_key_increments_counter(void);
+extern void test_uds_security_send_key__test_wrong_length_key_is_invalid_key_counted_seed_consumed(void);
 extern void test_uds_security_send_key__test_lockout_after_max_attempts(void);
+extern void test_uds_security_is_unlocked__test_guards(void);
 extern void test_uds_security_send_key__test_send_key_during_lockout_is_sequence_error(void);
 extern void test_uds_security_send_key__test_wrong_level_key_consumed_as_failed_attempt(void);
 extern void test_uds_security_send_key__test_wrong_level_triggers_lockout(void);
@@ -995,7 +1035,9 @@ void run_all_tests(void)
     RUN_TEST(test_uds_security_send_key__test_key_without_seed);
     RUN_TEST(test_uds_security_send_key__test_correct_key_unlocks);
     RUN_TEST(test_uds_security_send_key__test_wrong_key_increments_counter);
+    RUN_TEST(test_uds_security_send_key__test_wrong_length_key_is_invalid_key_counted_seed_consumed);
     RUN_TEST(test_uds_security_send_key__test_lockout_after_max_attempts);
+    RUN_TEST(test_uds_security_is_unlocked__test_guards);
     RUN_TEST(test_uds_security_send_key__test_send_key_during_lockout_is_sequence_error);
     RUN_TEST(test_uds_security_send_key__test_wrong_level_key_consumed_as_failed_attempt);
     RUN_TEST(test_uds_security_send_key__test_wrong_level_triggers_lockout);

@@ -105,10 +105,12 @@ conflated:
 not 0x13** (#475). A sendKey carrying one or more key bytes, but not exactly
 `UDS_SECURITY_KEY_LEN` (4), is answered NRC 0x35 invalidKey. The standard's
 general length handling would give 0x13 incorrectMessageLengthOrInvalidFormat.
-EDS keeps 0x35 on purpose, as it has since v1.7.0: a distinct NRC would tell an
-attacker the expected key length. The length mismatch also runs the same
-constant-time comparison as a real key check (`core/uds_security.c`), so timing
-does not reveal it either. It is treated as a failed attempt in every respect:
+EDS keeps 0x35 on purpose, as it has since v1.7.0: the answer is the same as for
+a wrong key of the right length. (The length itself is not a secret: it is 4, as
+stated here.) The length mismatch is answered
+without running the key derivation and comparison, so its timing is *not*
+equalised with a real key check; the key length (4) is public in this document,
+so the timing reveals nothing secret. It is treated as a failed attempt in every respect:
 it consumes the seed, counts toward `UDS_SECURITY_MAX_ATTEMPTS`, and the attempt
 that reaches the limit answers 0x36. Keys longer than 255 bytes are included
 (#478). A sendKey with *no* key bytes still answers 0x13, since there is no
