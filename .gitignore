@@ -51,6 +51,7 @@
 # =============================================================================
 build_test/
 build_test_host/
+build_mutation/
 build/
 .west/
 __pycache__/

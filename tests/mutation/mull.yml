@@ -1,0 +1,15 @@
+# Mull configuration for the weekly mutation job (#359).
+# scripts/mutation_run.sh copies this file into the build directory, adds
+# compilationDatabasePath, and points MULL_CONFIG at the copy: the compiler
+# plugin, mull-runner and mull-reporter all read the same file.
+#
+# Slice: the three modules of the EDS#197 architecture note's shared-state
+# core. Widening the slice is a separate change, after the first floor
+# (scoping note 2026-12-21 §5).
+mutators:
+  - cxx_all
+includePaths:
+  - '.*/core/uds_server\.c$'
+  - '.*/core/uds_session\.c$'
+  - '.*/core/uds_security\.c$'
+quiet: true

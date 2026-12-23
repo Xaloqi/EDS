@@ -1,0 +1,80 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Weekly mutation testing of the host unit suite on a 3-file slice (#359):
+# core/uds_server.c, core/uds_session.c, core/uds_security.c.
+#
+# scripts/mutation_run.sh builds tests/CMakeLists.txt with clang and the Mull IR plugin, runs
+# mull-runner on every CTest executable into one SQLite database, and scripts/mutation_report.py
+# merges each mutant's rows (killed when any executable kills it) and sorts the mutants into the
+# ADR-005 outcomes: killed, survived, equivalent (listed by hand in tests/mutation/
+# equivalent.tsv), not-covered, not-executed. The score and the counts go to the job summary
+# and test-outcomes.json, never into the job name (run-018). The floor is in
+# tests/mutation/floor.tsv; with none declared the job is BLOCKED.
+#
+# Weekly plus manual, not per-PR: one full run takes hours. Mull and clang come from the
+# GitHub runner and Mull's own release .deb files, pinned by version and sha256; nothing paid,
+# no keys. A missing tool is BLOCKED (exit 2), never green.
+#
+# Test tree: the public checkout (harness/ and the commercial overlay are not used).
+#
+# GitHub disables scheduled workflows after 60 days with no repository activity: re-enable
+# with `gh workflow enable mutation-weekly.yml`.
+name: mutation weekly
+on:
+  schedule:
+    - cron: "41 2 * * 6"   # Saturdays 02:41 UTC, off the hour, away from the Monday Zephyr job
+  workflow_dispatch:
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+env:
+  MULL_VERSION: "0.39.2"
+  LLVM_VERSION: "18"
+  MULL_DEB: Mull-0.39.2-ubuntu-amd64-24.04.deb
+  MULL_DEB_SHA256: a947949d8fe23764e3e202986b1b02378ca5100fb4dbce07788c289996f67b71
+  MULL_PLUGIN_DEB: Mull-18-0.39.2-LLVM-18.1.3-ubuntu-amd64-24.04.deb
+  MULL_PLUGIN_DEB_SHA256: f092d008f9bb3ad2b642d265ca8f5f3e115dd3b85d8c872ddd4a481a1bde5893
+jobs:
+  mutation-testing-core:
+    name: "Mutation testing — core slice (Mull)"
+    # 24.04: its clang-18 matches the Mull plugin package for LLVM 18.1.3.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install clang, cmake and Mull
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends "clang-$LLVM_VERSION" cmake python3 python3-pip
+          mkdir -p "$RUNNER_TEMP/mull" && cd "$RUNNER_TEMP/mull"
+          base="https://github.com/mull-project/mull/releases/download/$MULL_VERSION"
+          curl -fsSLO "$base/$MULL_DEB"
+          curl -fsSLO "$base/$MULL_PLUGIN_DEB"
+          printf '%s  %s\n%s  %s\n' "$MULL_DEB_SHA256" "$MULL_DEB" \
+            "$MULL_PLUGIN_DEB_SHA256" "$MULL_PLUGIN_DEB" | sha256sum -c -
+          sudo apt-get install -y "./$MULL_DEB" "./$MULL_PLUGIN_DEB"
+
+      - name: Install Python dependencies
+        run: pip install pyyaml jinja2
+
+      - name: Self-test the report script
+        run: python3 scripts/mutation_report.py --self-test
+
+      - name: Run Mull on the slice
+        run: bash scripts/mutation_run.sh "$RUNNER_TEMP/mutation"
+
+      - name: Upload the mutation report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mutation-report
+          path: |
+            ${{ runner.temp }}/mutation/report/eds_mutation.sqlite
+            ${{ runner.temp }}/mutation/test-outcomes.json
+            ${{ runner.temp }}/mutation/survivors.tsv
+            ${{ runner.temp }}/mutation/runner.tsv
+            ${{ runner.temp }}/mutation/*.log
+          if-no-files-found: warn

@@ -8,12 +8,14 @@
 #            without a reason in the commit
 # Every measured file needs a row. Ratchet rows were first written from the
 # CI measurement of EDS main f0e15d8: CI run 51292696127, ubuntu-22.04,
-# gcc 11, lcov 1.14 (the gate-only first commit of the EDS#795 PR).
+# gcc 11, lcov 1.14 (the gate-only first commit of the EDS#795 PR). Raised to
+# the CI measurement of EDS main 81b1513 (EDS#795 merged): CI run 51299411884,
+# job "Unit test coverage gate", same runner and tools.
 # path	kind	min_line_pct	note
 */generated/did_safety_*	hard	95.0	generated safety wrappers
 config/dtc_mirror.c	hard	90.0	DTC NVM mirror
 core/uds_safety.c	hard	95.0	safety module
-config/did_database.c	ratchet	92.6	
+config/did_database.c	ratchet	95.1	
 config/dtc_data_store.c	ratchet	90.7	
 config/dtc_data_store.h	ratchet	23.0	
 config/dtc_database.c	ratchet	94.0	
@@ -28,7 +30,7 @@ core/uds_core_dids.c	ratchet	92.0
 core/uds_exec.c	ratchet	97.7	
 core/uds_io_control.c	ratchet	100.0	
 core/uds_periodic.c	ratchet	94.9	
-core/uds_security.c	ratchet	90.3	
+core/uds_security.c	ratchet	91.3	
 core/uds_security_algo.c	ratchet	94.0	
 core/uds_security_nvm.c	ratchet	90.1	
 core/uds_server.c	ratchet	89.5	

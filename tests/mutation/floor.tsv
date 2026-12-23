@@ -1,0 +1,17 @@
+# Floor for the weekly mutation job (#359), checked by scripts/mutation_report.py.
+# ADR-005 rule 3: declared after the first full run on the slice, never before;
+# with no floor the job reports BLOCKED.
+#   score_min     minimum killed / (killed + survived), percent
+#   executed_min  minimum mutants executed (killed + survived + equivalent)
+# key	value	note
+# Declared 2026-12-23 from the first full run on the slice: EDS main 81b1513's
+# sources and tests, CI run 51303403322 of this workflow on the #359 branch
+# (ubuntu-24.04, Mull 0.39.2, clang 18.1.3, cxx_all): 483 killed, 84 survived,
+# 15 equivalent, 10 not-covered, 0 not-executed; score 483 / 567 = 85.2 %,
+# 582 executed. Run 51304079474, with this file, repeated it: PASS.
+# score_min is the measurement floored to 0.1: raise it when tests kill more,
+# lower it only with the reason in the commit. executed_min is 95 % of 582: it
+# catches a run that silently mutates much less, without blocking an
+# ordinary edit to the slice; re-derive it when the slice changes.
+score_min	85.1	measured 85.2 % at 81b1513
+executed_min	552	95 % of 582 at 81b1513
