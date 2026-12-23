@@ -1012,6 +1012,123 @@ ZTEST(test_safety_integrity, test_self_test_passes)
 }
 
 /* =========================================================================
+ * Test suite: guards the suites above did not reach [EDS#795]
+ *
+ * Added with the CI coverage gate: core/uds_safety.c has a hard 95 % line
+ * threshold. The "not initialised" guards of the module itself need a fresh
+ * process and are in test_uds_safety_preinit.c.
+ * ========================================================================= */
+
+ZTEST_SUITE(test_safety_guards, NULL, NULL, NULL, NULL, NULL);
+
+/**
+ * TC-SAFE-GRD-001 [EDS#795]: a session context that was never initialised is
+ * refused before its session is read. [REQ-SAFE-002]
+ */
+ZTEST(test_safety_guards, test_session_ctx_not_initialized)
+{
+    uds_session_ctx_t sess;
+
+    safety_fresh_init();
+    memset(&sess, 0, sizeof(sess));                     /* initialized == false */
+    zassert_equal(uds_safety_validate_session(&sess, UDS_SESSION_DEFAULT),
+                  UDS_STATUS_ERR_NOT_INITIALIZED, "uninitialised session context");
+    zassert_equal(uds_safety_get_ctx()->session_check_violations, 1U, "counted");
+}
+
+/**
+ * TC-SAFE-GRD-002 [EDS#795]: a required session with no ordinal (not one of
+ * the four session types) is invalid, never "met". [REQ-SAFE-002]
+ */
+ZTEST(test_safety_guards, test_unknown_required_session_is_invalid)
+{
+    uds_session_ctx_t sess;
+
+    safety_fresh_init();
+    memset(&sess, 0, sizeof(sess));
+    uds_session_init(&sess, 5000U);
+    zassert_equal(uds_safety_validate_session(&sess, (uds_session_type_t)0x7FU),
+                  UDS_STATUS_ERR_SESSION_INVALID, "no ordinal for 0x7F");
+    zassert_equal(uds_safety_get_ctx()->session_check_violations, 1U, "counted");
+}
+
+/**
+ * TC-SAFE-GRD-003 [EDS#795]: check_service_in_session() with no session
+ * context. [REQ-SAFE-004]
+ */
+ZTEST(test_safety_guards, test_service_in_session_null_ctx)
+{
+    safety_fresh_init();
+    zassert_equal(uds_safety_check_service_in_session(NULL, 0x10U),
+                  UDS_STATUS_ERR_NULL_PTR, "NULL session context");
+    zassert_equal(uds_safety_get_ctx()->null_check_violations, 1U, "counted");
+}
+
+/**
+ * TC-SAFE-GRD-004 [EDS#795]: each SID in the table has its minimum session:
+ * 0x10, 0x11, 0x22 and 0x3E in DEFAULT; 0x27 and 0x2E only from EXTENDED.
+ */
+ZTEST(test_safety_guards, test_service_in_session_every_listed_sid)
+{
+    static const uint8_t any_session[] = { 0x10U, 0x11U, 0x22U, 0x3EU };
+    static const uint8_t extended_only[] = { 0x27U, 0x2EU };
+    uds_session_ctx_t sess;
+    uint8_t i;
+
+    safety_fresh_init();
+    memset(&sess, 0, sizeof(sess));
+    uds_session_init(&sess, 5000U);
+    for (i = 0U; i < (uint8_t)sizeof(any_session); i++) {
+        zassert_equal(uds_safety_check_service_in_session(&sess, any_session[i]),
+                      UDS_STATUS_OK, "allowed in DEFAULT");
+    }
+    for (i = 0U; i < (uint8_t)sizeof(extended_only); i++) {
+        zassert_equal(uds_safety_check_service_in_session(&sess, extended_only[i]),
+                      UDS_STATUS_ERR_SESSION_INVALID, "not in DEFAULT");
+    }
+    zassert_equal(uds_session_transition(&sess, UDS_SESSION_EXTENDED), UDS_STATUS_OK, "");
+    for (i = 0U; i < (uint8_t)sizeof(extended_only); i++) {
+        zassert_equal(uds_safety_check_service_in_session(&sess, extended_only[i]),
+                      UDS_STATUS_OK, "allowed in EXTENDED");
+    }
+}
+
+/**
+ * TC-SAFE-GRD-005 [EDS#795]: a DID that needs a security level, checked
+ * against a security context that was never initialised: the query error is
+ * returned and counted, not read as "locked" or "unlocked". [REQ-SAFE-003]
+ */
+ZTEST(test_safety_guards, test_did_access_security_ctx_not_initialized)
+{
+    uds_session_ctx_t  sess;
+    uds_security_ctx_t sec;
+    uds_security_ctx_t sec_uninit;
+    const did_entry_t *entry = NULL;
+
+    full_stack_init(&sess, &sec);
+    uds_session_transition(&sess, UDS_SESSION_EXTENDED);
+    zassert_equal(uds_safety_find_did(0xF187U, &entry), UDS_STATUS_OK, "F187 registered");
+    uds_safety_reset_counters();
+    memset(&sec_uninit, 0, sizeof(sec_uninit));         /* initialized == false */
+    zassert_equal(uds_safety_validate_did_access(entry, &sess, &sec_uninit,
+                                                 UDS_SAFETY_ACCESS_WRITE),
+                  UDS_STATUS_ERR_NOT_INITIALIZED, "query error passed through");
+    zassert_equal(uds_safety_get_ctx()->security_check_violations, 1U, "counted");
+}
+
+/**
+ * TC-SAFE-GRD-006 [EDS#795]: check_write_data_length() with no entry.
+ * [REQ-SAFE-004]
+ */
+ZTEST(test_safety_guards, test_write_data_length_null_entry)
+{
+    safety_fresh_init();
+    zassert_equal(uds_safety_check_write_data_length(NULL, 1U),
+                  UDS_STATUS_ERR_NULL_PTR, "NULL entry");
+    zassert_equal(uds_safety_get_ctx()->null_check_violations, 1U, "counted");
+}
+
+/* =========================================================================
  * AUTO-GENERATED: run_all_tests — wires ZTEST functions into Unity runner
  * ========================================================================= */
 
@@ -1112,4 +1229,10 @@ void run_all_tests(void)
     RUN_TEST(test_safety_dtc_mask__test_subset_of_mask_ok);
     RUN_TEST(test_safety_integrity__test_verify_did_database_ok);
     RUN_TEST(test_safety_integrity__test_self_test_passes);
+    RUN_TEST(test_safety_guards__test_session_ctx_not_initialized);
+    RUN_TEST(test_safety_guards__test_unknown_required_session_is_invalid);
+    RUN_TEST(test_safety_guards__test_service_in_session_null_ctx);
+    RUN_TEST(test_safety_guards__test_service_in_session_every_listed_sid);
+    RUN_TEST(test_safety_guards__test_did_access_security_ctx_not_initialized);
+    RUN_TEST(test_safety_guards__test_write_data_length_null_entry);
 }

@@ -370,8 +370,8 @@ jobs:
         run: |
           result=$(bash build_tests.sh 2>&1 | tail -3)
           echo "$result"
-          echo "$result" | grep -q "77 passed, 0 failed" || \
-            (echo "ERROR: Expected '77 passed, 0 failed'" && exit 1)
+          echo "$result" | grep -q "78 passed, 0 failed" || \
+            (echo "ERROR: Expected '78 passed, 0 failed'" && exit 1)
 
       # [#119] Prose-side counterpart of the step above. The step above keeps
       # this workflow honest about the module count; nothing used to keep the
@@ -689,6 +689,53 @@ jobs:
         with:
           name: sanitizer-run-log
           path: sanitizer_run.log
+
+  # ── Job 1c2: Line-coverage gate (EDS#795) ─────────────────────────────────
+  #
+  # build_tests.sh --coverage builds the host suite with gcov, makes the lcov
+  # report and checks every source file against tests/coverage_thresholds.tsv
+  # (scripts/check_coverage.py): hard thresholds for core/uds_safety.c (95 %),
+  # the generated did_safety_* wrappers (95 %) and config/dtc_mirror.c (90 %),
+  # a ratchet for every other file. Before EDS#795 nothing ran --coverage, and
+  # without lcov the script skipped its own check and exited 0. A missing lcov
+  # or genhtml is now BLOCKED (exit 2), and the step below asserts the tools
+  # are there before the run, so the job can't go green without measuring.
+  # The table goes to the job summary; the HTML report is an artifact.
+  coverage-gate:
+    name: "Unit test coverage gate"
+    runs-on: ubuntu-22.04
+    if: github.event_name != 'schedule'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends gcc lcov python3 python3-pip
+
+      - name: Verify lcov and genhtml are installed
+        run: |
+          lcov --version || { echo "BLOCKED: lcov not installed"; exit 2; }
+          genhtml --version || { echo "BLOCKED: genhtml not installed"; exit 2; }
+
+      - name: Install Python dependencies
+        run: pip install pyyaml jinja2
+
+      - name: Self-test the coverage gate
+        run: python3 scripts/check_coverage.py --self-test
+
+      - name: Build, run and check line coverage
+        run: bash build_tests.sh --coverage
+
+      - name: Upload the coverage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-test-coverage
+          path: |
+            build_test_host/coverage/html
+            build_test_host/coverage/filtered.info
+          if-no-files-found: warn
 
   # ── Job 1d: ThreadSanitizer, two real threads (EDS#197 J1) ────────────────
   #

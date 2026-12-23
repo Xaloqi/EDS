@@ -219,14 +219,14 @@ embedded-diagnostics-suite/
 │   └── ...                     # + 8 more (DoIP, FreeRTOS, SafeBoot, sensor, robot variants)
 │
 ├── tests/
-│   ├── unit_runnable/          # Canonical Unity unit tests (77 modules)
+│   ├── unit_runnable/          # Canonical Unity unit tests (78 modules)
 │   ├── runner/                 # Shared Unity test-main scaffolding — build_tests.sh
 │   │                           # and tests/CMakeLists.txt each link one module's
 │   │                           # object against libeds_testable.a (built once) + this
 │   ├── mocks/                  # Zephyr port mock + NVM mock for host builds
 │   └── CMakeLists.txt          # CTest path — mirrors build_tests.sh's source list
 │
-├── build_tests.sh              # Runs all 77 unit test modules (repo root, not scripts/)
+├── build_tests.sh              # Runs all 78 unit test modules (repo root, not scripts/)
 ├── build_harness.sh            # Runs all 68 harness tests (repo root, not scripts/;
 │                                # Professional tier — harness/ sources are gitignored)
 └── run_python_tests.sh         # Canonical entrypoint for the whole Python suite —
@@ -699,6 +699,7 @@ on a pull request:
 | `unit-tests` | Unit Tests |
 | `cmake-ctest-build` | CMake/CTest Build (parity with build_tests.sh) |
 | `sanitizers` | Sanitizers — ASan + UBSan (host unit tests) |
+| `coverage-gate` | Unit test coverage gate |
 | `integration-tests` | Integration Tests (generated, simulator mode) |
 | `static-analysis` | Static Analysis + MISRA C:2012 (zero open violations) |
 | `zephyr-native` | Zephyr Build — native_sim |

@@ -1,7 +1,7 @@
 # Testing Strategy — Xaloqi EDS
 
 **Version:** v1.36.0  
-**Status:** 77/77 unit test modules passing. All CI jobs green — the count is
+**Status:** 78/78 unit test modules passing. All CI jobs green — the count is
 deliberately not restated here, because a hand-maintained one has now drifted
 twice (#97, then again while this line read "25"); `.github/workflows/ci.yml`'s
 `jobs:` block is the count. 68/68 harness tests passing — **Professional tier
@@ -183,7 +183,7 @@ Integration Tests (Python ISO-TP/UDS simulation)
 Harness Tests (68 — GCC build + run on host)
               │
               ▼
-Unit Tests (77 modules — Unity on host)
+Unit Tests (78 modules — Unity on host)
 ```
 
 Each layer depends on the layer below it passing. CI runs all layers in sequence.
@@ -221,9 +221,9 @@ bash build_tests.sh
 # Expected: 55 passed, 0 failed
 ```
 
-### Coverage — 77 unit test modules
+### Coverage — 78 unit test modules
 
-**UDS Core (4 modules)**
+**UDS Core (5 modules)**
 
 | Module | Key test scenarios |
 |---|---|
@@ -231,6 +231,7 @@ bash build_tests.sh
 | `test_uds_session.c` | Session switching, P3 timeout, TesterPresent keep-alive |
 | `test_uds_security.c` | AES-128-CMAC seed/key, failed attempt counter, delay timer |
 | `test_uds_safety.c` | `uds_safety_self_test()`, violation counter increment, `last_violation_code` |
+| `test_uds_safety_preinit.c` | `uds_safety` before `uds_safety_init()` and before the DID database: the not-initialised guards, an empty DID table (own process) |
 
 **UDS Services (17 modules — one per SID, 0x23/0x3D combined)**
 
@@ -688,7 +689,7 @@ All test layers run automatically in GitHub Actions on every push and pull reque
 ```
 push / PR
    │
-   ├── unit-tests          77 Unity modules via build_tests.sh
+   ├── unit-tests          78 Unity modules via build_tests.sh
    │                       + safety assertion checks (self-test, key gate, write security)
    │
    ├── cmake-ctest-build   The same modules via cmake -S tests + ctest
@@ -697,6 +698,9 @@ push / PR
    ├── sanitizers          The same modules via build_tests.sh --sanitize,
    │                       built and run under ASan + UBSan
    │                       + scripts/verify_sanitizer_gate.sh positive gate
+   │
+   ├── coverage-gate       The same modules via build_tests.sh --coverage (gcov + lcov)
+   │                       + per-file line-coverage gate (§12), BLOCKED without lcov
    │
    ├── integration-tests   Generated pytest suite, simulator mode
    │                       + zero dynamic allocation grep gate
@@ -778,20 +782,55 @@ Added in v1.6.0. Three stages:
 
 ---
 
-## 12. Coverage Targets
+## 12. Coverage Gate
 
-| Module | Target | Rationale |
+The CI job **Unit test coverage gate** (`coverage-gate` in
+`.github/workflows/ci.yml`) runs on every push and pull request:
+
+```bash
+sudo apt-get install lcov            # lcov + genhtml (CI: ubuntu-22.04 package)
+bash build_tests.sh --coverage
+```
+
+`--coverage` builds the host unit suite (`build_tests.sh`, the same modules as
+the `unit-tests` job) with `-fprofile-arcs -ftest-coverage`, runs it, collects
+the `.gcda` data with `lcov`, removes system headers, Unity and the test
+sources, and writes an HTML report with `genhtml`
+(`build_test_host/coverage/html/`). The job uploads that report and the lcov
+tracefile as the `unit-test-coverage` artifact. It then checks the line
+coverage of every measured source file (`core/`, `transport/`, `config/`,
+`platform/` and the `basic_ecu` generated files the suite links) against
+`tests/coverage_thresholds.tsv` with `scripts/check_coverage.py`, and writes
+the per-file table to the job summary.
+
+| Files | Kind | Minimum line coverage |
 |---|---|---|
-| Safety wrappers | 100% | EDS safety rule — every step must be exercised |
-| UDS Core | 90% | All service handlers + session/security FSMs |
-| ISO-TP transport | 85% | All frame types + timeout paths |
-| DoIP transport | 80% | Header encode/decode, dispatch, NACK paths |
-| Diagnostics databases | 90% | All lookup paths, hit and miss |
-| Generated code | 100% | Verified by testgen output tests |
-| Platform abstraction | 70% | Mock-based; hardware paths tested by HiL (planned) |
+| `core/uds_safety.c` | hard | 95 % |
+| generated `did_safety_*` wrappers | hard | 95 % |
+| `config/dtc_mirror.c` | hard | 90 % |
+| every other measured file | ratchet | the file's own measured coverage when its row was written (floored to 0.1) |
 
-Coverage measurement via `gcov` is enabled by the `-fprofile-arcs -ftest-coverage` CMake
-flags in the unit test build. Coverage reports are generated as a CI artifact.
+- A **hard** threshold does not move with the measurement.
+- A **ratchet** row may rise and never fall. `check_coverage.py <info> --update`
+  raises the rows to a new measurement and adds rows for new files. Lowering a
+  row needs a reason in the commit. The table's header states the commit its
+  rows were first measured at.
+- A measured file with no row fails, and so does a row that matches no file.
+- A run without `lcov` or `genhtml` is **BLOCKED** (exit 2) before anything is
+  built, never a pass (ADR-005). Before EDS#795, `--coverage` printed a warning
+  and exited 0, and no CI job ran it.
+
+The gate measures line coverage only. Branch coverage is in the HTML report
+but has no threshold. The numbers are the ones lcov computes on the CI runner;
+a local run with another gcc can count a few lines differently, so the CI job
+is the gate. Every figure is the line coverage measured on the host suite at a
+given commit. It does not say which behaviour is checked: mutation testing
+(#359) measures that.
+
+Some of the lines that stay uncovered in `core/uds_safety.c` are defensive
+branches no caller can reach (the self-test's own failure returns, a DID count
+above `UDS_MAX_DID_COUNT`, the default case of an internal switch). They stay
+in the code and in the count; nothing is excluded from the measurement.
 
 ---
 

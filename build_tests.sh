@@ -54,22 +54,31 @@
 #   bash build_tests.sh              # Build + run every test module
 #   bash build_tests.sh --verbose    # Show individual test output
 #   bash build_tests.sh --keep-bin   # Keep binaries in build_test_host/
-#   bash build_tests.sh --coverage   # Build with gcov + generate lcov HTML report
+#   bash build_tests.sh --coverage   # Build with gcov, lcov report + coverage gate
 #
-# [P2-4] COVERAGE:
+# [P2-4] [EDS#795] COVERAGE:
 #   Pass --coverage to compile with -fprofile-arcs -ftest-coverage,
 #   run all tests, collect .gcda data, then call lcov + genhtml to
-#   produce build_test_host/coverage/index.html.
+#   produce build_test_host/coverage/html/index.html and check every
+#   source file against tests/coverage_thresholds.tsv
+#   (scripts/check_coverage.py). CI runs this in the "Unit test coverage
+#   gate" job.
 #
-#   Safety-critical module minimum thresholds (enforced by --coverage):
-#     core/uds_safety.c         >= 95% line coverage
-#     generated/did_safety_*    >= 95% line coverage
-#     config/dtc_mirror.c       >= 90% line coverage
-#     All other modules         >= 80% line coverage
+#   Hard line-coverage thresholds (do not move with the measurement):
+#     core/uds_safety.c         >= 95%
+#     generated/did_safety_*    >= 95%
+#     config/dtc_mirror.c       >= 90%
+#   Every other file: a ratchet at its own measured coverage (the table
+#   states the commit). It may rise, never fall.
+#
+#   lcov and genhtml are required: without them the run is BLOCKED
+#   (exit 2) before anything is built, never a silent pass (ADR-005).
 #
 # EXIT CODES:
-#   0  All tests passed.
-#   1  One or more tests failed or failed to build.
+#   0  All tests passed (and, with --coverage, the coverage gate passed).
+#   1  One or more tests failed or failed to build, or a file is below
+#      its coverage threshold.
+#   2  --coverage without lcov/genhtml: BLOCKED, nothing measured.
 #
 # OUTPUT:
 #   Prints one line per test: PASS / FAIL / BUILD_FAIL
@@ -115,6 +124,18 @@ done
 if [[ $COVERAGE -eq 1 && $SANITIZE -eq 1 ]]; then
     echo "ERROR: --coverage and --sanitize cannot be combined."
     exit 1
+fi
+
+# [EDS#795] A coverage run without its tools measured nothing: BLOCKED, not
+# green (ADR-005). This used to print a WARN after the whole suite had run
+# and exit 0, so the thresholds below were never checked anywhere.
+if [[ $COVERAGE -eq 1 ]]; then
+    for tool in lcov genhtml; do
+        if ! command -v "$tool" >/dev/null 2>&1; then
+            echo "BLOCKED: --coverage needs ${tool}, which is not installed (apt install lcov)."
+            exit 2
+        fi
+    done
 fi
 
 # ---------------------------------------------------------------------------
@@ -383,6 +404,9 @@ TESTS=(
     test_uds_session
     test_uds_security
     test_uds_safety
+    # [EDS#795] uds_safety before init / before the DID database: needs a
+    # fresh process, so it is its own module.
+    test_uds_safety_preinit
     test_uds_server
     test_did_database
     test_dtc_database
@@ -1338,6 +1362,7 @@ fi
 # ---------------------------------------------------------------------------
 # [P2-4] Coverage report
 # ---------------------------------------------------------------------------
+COVERAGE_GATE_RC=0
 if [[ $COVERAGE -eq 1 ]]; then
     echo ""
     echo "================================================================"
@@ -1345,78 +1370,42 @@ if [[ $COVERAGE -eq 1 ]]; then
     echo "================================================================"
 
     # Collect coverage data from all .gcda files produced by running the tests.
+    # [EDS#795] No 2>/dev/null and no fallback: an lcov error fails the run.
     lcov \
         --capture \
         --directory "${BUILD_DIR}" \
         --output-file "${COVERAGE_DIR}/raw.info" \
         --rc lcov_branch_coverage=1 \
-        2>/dev/null || { echo "  WARN: lcov not installed — skipping HTML report."; COVERAGE=0; }
+        --quiet
 
-    if [[ $COVERAGE -eq 1 ]]; then
-        # Strip third-party and system headers; keep only EDS source.
-        lcov \
-            --remove "${COVERAGE_DIR}/raw.info" \
-                "/usr/*" \
-                "*/tests/*" \
-                "*/project/unity/*" \
-                "*/tests/runner/*" \
-                "*/tests/mocks/*" \
-            --output-file "${COVERAGE_DIR}/filtered.info" \
-            --rc lcov_branch_coverage=1 \
-            2>/dev/null
+    # Strip third-party and system headers; keep only EDS source.
+    lcov \
+        --remove "${COVERAGE_DIR}/raw.info" \
+            "/usr/*" \
+            "*/tests/*" \
+            "*/project/unity/*" \
+            "*/tests/runner/*" \
+            "*/tests/mocks/*" \
+        --output-file "${COVERAGE_DIR}/filtered.info" \
+        --rc lcov_branch_coverage=1 \
+        --quiet
 
-        # Generate HTML report.
-        genhtml \
-            "${COVERAGE_DIR}/filtered.info" \
-            --output-directory "${COVERAGE_DIR}/html" \
-            --title "EDS Unit Test Coverage" \
-            --legend \
-            --branch-coverage \
-            --rc lcov_branch_coverage=1 \
-            2>/dev/null
+    genhtml \
+        "${COVERAGE_DIR}/filtered.info" \
+        --output-directory "${COVERAGE_DIR}/html" \
+        --title "EDS Unit Test Coverage" \
+        --legend \
+        --branch-coverage \
+        --rc lcov_branch_coverage=1 \
+        --quiet
+    lcov --summary "${COVERAGE_DIR}/filtered.info" --rc lcov_branch_coverage=1
+    echo "  HTML report: ${COVERAGE_DIR}/html/index.html"
+    echo ""
 
-        echo "  HTML report: ${COVERAGE_DIR}/html/index.html"
-
-        # [P2-4] Safety-critical module threshold check.
-        # Extract line coverage % for key modules and fail if below threshold.
-        python3 - "${COVERAGE_DIR}/filtered.info" << 'PYCHECK'
-import sys, re
-info_file = sys.argv[1]
-thresholds = {
-    "uds_safety.c":          95.0,
-    "did_safety_wrappers.c": 95.0,
-    "dtc_mirror.c":          90.0,
-}
-default_threshold = 80.0
-coverage = {}   # filename -> (hit, total)
-current = None
-with open(info_file) as f:
-    for line in f:
-        if line.startswith("SF:"):
-            current = line[3:].strip().split("/")[-1]
-        elif line.startswith("LH:") and current:
-            coverage.setdefault(current, [0, 0])[0] = int(line[3:])
-        elif line.startswith("LF:") and current:
-            coverage.setdefault(current, [0, 0])[1] = int(line[3:])
-fail = False
-for fname, (hit, total) in sorted(coverage.items()):
-    if total == 0:
-        continue
-    pct = 100.0 * hit / total
-    threshold = thresholds.get(fname, default_threshold)
-    status = "OK " if pct >= threshold else "LOW"
-    print(f"  {status}  {fname:<40s}  {pct:5.1f}%  (threshold {threshold:.0f}%)")
-    if pct < threshold:
-        fail = True
-if fail:
-    print("")
-    print("FAIL: One or more modules below coverage threshold.")
-    sys.exit(1)
-else:
-    print("")
-    print("PASS: All modules meet coverage thresholds.")
-PYCHECK
-    fi
+    # [EDS#795] Per-file gate: hard thresholds for the three safety modules,
+    # a ratchet for every other file (tests/coverage_thresholds.tsv).
+    python3 "${ROOT}/scripts/check_coverage.py" "${COVERAGE_DIR}/filtered.info" \
+        && COVERAGE_GATE_RC=0 || COVERAGE_GATE_RC=$?
 fi
 
 # ---------------------------------------------------------------------------
@@ -1441,5 +1430,11 @@ echo "  === Unit Test Cases: ${CASES_RUN} run, ${CASES_FAILED} failed ==="
 echo "  === Unit Test Summary: ${PASS} passed, ${FAIL} failed ==="
 echo "================================================================"
 echo ""
+
+if [[ $COVERAGE_GATE_RC -ne 0 ]]; then
+    echo "  === Coverage gate: FAIL (exit ${COVERAGE_GATE_RC}, see the table above) ==="
+    echo ""
+    exit "${COVERAGE_GATE_RC}"
+fi
 
 [[ $FAIL -eq 0 && $ZERO_CASE_FAIL -eq 0 ]]

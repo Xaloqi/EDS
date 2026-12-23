@@ -527,6 +527,64 @@ ZTEST(test_uds_security_seed, test_other_seed_failure_is_conditions_not_correct)
                   "A seed the server cannot produce must stay NRC 0x22");
 }
 
+/** Seed whose only non-zero byte is the first one. */
+static uds_status_t stub_seed_first_byte_only(
+    uint8_t  security_level,
+    uint8_t *seed_buf,
+    uint8_t  seed_buf_len,
+    uint8_t *out_seed_len)
+{
+    (void)security_level;
+    memset(seed_buf, 0, seed_buf_len);
+    seed_buf[0] = 0x5AU;
+    *out_seed_len = (uint8_t)UDS_SECURITY_SEED_LEN;
+    return UDS_STATUS_OK;
+}
+
+/*
+ * [EDS#795] [SEC-ENTROPY-01] The all-zero check reads every seed byte, the
+ * first one included: 5A 00 .. 00 is a usable seed, not a broken RNG. A scan
+ * that started at byte 1 refused it (mutant that survived the scoping sample).
+ */
+ZTEST(test_uds_security_seed, test_seed_nonzero_only_in_first_byte_is_accepted)
+{
+    uds_security_ctx_t ctx;
+    static const uds_security_cfg_t k_cfg = {
+        .max_attempts     = 3U,
+        .lockout_ms       = 100U,
+        .key_validate_cb  = test_key_validate,
+        .seed_generate_cb = stub_seed_first_byte_only,
+    };
+    uint8_t seed[UDS_SECURITY_SEED_LEN];
+    uint8_t seed_len = 0U;
+
+    memset(&ctx, 0, sizeof(ctx));
+    zassert_equal(uds_security_init(&ctx, &k_cfg), UDS_STATUS_OK, "init failed");
+    zassert_equal(do_seed_request(&ctx, seed, &seed_len), UDS_STATUS_OK,
+                  "5A 00 .. 00 is not an all-zero seed");
+    zassert_equal(seed[0], 0x5AU, "seed returned as generated");
+    zassert_true(ctx.seed_pending, "a key is now expected");
+}
+
+/*
+ * [EDS#795] An even sub-function is sendKey: request_seed refuses it before
+ * any seed is generated. A level check that always said "seed level" handed
+ * out a seed for 27 02 (mutant that survived the scoping sample).
+ */
+ZTEST(test_uds_security_seed, test_key_level_is_not_a_seed_request)
+{
+    uds_security_ctx_t ctx;
+    uint8_t seed[UDS_SECURITY_SEED_LEN] = { 0 };
+    uint8_t seed_len = 0U;
+
+    zassert_equal(default_sec_init(&ctx), UDS_STATUS_OK, "init failed");
+    zassert_equal(uds_security_request_seed(&ctx, UDS_SEC_LEVEL_1_KEY, seed,
+                                            UDS_SECURITY_SEED_LEN, &seed_len),
+                  UDS_STATUS_ERR_INVALID_PARAM, "27 02 is not a seed request");
+    zassert_false(ctx.seed_pending, "no seed pending");
+    zassert_equal(seed_len, 0U, "no seed returned");
+}
+
 /* =========================================================================
  * Test suite: uds_security_send_key
  * ========================================================================= */
@@ -930,6 +988,8 @@ void run_all_tests(void)
     RUN_TEST(test_uds_security_seed__test_lockout_blocks_seed_request);
     RUN_TEST(test_uds_security_seed__test_unsupported_level_is_subfunction_not_sup);
     RUN_TEST(test_uds_security_seed__test_other_seed_failure_is_conditions_not_correct);
+    RUN_TEST(test_uds_security_seed__test_seed_nonzero_only_in_first_byte_is_accepted);
+    RUN_TEST(test_uds_security_seed__test_key_level_is_not_a_seed_request);
     RUN_TEST(test_uds_security_send_key__test_null_ctx);
     RUN_TEST(test_uds_security_send_key__test_null_key);
     RUN_TEST(test_uds_security_send_key__test_key_without_seed);
