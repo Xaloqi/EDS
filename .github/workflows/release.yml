@@ -40,3 +40,32 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/ci_publish_release.sh "${GITHUB_REF_NAME}"
+
+  # SPDX documents of the two reference builds (`west spdx`), attached to the
+  # Release. A separate job: it needs the Zephyr SDK and a west workspace, which
+  # the Release object itself does not, so a failure here never withholds the
+  # Release. The same script runs on every CI run (zephyr-stm32), so a broken
+  # SPDX build shows up on the PR, not on a tag.
+  spdx:
+    needs: release
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-22.04
+    env:
+      ZEPHYR_SDK_VERSION: "0.16.8"
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: EDS
+
+      - name: Set up Zephyr SDK and west workspace
+        uses: ./EDS/.github/actions/setup-zephyr-sdk
+        with:
+          sdk-version: ${{ env.ZEPHYR_SDK_VERSION }}
+
+      - name: Build both reference images and write their SPDX documents
+        run: bash EDS/scripts/build_spdx.sh "${GITHUB_REF_NAME}" spdx-out
+
+      - name: Attach to the Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash EDS/scripts/ci_publish_release.sh "${GITHUB_REF_NAME}" --attach spdx-out/*.tar.gz

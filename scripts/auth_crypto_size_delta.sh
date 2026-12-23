@@ -9,7 +9,9 @@
 #
 #   bash EDS/scripts/auth_crypto_size_delta.sh <board> <board-dir-in-EDS/boards> [extra .conf]
 #
-# Writes a Markdown row to $GITHUB_STEP_SUMMARY when set.
+# Also lists the data/bss symbols the option adds (scripts/ram_symbol_diff.py), so
+# a board-to-board difference in the RAM delta can be explained from the symbols
+# [EDS#683]. Writes both to $GITHUB_STEP_SUMMARY when set.
 set -euo pipefail
 BOARD="$1"; BDIR="$2"; EXTRA="${3:-}"
 EDS="$(cd "$(dirname "$0")/.." && pwd)"
@@ -37,8 +39,16 @@ row="| $BOARD | $fb | $fa | +$((fa - fb)) | $rb | $ra | +$((ra - rb)) |"
 echo "| board | flash before | flash after | flash delta | RAM before | RAM after | RAM delta |"
 echo "|---|---|---|---|---|---|---|"
 echo "$row"
+symbols="$(python3 "$EDS/scripts/ram_symbol_diff.py" "build-size-base-$tag" "build-size-auth-$tag")"
+echo
+echo "RAM symbols the option adds on $BOARD:"
+echo "$symbols"
 if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
   { echo "### SID 0x29 crypto provider cost (basic_ecu, EDS#52 A1)"
     echo "| board | flash before | flash after | flash delta | RAM before | RAM after | RAM delta |"
-    echo "|---|---|---|---|---|---|---|"; echo "$row"; } >> "$GITHUB_STEP_SUMMARY"
+    echo "|---|---|---|---|---|---|---|"; echo "$row"
+    echo
+    echo "RAM symbols the option adds on $BOARD (EDS#683):"
+    echo
+    echo "$symbols"; } >> "$GITHUB_STEP_SUMMARY"
 fi

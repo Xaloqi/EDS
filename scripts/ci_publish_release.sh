@@ -5,13 +5,29 @@
 # header comment for why this exists (O-10, xaloqi-knowledge
 # reviews/FINDINGS.md) and what it deliberately does NOT automate.
 #
-# Usage: ci_publish_release.sh vX.Y.Z
+# Usage: ci_publish_release.sh vX.Y.Z [--attach FILE...]
 # Requires GH_TOKEN in the environment (contents: write on this repo).
+#
+# --attach uploads the files to the Release as assets (replacing a same-named
+# asset), after the Release exists and is Latest. release.yml uses it for the
+# `west spdx` tarballs of the two reference builds (scripts/build_spdx.sh).
 
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-TAG="${1:?Usage: ci_publish_release.sh vX.Y.Z}"
+TAG="${1:?Usage: ci_publish_release.sh vX.Y.Z [--attach FILE...]}"
+shift
+ATTACH=()
+if [ "${1:-}" = "--attach" ]; then
+  shift
+  [ "$#" -gt 0 ] || { echo "ERROR: --attach needs at least one file" >&2; exit 2; }
+  for f in "$@"; do
+    [ -s "$f" ] || { echo "ERROR: --attach file missing or empty: $f" >&2; exit 2; }
+    ATTACH+=("$f")
+  done
+elif [ "$#" -gt 0 ]; then
+  echo "ERROR: unexpected argument: $1" >&2; exit 2
+fi
 VERSION="${TAG#v}"
 GH_REPO="Xaloqi/EDS"
 
@@ -47,4 +63,9 @@ if [ "$latest" != "$TAG" ]; then
   gh release edit "$TAG" --repo "$GH_REPO" --latest
 else
   echo "OK: $TAG is the repo's Latest release."
+fi
+
+if [ "${#ATTACH[@]}" -gt 0 ]; then
+  gh release upload "$TAG" "${ATTACH[@]}" --repo "$GH_REPO" --clobber
+  echo "Attached ${#ATTACH[@]} file(s) to $TAG."
 fi

@@ -1411,6 +1411,32 @@ jobs:
             python3 EDS/scripts/verify_hw_nvm_wiring.py "$d" --backend append
           done
 
+      # sbom.json's components[] is derived, not hand-written: the resolved west
+      # manifest, plus the modules the two reference builds (build = basic_ecu,
+      # build-doip = basic_ecu_doip) actually compile against. A drift fails here
+      # and, because this job gates main, before a release. To fix it:
+      #   west manifest --resolve > resolved.yml
+      #   python3 EDS/scripts/gen_sbom.py ... --write   (same arguments, see the script)
+      - name: "Gate: sbom.json matches the manifest and the linked modules"
+        run: |
+          west manifest --resolve > resolved-manifest.yml
+          python3 EDS/scripts/gen_sbom.py \
+            --manifest resolved-manifest.yml --workspace "$PWD" \
+            --build build --build build-doip \
+            --info EDS/scripts/sbom_components.json \
+            --sbom EDS/sbom.json --ci EDS/.github/workflows/ci.yml --check
+
+      # `west spdx` of both reference builds, the same script release.yml runs to
+      # attach them to a Release, so a break shows on the PR.
+      - name: "SPDX documents of basic_ecu and basic_ecu_doip (west spdx)"
+        run: bash EDS/scripts/build_spdx.sh "ci-${GITHUB_SHA::7}" spdx-out
+
+      - name: Upload SPDX documents
+        uses: actions/upload-artifact@v4
+        with:
+          name: spdx-documents
+          path: spdx-out/*.tar.gz
+
       # [#498] prj.conf asks for newlib; check the shipped build really got it.
       - name: Verify the C library is newlib (#498)
         run: |
