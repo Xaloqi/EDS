@@ -263,8 +263,10 @@ static uds_status_t zephyr_can_receive(
     *out_ready = false;
 
     rc = k_msgq_get(&s_can_rx_msgq, &zf, K_NO_WAIT);
-    if (rc == -EAGAIN) {
-        return UDS_STATUS_OK;   /* No frame available — normal idle. */
+    if ((rc == -ENOMSG) || (rc == -EAGAIN)) {
+        /* No frame available — normal idle. k_msgq_get(K_NO_WAIT) on an empty
+         * queue returns -ENOMSG; -EAGAIN is kept as idle for older kernels. */
+        return UDS_STATUS_OK;
     }
     if (rc != 0) {
         return UDS_STATUS_ERR_CAN_RX_FAILED;

@@ -84,4 +84,18 @@ ZTEST(eds_can_state, test_handler_registered_and_sets_bus_off)
 	zassert_true(bus_off(t));
 }
 
+/* EDS#804: an empty RX queue is idle, not an error. k_msgq_get(K_NO_WAIT) returns
+ * -ENOMSG there; the adapter used to map that to ERR_CAN_RX_FAILED. */
+ZTEST(eds_can_state, test_empty_rx_queue_is_idle)
+{
+	can_transport_t *t = NULL;
+	uds_can_frame_t frame;
+	bool ready = true;
+
+	zassert_equal(zephyr_can_platform_init(&t, can, 0U), UDS_STATUS_OK);
+	zassert_equal(can_transport_receive(t, &frame, &ready), UDS_STATUS_OK,
+		      "empty queue must be OK, not ERR_CAN_RX_FAILED");
+	zassert_false(ready, "no frame must be reported");
+}
+
 ZTEST_SUITE(eds_can_state, NULL, NULL, NULL, NULL, NULL);

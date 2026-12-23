@@ -197,8 +197,9 @@ uds_status_t uds_service_0x35_handler(
         return UDS_STATUS_ERR_CONDITIONS_NOT_MET;
     }
 
-    /* REQ-FLASH-002: Validate address range against registered memory map. */
-    status = uds_transfer_validate_memory_range(ops, mem_address, mem_size);
+    /* REQ-FLASH-003: Validate address range against the READABLE memory map
+     * (uds_flash_ops.h: readable governs 0x23/0x35; writable governs 0x34/0x3D). */
+    status = uds_transfer_validate_readable_range(ops, mem_address, mem_size);
     if (status != UDS_STATUS_OK) {
         return UDS_STATUS_ERR_REQUEST_OUT_OF_RANGE;
     }

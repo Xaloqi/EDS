@@ -8,7 +8,8 @@
  * PURPOSE: UDS security access state machine.
  *
  * PHASE-2 FIXES APPLIED:
- *   [P2-SEC-01] Constant-time key comparison (volatile-loop pattern).
+ *   [P2-SEC-01] Constant-time key comparison (volatile-loop pattern) for a key
+ *               of the right length: algo_ct_compare() in uds_security_algo.c.
  *   [P2-SEC-02] NVM-backed attempt counter interface hook added.
  *   [P2-SEC-03] HW-RNG seeding hook added via seed_generate_cb contract note.
  *
@@ -28,23 +29,6 @@
 
 static uint8_t sec_key_level_to_seed_level(uint8_t key_level);
 static bool    sec_is_seed_level(uint8_t level);
-
-/**
- * @brief [P2-SEC-01] Constant-time byte-array comparison.
- *
- * Processes all bytes regardless of mismatch to prevent timing side-channel.
- * Uses volatile accumulator so the compiler cannot short-circuit the loop.
- *
- * @param[in] a      First buffer.
- * @param[in] b      Second buffer.
- * @param[in] len    Number of bytes to compare.
- *
- * @return true if all len bytes are identical.
- */
-static bool sec_constant_time_compare(
-    const uint8_t *a,
-    const uint8_t *b,
-    uint8_t        len);
 
 #if EDS_AUTH_ENABLED
 /**
@@ -336,7 +320,8 @@ uds_status_t uds_security_send_key(
     }
 
     /*
-     * [P2-SEC-01] Constant-time key validation.
+     * [P2-SEC-01] Key validation. The comparison of a right-length key is
+     * constant-time inside the key_validate_cb (algo_ct_compare()).
      *
      * [P1-SEC FIX] Seed length (UDS_SECURITY_SEED_LEN = 8) and key length
      * (UDS_SECURITY_KEY_LEN = 4) are now independent. The key length check
@@ -349,12 +334,14 @@ uds_status_t uds_security_send_key(
      */
     if (key_len != (uint8_t)UDS_SECURITY_KEY_LEN) {
         /*
-         * Key length mismatch: consume constant-time iterations to avoid
-         * revealing UDS_SECURITY_KEY_LEN via timing side-channel.
+         * [EDS#811] Key length mismatch: the same NRC 0x35 as a wrong key,
+         * counted as a failed attempt below, the seed consumed. The timing is
+         * NOT equalised with a real key check (that runs the callback's key
+         * derivation and compare; this path does no work), and it need not be:
+         * UDS_SECURITY_KEY_LEN (4) is public (SECURITY.md). Nothing secret
+         * depends on this branch. An earlier dummy compare here had no effect
+         * and could be optimised away; it was removed.
          */
-        uint8_t dummy[UDS_SECURITY_KEY_LEN] = {0U, 0U, 0U, 0U};
-        (void)sec_constant_time_compare(dummy, dummy,
-                                        (uint8_t)UDS_SECURITY_KEY_LEN);
         key_valid = false;
     } else {
         key_valid = ctx->key_validate_cb(
@@ -542,30 +529,4 @@ static uint8_t sec_key_level_to_seed_level(uint8_t key_level)
 static bool sec_is_seed_level(uint8_t level)
 {
     return ((level & (uint8_t)0x01U) != (uint8_t)0U);
-}
-
-/**
- * [P2-SEC-01] Constant-time comparison — processes all bytes unconditionally.
- *
- * @par MISRA C:2012 Deviation — volatile local variable (Rule 8.13 advisory)
- * 'diff' is declared 'volatile' to prevent the compiler from eliminating the
- * accumulation loop via dead-store removal or short-circuit optimisation.
- * Without 'volatile' an optimising compiler is permitted to break the
- * constant-time guarantee, turning this into a timing side-channel.
- * Deviation is justified by ASIL-B security requirement SEC-CT-01.
- */
-static bool sec_constant_time_compare(
-    const uint8_t *a,
-    const uint8_t *b,
-    uint8_t        len)
-{
-    /* MISRA Deviation: volatile required for constant-time guarantee. */
-    volatile uint8_t diff = (uint8_t)0U;
-    uint8_t          i;
-
-    for (i = (uint8_t)0U; i < len; i++) {
-        diff |= (uint8_t)(a[i] ^ b[i]);
-    }
-
-    return (diff == (uint8_t)0U);
 }
