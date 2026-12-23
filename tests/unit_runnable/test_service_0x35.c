@@ -104,7 +104,28 @@ static const uds_flash_region_t k_mock_region[1U] = {
         .base_address = MOCK_FLASH_BASE,
         .size_bytes   = (uint32_t)MOCK_FLASH_SIZE,
         .writable     = true,
+        .readable     = true,
     }
+};
+
+/* EDS#805: readable only / writable only regions (same range as the mock flash). */
+static const uds_flash_region_t k_mock_region_ro[1U] = {
+    { .base_address = MOCK_FLASH_BASE, .size_bytes = (uint32_t)MOCK_FLASH_SIZE,
+      .writable = false, .readable = true }
+};
+static const uds_flash_region_t k_mock_region_wo[1U] = {
+    { .base_address = MOCK_FLASH_BASE, .size_bytes = (uint32_t)MOCK_FLASH_SIZE,
+      .writable = true, .readable = false }
+};
+static const uds_flash_ops_t k_mock_ops_readable_only = {
+    .erase_cb = mock_erase, .write_cb = mock_write, .verify_cb = mock_verify,
+    .read_cb = mock_read, .memory_map = k_mock_region_ro, .region_count = (uint8_t)1U,
+    .max_block_length = (uint16_t)MOCK_BLOCK_LEN,
+};
+static const uds_flash_ops_t k_mock_ops_writable_only = {
+    .erase_cb = mock_erase, .write_cb = mock_write, .verify_cb = mock_verify,
+    .read_cb = mock_read, .memory_map = k_mock_region_wo, .region_count = (uint8_t)1U,
+    .max_block_length = (uint16_t)MOCK_BLOCK_LEN,
 };
 
 /* ops table with read_cb populated */
@@ -311,6 +332,24 @@ ZTEST(svc_0x35, test_address_outside_region)
                   uds_service_0x35_handler(&s_srv, &s_req, &s_resp), "");
 }
 
+/* EDS#805  A readable, non-writable region is accepted by 0x35 */
+ZTEST(svc_0x35, test_readable_not_writable_accepted)
+{
+    (void)uds_flash_ops_register(&k_mock_ops_readable_only);
+    build_valid_req(MOCK_FLASH_BASE, 0x100U);
+    zassert_equal(UDS_STATUS_OK,
+                  uds_service_0x35_handler(&s_srv, &s_req, &s_resp), "");
+}
+
+/* EDS#805  A writable, non-readable region is refused (NRC 0x31 path) */
+ZTEST(svc_0x35, test_writable_not_readable_refused)
+{
+    (void)uds_flash_ops_register(&k_mock_ops_writable_only);
+    build_valid_req(MOCK_FLASH_BASE, 0x100U);
+    zassert_equal(UDS_STATUS_ERR_REQUEST_OUT_OF_RANGE,
+                  uds_service_0x35_handler(&s_srv, &s_req, &s_resp), "");
+}
+
 /* TC-0x35-011  Size == 0 → NRC 0x31 */
 ZTEST(svc_0x35, test_size_zero_rejected)
 {
@@ -457,6 +496,8 @@ void run_all_tests(void)
     RUN_TEST(svc_0x35__test_size_length_too_large);
     RUN_TEST(svc_0x35__test_request_too_short_for_fields);
     RUN_TEST(svc_0x35__test_address_outside_region);
+    RUN_TEST(svc_0x35__test_readable_not_writable_accepted);
+    RUN_TEST(svc_0x35__test_writable_not_readable_refused);
     RUN_TEST(svc_0x35__test_size_zero_rejected);
     RUN_TEST(svc_0x35__test_valid_request_4byte_fields);
     RUN_TEST(svc_0x35__test_trailing_byte_rejected);
