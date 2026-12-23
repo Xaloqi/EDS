@@ -1660,6 +1660,55 @@ ZTEST(test_uds_server_state, test_request_length_bound)
 
 extern void test_uds_server_state__test_request_length_bound(void);
 
+/* The configured access table is used only up to its count; a service not in it is refused with
+ * 7F sid 7F (not 0x33), and a table pointer with count 0 means the built-in table. */
+ZTEST(test_uds_server_state, test_access_table_count_is_honoured)
+{
+    static const uds_service_entry_t services[] = {
+        { 0x3EU, stub_handler_ok,  true },
+        { 0xFDU, stub_handler_cfg, true },
+    };
+    /* Row 1 (0xFD) lies beyond the count of 1 and must not be seen. */
+    static const uds_access_entry_t table[] = {
+        { 0x3EU, UDS_ACL_SESSION_ALL, 0U, false },
+        { 0xFDU, UDS_ACL_SESSION_ALL, 0U, false },
+    };
+    uds_server_cfg_t cfg = {
+        .p2_server_max_ms      = 25U,
+        .p2_star_server_max_ms = 5000U,
+        .session_ctx           = &g_sess,
+        .security_ctx          = &g_sec,
+        .service_table         = services,
+        .service_table_count   = 2U,
+        .access_table          = table,
+        .access_table_count    = 1U,
+    };
+    uds_msg_buf_t req = make_req(0xFDU, 0x00U);
+    uds_msg_buf_t resp;
+
+    ctx_init_all();
+    g_stub_status  = UDS_STATUS_OK;
+    g_stub_raw_nrc = 0U;
+    zassert_equal(uds_server_init(&g_srv, &cfg), UDS_STATUS_OK, "");
+    memset(&resp, 0, sizeof(resp));
+    zassert_equal(uds_server_process_request(&g_srv, &req, &resp), UDS_STATUS_OK, "");
+    zassert_equal(resp.length, 3U, "");
+    zassert_equal(resp.data[0], 0x7FU, "refused");
+    zassert_equal(resp.data[2], 0x7FU, "a service with no row: serviceNotSupportedInActiveSession");
+
+    /* Count 0 with a table pointer: the built-in table applies, which has a row for 0x3E. */
+    ctx_init_all();
+    cfg.access_table_count = 0U;
+    zassert_equal(uds_server_init(&g_srv, &cfg), UDS_STATUS_OK, "");
+    req = make_req(0x3EU, 0x00U);
+    memset(&resp, 0, sizeof(resp));
+    zassert_equal(uds_server_process_request(&g_srv, &req, &resp), UDS_STATUS_OK, "");
+    zassert_equal(resp.data[0], 0x7EU, "served under the built-in table");
+}
+
+
+extern void test_uds_server_state__test_access_table_count_is_honoured(void);
+
 void run_all_tests(void)
 {
     RUN_TEST(test_uds_server_init__test_null_ctx);
@@ -1726,4 +1775,5 @@ void run_all_tests(void)
     RUN_TEST(test_uds_server_state__test_security_tick_runs_when_s3_times_out);
     RUN_TEST(test_uds_server_state__test_tick_reports_a_security_tick_failure);
     RUN_TEST(test_uds_server_state__test_request_length_bound);
+    RUN_TEST(test_uds_server_state__test_access_table_count_is_honoured);
 }

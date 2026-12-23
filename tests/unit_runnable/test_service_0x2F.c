@@ -1063,37 +1063,27 @@ ZTEST(test_service_0x2F_keep, test_empty_custom_table_means_the_default_table)
     uds_io_control_init();
 }
 
-#if EDS_AUTH_ENABLED
-/* The auth level of the current request counts as an unlock, and is put back. */
-ZTEST(test_service_0x2F_keep, test_auth_level_allows_and_is_restored_after_role_end)
-{
-    setup();
-    uds_session_transition(&g_sess, UDS_SESSION_EXTENDED);
-    g_sec.active_level = 1U;
-    take_control(TEST_DID_CTRL);
-    g_sec.active_level = 0U;
-    g_sec.auth_level   = 1U;      /* the request in hand holds a role mapped to Level 1 */
-    uds_server_end_disallowed_io_control(&g_srv, false);
-    zassert_equal(count_0x00_calls(), 0U, "the role allows it: kept");
-    uds_server_end_io_control_after_role_end(&g_srv);
-    zassert_equal(g_sec.auth_level, 1U, "auth_level is put back");
-    /* The role has ended and no other role holds one: nothing allows the DID. */
-    zassert_equal(count_0x00_calls(), 1U, "handed back after the role ended");
-    g_sec.auth_level = 0U;
-}
 
-ZTEST(test_service_0x2F_keep, test_role_end_keeps_what_the_level_alone_allows)
+
+/* The configured access table is read only up to its count when I/O control is re-checked. */
+ZTEST(test_service_0x2F_keep, test_access_table_count_bounds_the_io_control_lookup)
 {
+    /* Row 1 allows 0x2F everywhere but lies beyond the count of 1. */
+    static const uds_access_entry_t table[] = {
+        { .service_id = 0x10U, .session_mask = UDS_ACL_SESSION_ALL },
+        { .service_id = 0x2FU, .session_mask = UDS_ACL_SESSION_ALL },
+    };
     setup();
     uds_session_transition(&g_sess, UDS_SESSION_EXTENDED);
     g_sec.active_level = 1U;
     take_control(TEST_DID_CTRL);
-    g_sec.auth_level = 0U;
-    uds_server_end_io_control_after_role_end(&g_srv);
-    zassert_equal(count_0x00_calls(), 0U, "the 0x27 level still allows it");
-    uds_io_control_init();
+    g_srv.cfg.access_table       = table;
+    g_srv.cfg.access_table_count = 1U;
+    uds_server_end_disallowed_io_control(&g_srv, false);
+    g_srv.cfg.access_table       = NULL;
+    g_srv.cfg.access_table_count = 0U;
+    zassert_equal(count_0x00_calls(), 1U, "0x2F has no row inside the count: control ends");
 }
-#endif
 
 
 /* =========================================================================
@@ -1142,12 +1132,8 @@ extern void test_service_0x2F_keep__test_did_without_level_keeps_control_when_ta
 extern void test_service_0x2F_keep__test_did_level_not_unlocked_ends_control(void);
 extern void test_service_0x2F_keep__test_table_mask_without_the_active_session_ends_control(void);
 extern void test_service_0x2F_keep__test_empty_custom_table_means_the_default_table(void);
-#if EDS_AUTH_ENABLED
-extern void test_service_0x2F_keep__test_auth_level_allows_and_is_restored_after_role_end(void);
-#endif
-#if EDS_AUTH_ENABLED
-extern void test_service_0x2F_keep__test_role_end_keeps_what_the_level_alone_allows(void);
-#endif
+
+extern void test_service_0x2F_keep__test_access_table_count_bounds_the_io_control_lookup(void);
 
 void run_all_tests(void)
 {
@@ -1192,10 +1178,5 @@ void run_all_tests(void)
     RUN_TEST(test_service_0x2F_keep__test_did_level_not_unlocked_ends_control);
     RUN_TEST(test_service_0x2F_keep__test_table_mask_without_the_active_session_ends_control);
     RUN_TEST(test_service_0x2F_keep__test_empty_custom_table_means_the_default_table);
-#if EDS_AUTH_ENABLED
-    RUN_TEST(test_service_0x2F_keep__test_auth_level_allows_and_is_restored_after_role_end);
-#endif
-#if EDS_AUTH_ENABLED
-    RUN_TEST(test_service_0x2F_keep__test_role_end_keeps_what_the_level_alone_allows);
-#endif
+    RUN_TEST(test_service_0x2F_keep__test_access_table_count_bounds_the_io_control_lookup);
 }

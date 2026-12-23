@@ -1184,6 +1184,62 @@ extern void test_service_0x29__tc033_0x27_level_that_still_allows_keeps_control(
 extern void test_service_0x29__tc034_other_live_role_keeps_control(void);
 extern void test_service_0x29__tc035_success_persists_cleared_counter(void);
 
+/* -- Survivor tests (weekly Mull run, E2): the checks after a role ends ---- */
+
+/* Another source's role (source 0) keeps control when the acting source's role ends. */
+ZTEST(test_service_0x29, tc036_role_of_source_zero_keeps_control)
+{
+    static const uint8_t deauth[] = { 0x29U, 0x00U };
+    setup();
+    authenticate(SRC_CAN);
+    authenticate(SRC_DOIP);
+    extended(SRC_DOIP);
+    take_io(SRC_DOIP);
+    (void)send_src(SRC_DOIP, deauth, sizeof(deauth));
+    zassert_true(eds_auth_is_authenticated(SRC_CAN), "CAN keeps its role");
+    expect_kept();
+}
+
+/* The auth level set for the request in hand is put back after the role-end check,
+ * and counts as an unlock when no role ended. */
+ZTEST(test_service_0x29, tc037_auth_level_counts_and_is_restored)
+{
+    setup();
+    authenticate(SRC_CAN);
+    extended(SRC_CAN);
+    take_io(SRC_CAN);
+    g_sec.active_level = 0U;
+    g_sec.auth_level   = 0x01U;
+    uds_server_end_disallowed_io_control(&g_srv, false);
+    expect_kept();           /* no role ended: the request's own role allows it */
+    uds_server_end_io_control_after_role_end(&g_srv);
+    zassert_equal(g_sec.auth_level, 0x01U, "auth_level is put back");
+    g_sec.auth_level = 0U;
+    uds_io_control_init();
+}
+
+/* The failure counting of the 0x29 path ends in the same lockout as a wrong key. */
+ZTEST(test_service_0x29, tc038_count_failed_attempt_lockout)
+{
+    setup();
+    g_sec.failed_attempts = 0U;
+    g_sec.locked_out      = false;
+    zassert_equal(uds_security_count_failed_attempt(&g_sec), UDS_STATUS_OK, "");
+    zassert_equal(g_sec.failed_attempts, 1U, "");
+    zassert_equal(uds_security_count_failed_attempt(&g_sec), UDS_STATUS_OK, "");
+    zassert_equal(uds_security_count_failed_attempt(&g_sec), UDS_STATUS_ERR_SEC_ATTEMPT_EXCEEDED, "");
+    zassert_true(g_sec.locked_out, "");
+    zassert_equal(g_sec.lockout_timer_ms, g_sec.lockout_duration_ms, "");
+    zassert_equal(g_sec.failed_attempts, 0U, "the counter restarts after the lockout");
+    g_sec.locked_out       = false;
+    g_sec.lockout_timer_ms = 0U;
+}
+
+
+extern void test_service_0x29__tc036_role_of_source_zero_keeps_control(void);
+extern void test_service_0x29__tc037_auth_level_counts_and_is_restored(void);
+extern void test_service_0x29__tc038_count_failed_attempt_lockout(void);
+
 void run_all_tests(void)
 {
     RUN_TEST(test_service_0x29__tc001_configuration_apce);
@@ -1221,4 +1277,7 @@ void run_all_tests(void)
     RUN_TEST(test_service_0x29__tc033_0x27_level_that_still_allows_keeps_control);
     RUN_TEST(test_service_0x29__tc034_other_live_role_keeps_control);
     RUN_TEST(test_service_0x29__tc035_success_persists_cleared_counter);
+    RUN_TEST(test_service_0x29__tc036_role_of_source_zero_keeps_control);
+    RUN_TEST(test_service_0x29__tc037_auth_level_counts_and_is_restored);
+    RUN_TEST(test_service_0x29__tc038_count_failed_attempt_lockout);
 }

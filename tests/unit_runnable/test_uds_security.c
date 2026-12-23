@@ -997,6 +997,13 @@ static uds_status_t gen_ctl(uint8_t level, uint8_t *buf, uint8_t buf_len, uint8_
         *out_len = 3U;
         return UDS_STATUS_OK;
     }
+    if (s_gen_mode == 4) {       /* first byte zero, the rest not */
+        for (uint8_t i = 1U; i < (uint8_t)UDS_SECURITY_SEED_LEN; i++) {
+            buf[i] = (uint8_t)(0x20U + i);
+        }
+        *out_len = (uint8_t)UDS_SECURITY_SEED_LEN;
+        return UDS_STATUS_OK;
+    }
     if (s_gen_mode == 0) {
         for (uint8_t i = 0U; i < (uint8_t)UDS_SECURITY_SEED_LEN; i++) {
             buf[i] = (uint8_t)(0x10U + i);
@@ -1113,6 +1120,17 @@ ZTEST(test_uds_security_state, test_zero_seed_refused_and_clears_pending)
     zassert_equal(ctx.pending_level, 0U, "");
 }
 
+/* A seed whose first byte is zero but that is not all zero is accepted: every byte is looked at. */
+ZTEST(test_uds_security_state, test_seed_with_zero_first_byte_is_accepted)
+{
+    uds_security_ctx_t ctx;
+
+    zassert_equal(init_ctl(&ctx, 100U), UDS_STATUS_OK, "");
+    s_gen_mode = 4;
+    zassert_equal(seed1(&ctx, UDS_SEC_LEVEL_1_SEED), UDS_STATUS_OK, "");
+    zassert_true(ctx.seed_pending, "");
+}
+
 /* seed_len 3 and a non-zero byte at index 3: the all-zero check looks at seed_len bytes only. */
 ZTEST(test_uds_security_state, test_zero_check_stops_at_seed_len)
 {
@@ -1207,22 +1225,6 @@ ZTEST(test_uds_security_state, test_tick_does_not_underflow_at_zero)
     zassert_equal(ctx.lockout_timer_ms, 0U, "");
 }
 
-#if EDS_AUTH_ENABLED
-/* The failure counting of the 0x29 path: the same lockout as a wrong key. */
-ZTEST(test_uds_security_state, test_count_failed_attempt_lockout)
-{
-    uds_security_ctx_t ctx;
-
-    zassert_equal(init_ctl(&ctx, 100U), UDS_STATUS_OK, "");
-    zassert_equal(uds_security_count_failed_attempt(&ctx), UDS_STATUS_OK, "");
-    zassert_equal(ctx.failed_attempts, 1U, "");
-    zassert_equal(uds_security_count_failed_attempt(&ctx), UDS_STATUS_OK, "");
-    zassert_equal(uds_security_count_failed_attempt(&ctx), UDS_STATUS_ERR_SEC_ATTEMPT_EXCEEDED, "");
-    zassert_true(ctx.locked_out, "");
-    zassert_equal(ctx.lockout_timer_ms, 100U, "");
-    zassert_equal(ctx.failed_attempts, 0U, "");
-}
-#endif
 
 /* =========================================================================
  * AUTO-GENERATED: run_all_tests — wires ZTEST functions into Unity runner
@@ -1266,6 +1268,7 @@ extern void test_uds_security_state__test_nvm_load_ok_without_outputs_starts_cle
 extern void test_uds_security_state__test_already_unlocked_seed_clears_pending(void);
 extern void test_uds_security_state__test_failed_seed_clears_pending(void);
 extern void test_uds_security_state__test_zero_seed_refused_and_clears_pending(void);
+extern void test_uds_security_state__test_seed_with_zero_first_byte_is_accepted(void);
 extern void test_uds_security_state__test_zero_check_stops_at_seed_len(void);
 extern void test_uds_security_state__test_lockout_by_wrong_keys_sets_timer_and_clears_counter(void);
 extern void test_uds_security_state__test_lockout_by_wrong_level_keys_sets_timer_and_clears_counter(void);
@@ -1273,9 +1276,6 @@ extern void test_uds_security_state__test_unlock_consumes_pending_seed(void);
 extern void test_uds_security_state__test_reset_clears_pending_seed(void);
 extern void test_uds_security_state__test_tick_counts_down_and_releases_at_zero(void);
 extern void test_uds_security_state__test_tick_does_not_underflow_at_zero(void);
-#if EDS_AUTH_ENABLED
-extern void test_uds_security_state__test_count_failed_attempt_lockout(void);
-#endif
 
 void run_all_tests(void)
 {
@@ -1320,6 +1320,7 @@ void run_all_tests(void)
     RUN_TEST(test_uds_security_state__test_already_unlocked_seed_clears_pending);
     RUN_TEST(test_uds_security_state__test_failed_seed_clears_pending);
     RUN_TEST(test_uds_security_state__test_zero_seed_refused_and_clears_pending);
+    RUN_TEST(test_uds_security_state__test_seed_with_zero_first_byte_is_accepted);
     RUN_TEST(test_uds_security_state__test_zero_check_stops_at_seed_len);
     RUN_TEST(test_uds_security_state__test_lockout_by_wrong_keys_sets_timer_and_clears_counter);
     RUN_TEST(test_uds_security_state__test_lockout_by_wrong_level_keys_sets_timer_and_clears_counter);
@@ -1327,7 +1328,4 @@ void run_all_tests(void)
     RUN_TEST(test_uds_security_state__test_reset_clears_pending_seed);
     RUN_TEST(test_uds_security_state__test_tick_counts_down_and_releases_at_zero);
     RUN_TEST(test_uds_security_state__test_tick_does_not_underflow_at_zero);
-#if EDS_AUTH_ENABLED
-    RUN_TEST(test_uds_security_state__test_count_failed_attempt_lockout);
-#endif
 }
