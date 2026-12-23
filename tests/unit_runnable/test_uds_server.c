@@ -40,6 +40,7 @@
 #include "uds_types.h"
 #include "uds_access_table.h"
 #include "services.h"   /* uds_service_0x10_handler [EDS#197] */
+#include "uds_io_control.h"
 
 /* =========================================================================
  * Shared stubs for session / security / service table
@@ -1486,6 +1487,179 @@ extern void test_uds_server_owner__test_end_session_only_by_owner(void);
 extern void test_uds_server_owner__test_unowned_session_serves_every_src(void);
 extern void test_uds_server_owner__test_src_none_rejected_and_ex_is_src_0(void);
 
+/* =========================================================================
+ * Survivor tests (weekly Mull run, E2): server init state, counters, ownership
+ * edges and the tick paths
+ * ========================================================================= */
+
+ZTEST_SUITE(test_uds_server_state, NULL, NULL, NULL, NULL, NULL);
+
+static uint32_t neg_count(void)
+{
+    uint32_t req = 0U;
+    uint32_t neg = 0U;
+    (void)uds_server_get_counters(&g_srv, &req, &neg);
+    return neg;
+}
+
+ZTEST(test_uds_server_state, test_init_sets_every_field_and_clears_io_control)
+{
+    uds_server_cfg_t cfg = {
+        .p2_server_max_ms      = 25U,
+        .p2_star_server_max_ms = 5000U,
+        .session_ctx           = &g_sess,
+        .security_ctx          = &g_sec,
+        .service_table         = g_owner_service_table,
+        .service_table_count   = 4U,
+        .access_table          = g_owner_access_table,
+        .access_table_count    = 4U,
+    };
+
+    ctx_init_all();
+    (void)uds_io_control_set(0xA001U);
+    zassert_equal(uds_io_control_count(), 1U, "something is under control before init");
+    memset(&g_srv, 0xFF, sizeof(g_srv));
+    g_srv.initialized = false;
+    zassert_equal(uds_server_init(&g_srv, &cfg), UDS_STATUS_OK, "");
+    zassert_equal(g_srv.request_count, 0U, "");
+    zassert_equal(g_srv.negative_response_count, 0U, "");
+    zassert_equal(g_srv.rx_addressing, UDS_ADDRESSING_PHYSICAL, "");
+    zassert_equal(g_srv.rx_src, (uint8_t)UDS_SERVER_SRC_DEFAULT, "");
+    zassert_equal(g_srv.session_owner, (uint8_t)UDS_SERVER_SRC_NONE, "");
+    zassert_equal(g_srv.pending_src, (uint8_t)UDS_SERVER_SRC_NONE, "");
+    zassert_false(g_srv.pending.active, "");
+    zassert_equal(g_srv.tx_buf.length, 0U, "");
+    zassert_equal(uds_io_control_count(), 0U, "init hands nothing back, it forgets (EDS#654)");
+}
+
+/* Each negative response counts once. */
+ZTEST(test_uds_server_state, test_each_negative_response_counts_once)
+{
+    owner_setup();
+    uint32_t n = neg_count();
+
+    /* unsupported SID */
+    zassert_equal(owner_send(0x77U, 0x00U, UDS_ADDRESSING_PHYSICAL, SRC_CAN), 0x7FU, "");
+    zassert_equal(neg_count(), n + 1U, "unsupported service");
+
+    /* refused by the access table: 0xFD is not allowed in the default session */
+    zassert_equal(owner_send(0xFDU, 0x00U, UDS_ADDRESSING_PHYSICAL, SRC_CAN), 0x7FU, "");
+    zassert_equal(neg_count(), n + 2U, "access table refusal");
+
+    /* handler failure */
+    zassert_equal(owner_send(0x10U, 0x03U, UDS_ADDRESSING_PHYSICAL, SRC_CAN), 0x50U, "10 03");
+    g_stub_status = UDS_STATUS_ERR_CONDITIONS_NOT_MET;
+    zassert_equal(owner_send(0xFDU, 0x00U, UDS_ADDRESSING_PHYSICAL, SRC_CAN), 0x7FU, "");
+    g_stub_status = UDS_STATUS_OK;
+    zassert_equal(neg_count(), n + 3U, "handler failure");
+
+    /* another source, physical: busy */
+    zassert_equal(owner_send(0xFDU, 0x00U, UDS_ADDRESSING_PHYSICAL, SRC_OTHER), 0x7FU, "");
+    zassert_equal(neg_count(), n + 4U, "busy for another source");
+}
+
+/* A functional request from another source gets a response of length 0, whatever was in resp. */
+ZTEST(test_uds_server_state, test_other_src_functional_response_length_is_zero)
+{
+    uds_msg_buf_t req = make_req(0xFDU, 0x00U);
+    uds_msg_buf_t resp;
+
+    owner_setup();
+    zassert_equal(owner_send(0x10U, 0x03U, UDS_ADDRESSING_PHYSICAL, SRC_CAN), 0x50U, "10 03");
+    memset(&resp, 0, sizeof(resp));
+    resp.length = 9U;
+    zassert_equal(uds_server_process_request_src(&g_srv, &req, &resp,
+                  UDS_ADDRESSING_FUNCTIONAL, SRC_OTHER), UDS_STATUS_OK, "");
+    zassert_equal(resp.length, 0U, "no response");
+}
+
+/* A request that leaves the session in DEFAULT does not make its source the owner. */
+ZTEST(test_uds_server_state, test_default_session_request_sets_no_owner)
+{
+    owner_setup();
+    zassert_equal(owner_send(0x3EU, 0x00U, UDS_ADDRESSING_PHYSICAL, SRC_CAN), 0x7EU, "");
+    zassert_equal(g_srv.session_owner, (uint8_t)UDS_SERVER_SRC_NONE, "no owner in DEFAULT");
+    zassert_equal(owner_send(0x10U, 0x03U, UDS_ADDRESSING_PHYSICAL, SRC_OTHER), 0x50U, "");
+    zassert_equal(g_srv.session_owner, (uint8_t)SRC_OTHER, "the source that left DEFAULT owns it");
+}
+
+/* The application put the session back to DEFAULT: the owner is forgotten. */
+ZTEST(test_uds_server_state, test_owner_forgotten_when_the_application_returns_to_default)
+{
+    owner_setup();
+    zassert_equal(owner_send(0x10U, 0x03U, UDS_ADDRESSING_PHYSICAL, SRC_CAN), 0x50U, "10 03");
+    zassert_equal(uds_session_transition(&g_sess, UDS_SESSION_DEFAULT), UDS_STATUS_OK, "");
+    zassert_equal(owner_send(0x3EU, 0x00U, UDS_ADDRESSING_PHYSICAL, SRC_OTHER), 0x7EU,
+                  "served, not busy");
+    zassert_equal(g_srv.session_owner, (uint8_t)UDS_SERVER_SRC_NONE, "");
+}
+
+/* A session that cannot be read counts as DEFAULT: the owner is forgotten, not enforced. */
+ZTEST(test_uds_server_state, test_unreadable_session_counts_as_default_for_ownership)
+{
+    owner_setup();
+    zassert_equal(owner_send(0x10U, 0x03U, UDS_ADDRESSING_PHYSICAL, SRC_CAN), 0x50U, "10 03");
+    g_sess.initialized = false;
+    (void)owner_send(0x3EU, 0x00U, UDS_ADDRESSING_PHYSICAL, SRC_OTHER);
+    zassert_equal(g_srv.session_owner, (uint8_t)UDS_SERVER_SRC_NONE,
+                  "an unreadable session is DEFAULT: nothing is owned");
+}
+
+/* The security tick runs on the tick that ends the session too. */
+ZTEST(test_uds_server_state, test_security_tick_runs_when_s3_times_out)
+{
+    uds_status_t rc = UDS_STATUS_OK;
+    uint32_t     ticks = 0U;
+
+    owner_setup();                       /* S3 is 100 ms */
+    zassert_equal(owner_send(0x10U, 0x03U, UDS_ADDRESSING_PHYSICAL, SRC_CAN), 0x50U, "10 03");
+    g_sec.locked_out       = true;
+    g_sec.lockout_timer_ms = 1000U;
+    while ((rc == UDS_STATUS_OK) && (ticks < 200U)) {
+        rc = uds_server_tick_1ms(&g_srv);
+        ticks++;
+    }
+    zassert_equal(rc, UDS_STATUS_ERR_SESSION_TIMEOUT, "");
+    zassert_equal(g_sec.lockout_timer_ms, 1000U - ticks,
+                  "the lockout counted down on every tick, the timeout tick included");
+}
+
+ZTEST(test_uds_server_state, test_tick_reports_a_security_tick_failure)
+{
+    owner_setup();
+    g_sec.initialized = false;
+    zassert_equal(uds_server_tick_1ms(&g_srv), UDS_STATUS_ERR_NOT_INITIALIZED, "");
+}
+
+
+extern void test_uds_server_state__test_init_sets_every_field_and_clears_io_control(void);
+extern void test_uds_server_state__test_each_negative_response_counts_once(void);
+extern void test_uds_server_state__test_other_src_functional_response_length_is_zero(void);
+extern void test_uds_server_state__test_default_session_request_sets_no_owner(void);
+extern void test_uds_server_state__test_owner_forgotten_when_the_application_returns_to_default(void);
+extern void test_uds_server_state__test_unreadable_session_counts_as_default_for_ownership(void);
+extern void test_uds_server_state__test_security_tick_runs_when_s3_times_out(void);
+extern void test_uds_server_state__test_tick_reports_a_security_tick_failure(void);
+
+/* A request of exactly UDS_MAX_PAYLOAD_LEN bytes is processed; one more is refused. */
+ZTEST(test_uds_server_state, test_request_length_bound)
+{
+    uds_msg_buf_t req = make_req(0x3EU, 0x00U);
+    uds_msg_buf_t resp;
+
+    owner_setup();
+    memset(&resp, 0, sizeof(resp));
+    req.length = (uint16_t)UDS_MAX_PAYLOAD_LEN;
+    zassert_equal(uds_server_process_request(&g_srv, &req, &resp), UDS_STATUS_OK,
+                  "the maximum length is accepted");
+    req.length = (uint16_t)(UDS_MAX_PAYLOAD_LEN + 1U);
+    zassert_equal(uds_server_process_request(&g_srv, &req, &resp), UDS_STATUS_ERR_BUFFER_OVERFLOW,
+                  "one byte more is refused");
+}
+
+
+extern void test_uds_server_state__test_request_length_bound(void);
+
 void run_all_tests(void)
 {
     RUN_TEST(test_uds_server_init__test_null_ctx);
@@ -1543,4 +1717,13 @@ void run_all_tests(void)
     RUN_TEST(test_uds_server_owner__test_cross_transport_does_not_restart_s3);
     RUN_TEST(test_uds_server_owner__test_unsupported_service_restarts_s3_for_owner_only);
 
+    RUN_TEST(test_uds_server_state__test_init_sets_every_field_and_clears_io_control);
+    RUN_TEST(test_uds_server_state__test_each_negative_response_counts_once);
+    RUN_TEST(test_uds_server_state__test_other_src_functional_response_length_is_zero);
+    RUN_TEST(test_uds_server_state__test_default_session_request_sets_no_owner);
+    RUN_TEST(test_uds_server_state__test_owner_forgotten_when_the_application_returns_to_default);
+    RUN_TEST(test_uds_server_state__test_unreadable_session_counts_as_default_for_ownership);
+    RUN_TEST(test_uds_server_state__test_security_tick_runs_when_s3_times_out);
+    RUN_TEST(test_uds_server_state__test_tick_reports_a_security_tick_failure);
+    RUN_TEST(test_uds_server_state__test_request_length_bound);
 }
