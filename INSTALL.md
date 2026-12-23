@@ -39,6 +39,8 @@ It installs by extracting into the public EDS repo you already cloned.
   - Requirements Traceability Matrix — every requirement with its ASIL, implementation, tests and coverage status
   - MISRA C:2012 Deviation Log — 43 deviations, 0 open violations
   - Security Integration Guide
+  - ISO/SAE 21434 work products for EDS as a component developed out of context (drafts): TARA input
+    (EDS-TARA-001), cybersecurity requirements (EDS-CSR-001), cybersecurity manual (EDS-CSM-001)
   - Customer Notice (integration responsibilities, ASIL-B candidate status)
 
 ---
