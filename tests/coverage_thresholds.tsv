@@ -1,0 +1,76 @@
+# Line-coverage thresholds for the host unit suite (EDS#795).
+# Checked by scripts/check_coverage.py from `bash build_tests.sh --coverage`
+# (CI job "Unit test coverage gate"). Columns: path or pattern, kind, minimum
+# line coverage in percent, note.
+#   hard     fixed; does not move with the measurement
+#   ratchet  the file's own coverage when the row was last written, floored to
+#            0.1; may rise (check_coverage.py INFO --update), never fall
+#            without a reason in the commit
+# Every measured file needs a row. Ratchet rows were first written from the
+# CI measurement of EDS main f0e15d8 (lcov on ubuntu-22.04).
+# path	kind	min_line_pct	note
+*/generated/did_safety_*	hard	95.0	generated safety wrappers
+config/dtc_mirror.c	hard	90.0	DTC NVM mirror
+core/uds_safety.c	hard	95.0	safety module
+config/did_database.c	ratchet	92.6	
+config/dtc_data_store.c	ratchet	90.7	
+config/dtc_data_store.h	ratchet	23.0	
+config/dtc_database.c	ratchet	94.0	
+config/routine_database.c	ratchet	89.8	
+core/eds_auth_cert.c	ratchet	94.1	
+core/eds_auth_crypto.c	ratchet	96.0	
+core/eds_elapsed.h	ratchet	100.0	
+core/uds_access_table.c	ratchet	97.4	
+core/uds_aes_cmac.c	ratchet	99.4	
+core/uds_comm_control.c	ratchet	82.4	
+core/uds_core_dids.c	ratchet	92.0	
+core/uds_exec.c	ratchet	97.7	
+core/uds_io_control.c	ratchet	100.0	
+core/uds_periodic.c	ratchet	94.9	
+core/uds_security.c	ratchet	90.3	
+core/uds_security_algo.c	ratchet	94.0	
+core/uds_security_nvm.c	ratchet	90.1	
+core/uds_server.c	ratchet	89.5	
+core/uds_server.h	ratchet	100.0	
+core/uds_services/service_0x10.c	ratchet	94.6	
+core/uds_services/service_0x11.c	ratchet	100.0	
+core/uds_services/service_0x14.c	ratchet	90.9	
+core/uds_services/service_0x19.c	ratchet	94.5	
+core/uds_services/service_0x22.c	ratchet	98.3	
+core/uds_services/service_0x23.c	ratchet	92.6	
+core/uds_services/service_0x27.c	ratchet	94.2	
+core/uds_services/service_0x28.c	ratchet	96.8	
+core/uds_services/service_0x29.c	ratchet	97.0	
+core/uds_services/service_0x2A.c	ratchet	98.6	
+core/uds_services/service_0x2E.c	ratchet	97.6	
+core/uds_services/service_0x2F.c	ratchet	97.0	
+core/uds_services/service_0x31.c	ratchet	90.0	
+core/uds_services/service_0x34.c	ratchet	89.2	
+core/uds_services/service_0x35.c	ratchet	91.3	
+core/uds_services/service_0x36.c	ratchet	95.0	
+core/uds_services/service_0x37.c	ratchet	99.1	
+core/uds_services/service_0x3D.c	ratchet	90.3	
+core/uds_services/service_0x3E.c	ratchet	95.4	
+core/uds_services/service_0x85.c	ratchet	90.9	
+core/uds_services/service_registration.c	ratchet	100.0	
+core/uds_services/service_transfer_common.h	ratchet	94.0	
+core/uds_session.c	ratchet	89.6	
+core/uds_session_stats.c	ratchet	86.8	
+core/uds_transfer_ctx.c	ratchet	88.8	
+examples/basic_ecu/generated/did_handlers.c	ratchet	96.2	
+examples/basic_ecu/generated/routine_handlers.c	ratchet	0.0	
+platform/eds_device_uid.h	ratchet	100.0	
+platform/eds_key_source.h	ratchet	96.6	
+platform/freertos/freertos_flash_ops.c	ratchet	84.3	
+platform/freertos/freertos_ticks.h	ratchet	100.0	
+platform/uds_flash_ops.c	ratchet	75.0	
+platform/uds_image_policy.c	ratchet	100.0	
+platform/uds_mcuboot_image.c	ratchet	96.0	
+platform/uds_mcuboot_image_policy.c	ratchet	77.5	
+platform/uds_sha256.c	ratchet	100.0	
+platform/zephyr/nvm_store.c	ratchet	78.0	
+platform/zephyr/nvm_store_append.c	ratchet	90.5	
+platform/zephyr/nvm_store_mock.c	ratchet	86.2	
+transport/can_transport.c	ratchet	93.0	
+transport/doip/doip_server.c	ratchet	85.9	
+transport/isotp.c	ratchet	89.9	
