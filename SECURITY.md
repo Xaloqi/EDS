@@ -7,9 +7,32 @@
 | 1.36.x (current) | ✅ Yes |
 | older | ❌ No — please upgrade |
 
-Only the current minor release receives security fixes. Pre-release and
-modified versions are not supported. Update to the latest tagged release before
-reporting.
+Only the current minor release receives security fixes. A fix goes on `main` and ships
+in the next EDS release, for every Zephyr version that release is built on; there are no
+per-version branches and no backports to older EDS releases. Pre-release and modified
+versions are not supported. Update to the latest tagged release before reporting.
+
+### How long a Zephyr version is covered
+
+Every EDS release is built and gated on the Zephyr LTS that `west.yml` pins: today
+**Zephyr v3.7** (`v3.7.0`). Zephyr supports v3.7 as an LTS until July 2029 by its own
+[release plan](https://github.com/zephyrproject-rtos/zephyr/wiki/Release-Management).
+While v3.7 is the pin, every EDS release, and so every security fix, is built and tested
+on it.
+
+When EDS adopts the next Zephyr LTS (planned upstream as v4.6, April 2027), it becomes a
+second gated version first and the pin moves no earlier than one EDS release later. The
+old LTS stays a gated version until Zephyr's support for it ends or until no customer
+program needs it, whichever comes first. The end of a Zephyr version's coverage is
+announced in the CHANGELOG at least one EDS release ahead.
+
+The boards that need Zephyr 4.4 or later (the NXP S32K344 on the MR-CANHUBK3, ARDEP) are
+covered on the version their CI job builds on. A Zephyr version no EDS CI job builds on
+is not covered.
+
+The pin names an LTS release, not always its latest point release. When an upstream
+advisory that affects EDS is fixed in a point release of the pinned LTS, the next EDS
+release moves the pin to that point release.
 
 ---
 
@@ -41,15 +64,47 @@ to keep the report private — this is the preferred channel for sensitive repor
 
 | Action | Timeframe |
 |---|---|
-| Acknowledgement | Within 48 hours |
+| Acknowledgement | Within 5 business days |
 | Initial severity assessment | Within 5 business days |
 | Fix or mitigation plan communicated to reporter | Within 15 business days |
 | Patch released — critical or high severity | Within 30 days of confirmed report |
 | Patch released — medium or low severity | Next scheduled release |
 | Coordinated public disclosure | After patch ships, or 90 days from report |
 
+Business days are Monday to Friday, public holidays in Germany excluded, counted from
+the day the report reaches us.
+
 We follow coordinated disclosure. We will notify you before any public statement
 and credit you in the release notes unless you prefer to remain anonymous.
+
+### Severity and CVE IDs
+
+We rate a confirmed vulnerability with CVSS v3.1 against a default configuration of the
+affected example, and say in the advisory which configurations change the rating.
+Every confirmed vulnerability gets a GitHub Security Advisory on this repository. For
+**Medium and above** (a CVSS base score of 4.0 or higher) we request a CVE ID for it through GitHub,
+which is a CVE Numbering Authority; a Low one is published as an advisory without a CVE.
+If you have already requested a CVE yourself, tell us its ID so that we do not request a
+second one.
+
+### How an advisory is released
+
+1. The fix is developed in the advisory's private fork. The fork has no CI, so the Zephyr,
+   FreeRTOS and reference ECU builds are run on the fork's head before it is merged.
+2. The fix is merged, `main` CI is green, and the release gate runs on the merged `main`.
+3. The release is tagged. Its notes copy the CHANGELOG and so name the advisory.
+4. The advisory is published right after the tag, with the affected and the fixed versions,
+   and the reporter is told the same day.
+
+### Advisories in the projects EDS builds on
+
+EDS builds on Zephyr, MCUboot (the `safeboot` examples) and Mbed TLS (the optional SID
+0x29 crypto provider). We watch the advisories these three projects publish. Each new one
+gets a written assessment: whether the affected code is in an EDS reference build, and
+whether the version EDS pins is in the affected range. When it affects EDS, the assessment
+becomes an EDS issue or advisory, it is handled on the timeline above, and the release that
+fixes it, or moves the pin to the fixed upstream version, says so in its notes. Report a
+vulnerability that is in one of these projects alone to that project (see Scope).
 
 ---
 
