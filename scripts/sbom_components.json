@@ -1,0 +1,108 @@
+{
+  "_comment": "Hand-kept facts for scripts/gen_sbom.py: licence, description and the few versions a manifest cannot state. Revisions come from the resolved west manifest; the generator fails on a linked module that has no entry here.",
+  "west": {
+    "zephyr": {
+      "kind": "zephyr",
+      "type": "framework",
+      "license": "Apache-2.0",
+      "website": "https://zephyrproject.org",
+      "description": "Primary RTOS target. Revision v3.7.0 is pinned in west.yml. Provides RTOS services, CAN driver, NVS storage, networking stack, and DTS-based board abstraction used by the Zephyr platform port."
+    },
+    "cmsis": {
+      "kind": "linked",
+      "type": "library",
+      "license": "Apache-2.0",
+      "description": "Arm CMSIS core headers (core_cm7.h and friends), reached through the include path of the cross-compiled STM32 builds. Headers only; nothing from this module is compiled into a separate object. Taken from Zephyr v3.7.0's manifest, which west.yml imports."
+    },
+    "hal_stm32": {
+      "kind": "linked",
+      "type": "library",
+      "license_expression": "BSD-3-Clause AND Apache-2.0",
+      "description": "STM32Cube HAL and LL drivers (STM32H7 series) that the nucleo_h743zi and nucleo_h753zi builds compile. STM32Cube files are BSD-3-Clause, the Zephyr adaptation files Apache-2.0. The ST SLA0044 binary blobs (STM32WBA) are not fetched and not linked. Taken from Zephyr v3.7.0's manifest, which west.yml imports.",
+      "website": "https://www.st.com/en/embedded-software/stm32cubeh7.html"
+    },
+    "mbedtls": {
+      "kind": "optional",
+      "type": "library",
+      "license": "Apache-2.0",
+      "website": "https://www.trustedfirmware.org/projects/mbed-tls/",
+      "version": "3.6.0",
+      "version_for_revision": "2f24831ee13d399ce019c4632b0bcd440a713f7c",
+      "description": "Crypto library behind the optional SID 0x29 crypto provider (Kconfig EDS_AUTH_CRYPTO_PSA, PSA Crypto). Zephyr builds take it from Zephyr v3.7.0's manifest, which west.yml imports, at revision 2f24831ee13d399ce019c4632b0bcd440a713f7c (MBEDTLS_VERSION_STRING 3.6.0). The FreeRTOS reference binding uses a customer-provided mbedTLS (MBEDTLS_DIR); CI uses the one the Zephyr workspace fetched. Not compiled unless the provider is enabled."
+    },
+    "mcuboot": {
+      "kind": "optional",
+      "type": "application",
+      "license": "Apache-2.0",
+      "website": "https://docs.mcuboot.com",
+      "version": "2.1.0-34-gfb2cf0ec",
+      "version_for_revision": "fb2cf0ec3da3687b93f28e556ab682bdd4b85223",
+      "description": "Bootloader used by the safeboot examples (safeboot_ecu on Zephyr, safeboot_freertos_ecu on FreeRTOS). A separate image, not linked into the EDS firmware. Taken from Zephyr v3.7.0's manifest, which west.yml imports, at revision fb2cf0ec3da3687b93f28e556ab682bdd4b85223, which is 34 commits after tag v2.1.0."
+    }
+  },
+  "external": [
+    {
+      "type": "framework",
+      "bom-ref": "freertos-kernel@11.3.3",
+      "name": "FreeRTOS-Kernel",
+      "version": "11.3.3",
+      "description": "Optional RTOS for EDS_PLATFORM=freertos builds. CI builds the FreeRTOS examples against tag V11.3.3. The kernel is customer-provided at integration time via the FREERTOS_DIR cmake variable and is not part of the EDS repository. Minimum tested: v10.5.0.",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:github/FreeRTOS/FreeRTOS-Kernel@V11.3.3",
+      "scope": "optional",
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/FreeRTOS/FreeRTOS-Kernel"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "lwip@2.2.1",
+      "name": "lwip",
+      "version": "2.2.1",
+      "description": "TCP/IP stack used by the DoIP (ISO 13400-2) transport in the FreeRTOS build only (examples/basic_ecu_doip_freertos, platform/freertos/freertos_lwip.c). Customer-provided via the LWIP_DIR cmake variable; CI uses tag STABLE-2_2_1_RELEASE. Zephyr builds do not use lwIP: the Zephyr DoIP binding runs on Zephyr's own network stack. lwip_* functions are never called from doip_server.c.",
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:github/lwip-tcpip/lwip@STABLE-2_2_1_RELEASE",
+      "scope": "optional",
+      "externalReferences": [
+        {
+          "type": "website",
+          "url": "https://savannah.nongnu.org/projects/lwip/"
+        },
+        {
+          "type": "vcs",
+          "url": "https://github.com/lwip-tcpip/lwip"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "unity@custom",
+      "name": "unity",
+      "version": "custom",
+      "description": "Lightweight C test assertion framework. In-house implementation in project/unity/unity.c \u2014 not the ThrowTheSwitch Unity library. Used only in host-side unit tests (build_tests.sh); never compiled into firmware or delivery ZIPs. Source: project/unity/unity.h, project/unity/unity.c.",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "scope": "excluded"
+    }
+  ]
+}

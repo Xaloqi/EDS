@@ -73,6 +73,104 @@
       ]
     },
     {
+      "type": "library",
+      "bom-ref": "cmsis@4b96cbb17467",
+      "name": "cmsis",
+      "version": "4b96cbb17467",
+      "description": "Arm CMSIS core headers (core_cm7.h and friends), reached through the include path of the cross-compiled STM32 builds. Headers only; nothing from this module is compiled into a separate object. Taken from Zephyr v3.7.0's manifest, which west.yml imports.",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:github/zephyrproject-rtos/cmsis@4b96cbb174678dcd3ca86e11e1f24bc5f8726da0",
+      "scope": "required",
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/zephyrproject-rtos/cmsis"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "hal_stm32@f1317150eac9",
+      "name": "hal_stm32",
+      "version": "f1317150eac9",
+      "description": "STM32Cube HAL and LL drivers (STM32H7 series) that the nucleo_h743zi and nucleo_h753zi builds compile. STM32Cube files are BSD-3-Clause, the Zephyr adaptation files Apache-2.0. The ST SLA0044 binary blobs (STM32WBA) are not fetched and not linked. Taken from Zephyr v3.7.0's manifest, which west.yml imports.",
+      "licenses": [
+        {
+          "expression": "BSD-3-Clause AND Apache-2.0"
+        }
+      ],
+      "purl": "pkg:github/zephyrproject-rtos/hal_stm32@f1317150eac951fdd8259337a47cbbc4c2e6d335",
+      "scope": "required",
+      "externalReferences": [
+        {
+          "type": "website",
+          "url": "https://www.st.com/en/embedded-software/stm32cubeh7.html"
+        },
+        {
+          "type": "vcs",
+          "url": "https://github.com/zephyrproject-rtos/hal_stm32"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "mbedtls@3.6.0",
+      "name": "mbedtls",
+      "version": "3.6.0",
+      "description": "Crypto library behind the optional SID 0x29 crypto provider (Kconfig EDS_AUTH_CRYPTO_PSA, PSA Crypto). Zephyr builds take it from Zephyr v3.7.0's manifest, which west.yml imports, at revision 2f24831ee13d399ce019c4632b0bcd440a713f7c (MBEDTLS_VERSION_STRING 3.6.0). The FreeRTOS reference binding uses a customer-provided mbedTLS (MBEDTLS_DIR); CI uses the one the Zephyr workspace fetched. Not compiled unless the provider is enabled.",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:github/zephyrproject-rtos/mbedtls@2f24831ee13d399ce019c4632b0bcd440a713f7c",
+      "scope": "optional",
+      "externalReferences": [
+        {
+          "type": "website",
+          "url": "https://www.trustedfirmware.org/projects/mbed-tls/"
+        },
+        {
+          "type": "vcs",
+          "url": "https://github.com/zephyrproject-rtos/mbedtls"
+        }
+      ]
+    },
+    {
+      "type": "application",
+      "bom-ref": "mcuboot@2.1.0-34-gfb2cf0ec",
+      "name": "mcuboot",
+      "version": "2.1.0-34-gfb2cf0ec",
+      "description": "Bootloader used by the safeboot examples (safeboot_ecu on Zephyr, safeboot_freertos_ecu on FreeRTOS). A separate image, not linked into the EDS firmware. Taken from Zephyr v3.7.0's manifest, which west.yml imports, at revision fb2cf0ec3da3687b93f28e556ab682bdd4b85223, which is 34 commits after tag v2.1.0.",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:github/zephyrproject-rtos/mcuboot@fb2cf0ec3da3687b93f28e556ab682bdd4b85223",
+      "scope": "optional",
+      "externalReferences": [
+        {
+          "type": "website",
+          "url": "https://docs.mcuboot.com"
+        },
+        {
+          "type": "vcs",
+          "url": "https://github.com/zephyrproject-rtos/mcuboot"
+        }
+      ]
+    },
+    {
       "type": "framework",
       "bom-ref": "freertos-kernel@11.3.3",
       "name": "FreeRTOS-Kernel",
@@ -117,58 +215,6 @@
         {
           "type": "vcs",
           "url": "https://github.com/lwip-tcpip/lwip"
-        }
-      ]
-    },
-    {
-      "type": "library",
-      "bom-ref": "mbedtls@3.6.0",
-      "name": "mbedtls",
-      "version": "3.6.0",
-      "description": "Crypto library behind the optional SID 0x29 crypto provider (Kconfig EDS_AUTH_CRYPTO_PSA, PSA Crypto). Zephyr builds take it from Zephyr v3.7.0's manifest, which west.yml imports, at revision 2f24831ee13d399ce019c4632b0bcd440a713f7c (MBEDTLS_VERSION_STRING 3.6.0). The FreeRTOS reference binding uses a customer-provided mbedTLS (MBEDTLS_DIR); CI uses the one the Zephyr workspace fetched. Not compiled unless the provider is enabled.",
-      "licenses": [
-        {
-          "license": {
-            "id": "Apache-2.0"
-          }
-        }
-      ],
-      "purl": "pkg:github/Mbed-TLS/mbedtls@2f24831ee13d399ce019c4632b0bcd440a713f7c",
-      "scope": "optional",
-      "externalReferences": [
-        {
-          "type": "website",
-          "url": "https://www.trustedfirmware.org/projects/mbed-tls/"
-        },
-        {
-          "type": "vcs",
-          "url": "https://github.com/Mbed-TLS/mbedtls"
-        }
-      ]
-    },
-    {
-      "type": "application",
-      "bom-ref": "mcuboot@2.1.0",
-      "name": "mcuboot",
-      "version": "2.1.0-34-gfb2cf0ec",
-      "description": "Bootloader used by the safeboot examples (safeboot_ecu on Zephyr, safeboot_freertos_ecu on FreeRTOS). A separate image, not linked into the EDS firmware. Taken from Zephyr v3.7.0's manifest, which west.yml imports, at revision fb2cf0ec3da3687b93f28e556ab682bdd4b85223, which is 34 commits after tag v2.1.0.",
-      "licenses": [
-        {
-          "license": {
-            "id": "Apache-2.0"
-          }
-        }
-      ],
-      "purl": "pkg:github/mcu-tools/mcuboot@fb2cf0ec3da3687b93f28e556ab682bdd4b85223",
-      "scope": "optional",
-      "externalReferences": [
-        {
-          "type": "website",
-          "url": "https://docs.mcuboot.com"
-        },
-        {
-          "type": "vcs",
-          "url": "https://github.com/mcu-tools/mcuboot"
         }
       ]
     },
