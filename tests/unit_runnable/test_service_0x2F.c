@@ -965,6 +965,128 @@ ZTEST(test_service_0x2F, tc036_second_unlock_level_ends_control)
 }
 
 /* =========================================================================
+ * Survivor tests (weekly Mull run, E2): the checks that keep I/O control
+ * after a session or security event (srv_io_control_still_allowed)
+ * ========================================================================= */
+
+ZTEST_SUITE(test_service_0x2F_keep, NULL, NULL, NULL, NULL, NULL);
+
+#define TEST_DID_LVL3 (0xA0F3U)   /* IO-controllable, write level 3 */
+
+static void register_lvl3(void)
+{
+    did_entry_t e;
+    (void)memset(&e, 0, sizeof(e));
+    e.did_id             = TEST_DID_LVL3;
+    e.access_flags       = (uint8_t)DID_ACCESS_IO_CONTROL;
+    e.min_session        = (uint8_t)UDS_SESSION_DEFAULT;
+    e.write_access_level = 3U;
+    e.data_length        = (uint16_t)TEST_DATA_LEN;
+    e.io_control_cb      = mock_io_control_cb;
+    e.description        = "level 3 IO";
+    (void)did_database_register(&e);   /* a repeat is refused, which is fine */
+}
+
+/* The access table's level for 0x2F is asked after an unlock event: locked means handed back. */
+ZTEST(test_service_0x2F_keep, test_table_level_not_unlocked_ends_control)
+{
+    setup();
+    uds_session_transition(&g_sess, UDS_SESSION_EXTENDED);
+    g_sec.active_level = 1U;
+    take_control(TEST_DID_CTRL);            /* the DID has no level of its own */
+    g_sec.active_level = 0U;                /* the table's Level 1 for 0x2F is gone */
+    uds_server_end_disallowed_io_control(&g_srv, false);
+    zassert_equal(count_0x00_calls(), 1U, "handed back");
+    zassert_false(uds_io_control_is_controlled(TEST_DID_CTRL), "");
+}
+
+/* A DID with no level of its own is not asked for one: level 0 is not 'unlocked at level 0'. */
+ZTEST(test_service_0x2F_keep, test_did_without_level_keeps_control_when_table_level_holds)
+{
+    setup();
+    uds_session_transition(&g_sess, UDS_SESSION_EXTENDED);
+    g_sec.active_level = 1U;
+    take_control(TEST_DID_CTRL);
+    uds_server_end_disallowed_io_control(&g_srv, false);
+    zassert_equal(count_0x00_calls(), 0U, "kept");
+    zassert_true(uds_io_control_is_controlled(TEST_DID_CTRL), "");
+    uds_io_control_init();
+}
+
+/* The DID's own level is asked too: Level 1 satisfies the table but not a Level 3 DID. */
+ZTEST(test_service_0x2F_keep, test_did_level_not_unlocked_ends_control)
+{
+    setup();
+    register_lvl3();
+    uds_session_transition(&g_sess, UDS_SESSION_EXTENDED);
+    g_sec.active_level = 1U;
+    zassert_true(uds_io_control_set(TEST_DID_LVL3), "control recorded");
+    uds_server_end_disallowed_io_control(&g_srv, false);
+    zassert_false(uds_io_control_is_controlled(TEST_DID_LVL3), "the DID's level 3 is not unlocked");
+}
+
+/* The access table's session mask for 0x2F: extended is not in it. */
+ZTEST(test_service_0x2F_keep, test_table_mask_without_the_active_session_ends_control)
+{
+    static const uds_access_entry_t table[] = {
+        { .service_id = 0x10U, .session_mask = UDS_ACL_SESSION_ALL },
+        { .service_id = 0x2FU,
+          .session_mask = (uint8_t)(UDS_ACL_SESSION_DEFAULT | UDS_ACL_SESSION_PROGRAMMING) },
+    };
+    setup();
+    uds_session_transition(&g_sess, UDS_SESSION_EXTENDED);
+    g_sec.active_level = 1U;
+    take_control(TEST_DID_CTRL);
+    g_srv.cfg.access_table       = table;
+    g_srv.cfg.access_table_count = 2U;
+    uds_server_end_disallowed_io_control(&g_srv, false);
+    g_srv.cfg.access_table       = NULL;
+    g_srv.cfg.access_table_count = 0U;
+    zassert_equal(count_0x00_calls(), 1U, "extended is not allowed for 0x2F by that table");
+}
+
+/* A table pointer with a count of 0 is no table: the default one applies. */
+ZTEST(test_service_0x2F_keep, test_empty_custom_table_means_the_default_table)
+{
+    static const uds_access_entry_t table[] = {
+        { .service_id = 0x10U, .session_mask = UDS_ACL_SESSION_ALL },
+    };
+    setup();
+    uds_session_transition(&g_sess, UDS_SESSION_EXTENDED);
+    g_sec.active_level = 1U;
+    take_control(TEST_DID_CTRL);
+    g_srv.cfg.access_table       = table;
+    g_srv.cfg.access_table_count = 0U;
+    uds_server_end_disallowed_io_control(&g_srv, false);
+    g_srv.cfg.access_table       = NULL;
+    zassert_equal(count_0x00_calls(), 0U, "kept under the default table");
+    uds_io_control_init();
+}
+
+
+
+/* The configured access table is read only up to its count when I/O control is re-checked. */
+ZTEST(test_service_0x2F_keep, test_access_table_count_bounds_the_io_control_lookup)
+{
+    /* Row 1 allows 0x2F everywhere but lies beyond the count of 1. */
+    static const uds_access_entry_t table[] = {
+        { .service_id = 0x10U, .session_mask = UDS_ACL_SESSION_ALL },
+        { .service_id = 0x2FU, .session_mask = UDS_ACL_SESSION_ALL },
+    };
+    setup();
+    uds_session_transition(&g_sess, UDS_SESSION_EXTENDED);
+    g_sec.active_level = 1U;
+    take_control(TEST_DID_CTRL);
+    g_srv.cfg.access_table       = table;
+    g_srv.cfg.access_table_count = 1U;
+    uds_server_end_disallowed_io_control(&g_srv, false);
+    g_srv.cfg.access_table       = NULL;
+    g_srv.cfg.access_table_count = 0U;
+    zassert_equal(count_0x00_calls(), 1U, "0x2F has no row inside the count: control ends");
+}
+
+
+/* =========================================================================
  * AUTO-GENERATED: run_all_tests — wires ZTEST functions into Unity runner
  * ========================================================================= */
 
@@ -1005,6 +1127,14 @@ extern void test_service_0x2F__tc034_same_session_keeps_unsecured_control(void);
 extern void test_service_0x2F__tc035_access_table_forbids_0x2F_in_new_session(void);
 extern void test_service_0x2F__tc036_second_unlock_level_ends_control(void);
 
+extern void test_service_0x2F_keep__test_table_level_not_unlocked_ends_control(void);
+extern void test_service_0x2F_keep__test_did_without_level_keeps_control_when_table_level_holds(void);
+extern void test_service_0x2F_keep__test_did_level_not_unlocked_ends_control(void);
+extern void test_service_0x2F_keep__test_table_mask_without_the_active_session_ends_control(void);
+extern void test_service_0x2F_keep__test_empty_custom_table_means_the_default_table(void);
+
+extern void test_service_0x2F_keep__test_access_table_count_bounds_the_io_control_lookup(void);
+
 void run_all_tests(void)
 {
     RUN_TEST(test_service_0x2F__tc001_null_ctx);
@@ -1043,4 +1173,10 @@ void run_all_tests(void)
     RUN_TEST(test_service_0x2F__tc034_same_session_keeps_unsecured_control);
     RUN_TEST(test_service_0x2F__tc035_access_table_forbids_0x2F_in_new_session);
     RUN_TEST(test_service_0x2F__tc036_second_unlock_level_ends_control);
+    RUN_TEST(test_service_0x2F_keep__test_table_level_not_unlocked_ends_control);
+    RUN_TEST(test_service_0x2F_keep__test_did_without_level_keeps_control_when_table_level_holds);
+    RUN_TEST(test_service_0x2F_keep__test_did_level_not_unlocked_ends_control);
+    RUN_TEST(test_service_0x2F_keep__test_table_mask_without_the_active_session_ends_control);
+    RUN_TEST(test_service_0x2F_keep__test_empty_custom_table_means_the_default_table);
+    RUN_TEST(test_service_0x2F_keep__test_access_table_count_bounds_the_io_control_lookup);
 }

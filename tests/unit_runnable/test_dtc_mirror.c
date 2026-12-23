@@ -1120,6 +1120,67 @@ ZTEST(dtc_mirror, test_632_failed_write_is_retried)
     zassert_true(nvm_has_mirror(), "change dropped after a failed write");
 }
 
+/* Survivor test (weekly Mull run, E2): the server tick drives the mirror's bounded delay. */
+
+#include "uds_server.h"
+#include "uds_session.h"
+#include "uds_security.h"
+
+static uds_status_t mt_seed(uint8_t l, uint8_t *b, uint8_t n, uint8_t *o)
+{
+    (void)l; (void)b; (void)n;
+    *o = 0U;
+    return UDS_STATUS_OK;
+}
+
+static bool mt_key(uint8_t l, const uint8_t *s, uint8_t sl, const uint8_t *k, uint8_t kl)
+{
+    (void)l; (void)s; (void)sl; (void)k; (void)kl;
+    return false;
+}
+
+static uds_status_t mt_handler(uds_server_ctx_t *c, const uds_msg_buf_t *rq, uds_msg_buf_t *rs)
+{
+    (void)c; (void)rq; (void)rs;
+    return UDS_STATUS_OK;
+}
+
+ZTEST(dtc_mirror, test_632_server_tick_flushes_the_mirror)
+{
+    static uds_session_ctx_t  sess;
+    static uds_security_ctx_t sec;
+    static uds_server_ctx_t   srv;
+    static const uds_service_entry_t table[] = { { 0x3EU, mt_handler, true } };
+    static const uds_security_cfg_t  sc = {
+        .max_attempts = 3U, .lockout_ms = 100U,
+        .key_validate_cb = mt_key, .seed_generate_cb = mt_seed,
+    };
+    uds_server_cfg_t cfg;
+    uint32_t i;
+
+    (void)memset(&sess, 0, sizeof(sess));
+    (void)memset(&sec, 0, sizeof(sec));
+    (void)memset(&srv, 0, sizeof(srv));
+    (void)memset(&cfg, 0, sizeof(cfg));
+    zassert_equal(uds_session_init(&sess, 5000U), UDS_STATUS_OK, "");
+    zassert_equal(uds_security_init(&sec, &sc), UDS_STATUS_OK, "");
+    cfg.p2_server_max_ms      = 25U;
+    cfg.p2_star_server_max_ms = 5000U;
+    cfg.session_ctx           = &sess;
+    cfg.security_ctx          = &sec;
+    cfg.service_table         = table;
+    cfg.service_table_count   = 1U;
+    zassert_equal(uds_server_init(&srv, &cfg), UDS_STATUS_OK, "");
+
+    (void)dtc_mirror_init();
+    (void)dtc_database_register(DTC_1, 0x00U, "DTC_1");
+    (void)dtc_database_set_status(DTC_1, 0x2BU);   /* confirmed + TFSLC */
+    for (i = 0U; i < ((uint32_t)DTC_MIRROR_FLUSH_INTERVAL_MS + 2U); i++) {
+        (void)uds_server_tick_1ms(&srv);
+    }
+    zassert_true(nvm_has_mirror(), "the server tick must reach dtc_mirror_tick_1ms()");
+}
+
 void run_all_tests(void)
 {
     /* dtc_mirror_init() */
@@ -1181,4 +1242,5 @@ void run_all_tests(void)
     RUN_TEST(dtc_mirror__test_632_test_failed_alone_does_not_write);
     RUN_TEST(dtc_mirror__test_632_one_write_per_interval);
     RUN_TEST(dtc_mirror__test_632_failed_write_is_retried);
+    RUN_TEST(dtc_mirror__test_632_server_tick_flushes_the_mirror);
 }

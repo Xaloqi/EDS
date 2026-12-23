@@ -13,5 +13,12 @@
 # lower it only with the reason in the commit. executed_min is 95 % of 582: it
 # catches a run that silently mutates much less, without blocking an
 # ordinary edit to the slice; re-derive it when the slice changes.
-score_min	85.1	measured 85.2 % at 81b1513
+# Raised after the survivor-test session: CI run 51359216876 of this workflow on the
+# tests/survivor-tests-mull branch (EDS main 228812d plus the new tests): 563 killed,
+# 3 survived, 10 equivalent, 6 not-covered, 0 not-executed; score 563 / 566 = 99.5 %.
+# Two survivors need a second 0x29 role level (see the KB record); one (uds_server.c
+# acl_count = <default count + 1>) reads one row past the built-in table and is killed in
+# some runs and not in others, so it is not listed as equivalent and the floor leaves it room.
+# executed_min stays 552: this run executed 576 (EDS#812 removed 9 equivalents).
+score_min	99.4	measured 99.5 % at the survivor-test branch, run 51359216876
 executed_min	552	95 % of 582 at 81b1513

@@ -567,6 +567,88 @@ ZTEST(test_uds_session_safety_opt_in, test_setter_null_and_uninitialized)
 }
 
 /* =========================================================================
+ * Survivor tests (weekly Mull run, E2)
+ * ========================================================================= */
+
+ZTEST_SUITE(test_uds_session_state, NULL, NULL, NULL, NULL, NULL);
+
+static uds_session_type_t s_cb_old;
+static uds_session_type_t s_cb_new;
+static uint32_t           s_cb_calls;
+
+static void record_change(uds_session_type_t o, uds_session_type_t n)
+{
+    s_cb_old = o;
+    s_cb_new = n;
+    s_cb_calls++;
+}
+
+ZTEST(test_uds_session_state, test_init_change_count_zero)
+{
+    uds_session_ctx_t ctx;
+    (void)memset(&ctx, 0xFF, sizeof(ctx));
+    ctx.initialized = false;
+    zassert_equal(uds_session_init(&ctx, 5000U), UDS_STATUS_OK, "");
+    zassert_equal(ctx.session_change_count, 0U, "");
+}
+
+ZTEST(test_uds_session_state, test_change_count_counts_each_transition)
+{
+    uds_session_ctx_t ctx;
+    zassert_equal(default_init(&ctx), UDS_STATUS_OK, "");
+    zassert_equal(uds_session_transition(&ctx, UDS_SESSION_EXTENDED), UDS_STATUS_OK, "");
+    zassert_equal(ctx.session_change_count, 1U, "");
+    zassert_equal(uds_session_transition(&ctx, UDS_SESSION_DEFAULT), UDS_STATUS_OK, "");
+    zassert_equal(ctx.session_change_count, 2U, "");
+}
+
+ZTEST(test_uds_session_state, test_invalid_session_value_refused)
+{
+    uds_session_ctx_t ctx;
+    zassert_equal(default_init(&ctx), UDS_STATUS_OK, "");
+    zassert_equal(uds_session_transition(&ctx, (uds_session_type_t)0), UDS_STATUS_ERR_SESSION_INVALID, "");
+    zassert_equal(uds_session_transition(&ctx, (uds_session_type_t)0x7F), UDS_STATUS_ERR_SESSION_INVALID, "");
+    zassert_equal(ctx.active_session, UDS_SESSION_DEFAULT, "");
+    zassert_equal(ctx.session_change_count, 0U, "");
+}
+
+/* A timer of 0 in a non-default session must end the session, not wrap around. */
+ZTEST(test_uds_session_state, test_tick_with_timer_zero_times_out)
+{
+    uds_session_ctx_t ctx;
+    zassert_equal(default_init(&ctx), UDS_STATUS_OK, "");
+    zassert_equal(uds_session_transition(&ctx, UDS_SESSION_EXTENDED), UDS_STATUS_OK, "");
+    ctx.s3_timer_ms = 0U;
+    zassert_equal(uds_session_tick_1ms(&ctx), UDS_STATUS_ERR_SESSION_TIMEOUT, "");
+    zassert_equal(ctx.active_session, UDS_SESSION_DEFAULT, "");
+}
+
+ZTEST(test_uds_session_state, test_timeout_notifies_with_the_old_session)
+{
+    uds_session_ctx_t ctx;
+    zassert_equal(default_init(&ctx), UDS_STATUS_OK, "");
+    zassert_equal(uds_session_transition(&ctx, UDS_SESSION_PROGRAMMING), UDS_STATUS_OK, "");
+    s_cb_calls = 0U;
+    ctx.on_session_change = record_change;
+    ctx.s3_timer_ms = 1U;
+    zassert_equal(uds_session_tick_1ms(&ctx), UDS_STATUS_ERR_SESSION_TIMEOUT, "");
+    zassert_equal(s_cb_calls, 1U, "");
+    zassert_equal(s_cb_old, UDS_SESSION_PROGRAMMING, "the callback gets the session that ended");
+    zassert_equal(s_cb_new, UDS_SESSION_DEFAULT, "");
+}
+
+ZTEST(test_uds_session_state, test_strict_flag_follows_the_setter)
+{
+    uds_session_ctx_t ctx;
+    zassert_equal(default_init(&ctx), UDS_STATUS_OK, "");
+    zassert_equal(uds_session_set_strict_programming(&ctx, true), UDS_STATUS_OK, "");
+    zassert_true(ctx.strict_programming, "");
+    zassert_equal(uds_session_set_strict_programming(&ctx, false), UDS_STATUS_OK, "");
+    zassert_false(ctx.strict_programming, "");
+}
+
+
+/* =========================================================================
  * AUTO-GENERATED: run_all_tests — wires ZTEST functions into Unity runner
  * ========================================================================= */
 
@@ -603,6 +685,13 @@ extern void test_uds_session_strict__test_blocks_default_to_programming(void);
 extern void test_uds_session_strict__test_allows_via_extended(void);
 extern void test_uds_session_strict__test_other_transitions_unaffected(void);
 
+extern void test_uds_session_state__test_init_change_count_zero(void);
+extern void test_uds_session_state__test_change_count_counts_each_transition(void);
+extern void test_uds_session_state__test_invalid_session_value_refused(void);
+extern void test_uds_session_state__test_tick_with_timer_zero_times_out(void);
+extern void test_uds_session_state__test_timeout_notifies_with_the_old_session(void);
+extern void test_uds_session_state__test_strict_flag_follows_the_setter(void);
+
 void run_all_tests(void)
 {
     RUN_TEST(test_uds_session_init__test_null_ctx);
@@ -637,4 +726,10 @@ void run_all_tests(void)
     RUN_TEST(test_uds_session_safety_opt_in__test_disabled_by_default);
     RUN_TEST(test_uds_session_safety_opt_in__test_can_be_disabled_again);
     RUN_TEST(test_uds_session_safety_opt_in__test_setter_null_and_uninitialized);
+    RUN_TEST(test_uds_session_state__test_init_change_count_zero);
+    RUN_TEST(test_uds_session_state__test_change_count_counts_each_transition);
+    RUN_TEST(test_uds_session_state__test_invalid_session_value_refused);
+    RUN_TEST(test_uds_session_state__test_tick_with_timer_zero_times_out);
+    RUN_TEST(test_uds_session_state__test_timeout_notifies_with_the_old_session);
+    RUN_TEST(test_uds_session_state__test_strict_flag_follows_the_setter);
 }

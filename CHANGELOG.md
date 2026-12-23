@@ -19,6 +19,15 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **Tests for the 82 mutants that survived the first weekly Mull run** (#359). Fifty test cases in six groups: the
+  request and negative-response counters, the security state after init, lockout, unlock, reset and tick, the 0x2F I/O
+  control kept or ended after a session, level or role event, request and response bounds at `UDS_MAX_PAYLOAD_LEN`, the
+  tick paths (the security tick on an S3 timeout, the DTC mirror flush through the server tick), and the pending-job timing
+  edges. Of the 82 survivors, 79 are killed or listed: four equivalents added to
+  `tests/mutation/equivalent.tsv` with reasons; three remain, two needing a second 0x29 role level and one that reads a row past
+  the built-in access table, which a run kills or not depending on memory. Measured on the
+  host suite at 228812d plus these tests, CI run 51359216876: 563 killed, 3 survived, 10 equivalent, score 99.5 % (was
+  85.5 %); the floor in `tests/mutation/floor.tsv` is 99.4 %.
 - **Weekly mutation testing on `core/uds_server.c`, `core/uds_session.c` and `core/uds_security.c`** (Fixes #359).
   The workflow `mutation weekly` builds the host suite with clang and the Mull plugin (0.39.2, release `.deb`
   pinned by sha256), runs `mull-runner` on every CTest executable, and `scripts/mutation_report.py` sorts each
