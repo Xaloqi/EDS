@@ -31,9 +31,13 @@ The boards that need Zephyr 4.4 or later (the NXP S32K344 on the MR-CANHUBK3, AR
 covered on the version their CI job builds on. A Zephyr version no EDS CI job builds on
 is not covered.
 
-The pin names an LTS release, not always its latest point release. When an upstream
-advisory that affects EDS is fixed in a point release of the pinned LTS, the next EDS
-release moves the pin to that point release.
+The pin is a point release of the LTS, not always its latest one, or, when a fix is only
+on the LTS branch, a commit of that branch. When an upstream advisory that affects EDS is
+fixed in a point release of the pinned LTS, the next EDS release moves the pin to that
+point release. When the fix is on the LTS branch (`v3.7-branch`) and in no point release
+yet, the next EDS release pins a branch commit that contains it, and the CHANGELOG names
+that commit and each backport it is pinned for. The pin returns to a point release with
+the first one that has those fixes.
 
 ---
 
