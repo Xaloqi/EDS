@@ -30,7 +30,7 @@ manifest:
   projects:
     - name: zephyr
       remote: zephyrproject-rtos
-      revision: v3.7.0
+      revision: v3.7.2
       path: zephyr
       import:
         file: west.yml

@@ -1941,7 +1941,7 @@ jobs:
   # [EDS#627] SafeBootECU with MCUboot on the NXP MR-CANHUBK3, built with
   # sysbuild on Zephyr's mr_canhubk3/s32k344/mcuboot board variant. That variant
   # and the S32K3 internal-flash driver (flash_mcux_c40.c) exist from Zephyr
-  # v4.4.0, so this job pins Zephyr v4.4.1 rather than west.yml's v3.7.0. The
+  # v4.4.0, so this job pins Zephyr v4.4.1 rather than west.yml's v3.7.2. The
   # workspace and SDK come from the weekly job's own scripts
   # (.github/zephyr-main/west-manifest.py, install-sdk.sh): EDS's west.yml with
   # only Zephyr's revision replaced, and the SDK that Zephyr tree names,
@@ -2025,7 +2025,7 @@ jobs:
   #
   # [EDS#56] CONFIG_EDS_KEYS_OTP reads the level keys with otp_read(). The OTP
   # API is Zephyr 4.4 or newer and the FRDM-MCXN947's driver (nxp,otpc) is v4.5,
-  # so this job pins Zephyr v4.5.0 rather than west.yml's v3.7.0, a board
+  # so this job pins Zephyr v4.5.0 rather than west.yml's v3.7.2, a board
   # exception like the S32K344's (products/eds-zephyr-version-policy.md in the
   # knowledge base). Workspace and SDK come from the weekly job's scripts, as
   # in the job above. Two builds of tests/zephyr_key_source:

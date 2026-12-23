@@ -21,7 +21,7 @@
  * FLASH AREA:
  *   EDS_PARTITION_ID(image_1) — MCUboot secondary slot.
  *   [#200/#291] Was FLASH_AREA_ID(image_1) — that macro does not exist in
- *   Zephyr v3.7.0 (this project's pinned revision, west.yml). It was
+ *   Zephyr v3.7.0 (the pinned revision then; v3.7.2 now, west.yml). It was
  *   renamed to FIXED_PARTITION_ID some releases back; FLASH_AREA_ID
  *   compiled to an implicit-function-declaration error citing "'image_1'
  *   undeclared", not a missing-macro error, which is what made this take

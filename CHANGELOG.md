@@ -8,6 +8,25 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ---
 ## [Unreleased]
 
+### Security
+
+- **Zephyr advisories triaged against EDS; five reach the two examples with networking** (Refs #815). All 122 High and
+  Critical Zephyr advisories published since v3.7.0 (2024-07-26) were checked against ten CI reference builds (their
+  `.config`, compiled files and linked symbols). The CAN-only examples are reached by none. `basic_ecu_doip` and
+  `dual_transport_ecu`, on every board, are reached by five, none of them fixed in a v3.7 release:
+  - IPv6 hosts relay foreign packets, a broadcast storm (GHSA-w728-7p25-36rw, #817): **mitigated**, IPv6 off below.
+  - IPv6 route lookup reads past the neighbour table (GHSA-vv76-4m89-95q5, #818): **mitigated**, IPv6 off.
+  - IPv6 Neighbor Discovery hop-limit and source checks bypassed (GHSA-cpjw-rvwx-ph9f, #819; fixed in v3.7.3-rc1,
+    not released): **mitigated**, IPv6 off.
+  - TCP header linearisation use-after-free (GHSA-5g8m-jj22-82f5, #820): **open**. DoIP needs TCP; the v3.7 fix is on
+    `v3.7-branch` only.
+  - TCP out-of-order queue NULL dereference, a halt with `CONFIG_ASSERT=y`, which the examples set
+    (GHSA-9765-qg6p-7r6w, #821): **open**, as #820.
+- **`basic_ecu_doip` and `dual_transport_ecu` build without IPv6** (`CONFIG_NET_IPV6=n`, #817, #818, #819). EDS's DoIP
+  code opens no IPv6 socket, and IPv6 was on only as a Zephyr default. NUCLEO-H753ZI `basic_ecu_doip` on v3.7.2: 30,992 bytes less
+  flash, 2,992 bytes less RAM. A project that needs IPv6 turns it back on in its own configuration and takes the three
+  advisories with it.
+
 ### Fixed
 
 - **`SECURITY.md` claimed a wrong-length key runs "the same constant-time comparison as a real key check"; it did not** (Fixes #811). The branch compared a 4-byte zero buffer with itself and discarded the result: no side effects, removable by the compiler, and nothing like the key derivation and compare of a real check. What happens is: the same NRC 0x35, counted as a failed attempt, the seed consumed; the timing is not equalised, and the key length (4) is public, so nothing secret depends on it. `SECURITY.md` and the code comment say so; the dummy compare and `sec_constant_time_compare()` (its only caller) are removed, with their nine equivalent-mutant rows in `tests/mutation/equivalent.tsv`. Test: `test_wrong_length_key_is_invalid_key_counted_seed_consumed`. The comparison of a right-length key (`algo_ct_compare()`) is unchanged.
@@ -62,6 +81,14 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   (`test_io_control_operations`).
 
 ### Changed
+
+- **Zephyr pin: v3.7.0 → v3.7.2** (Fixes #815). The modules EDS builds against move with it: hal_stm32 `0657d9f9`,
+  mbedTLS 3.6.0 → 3.6.5 (the SID 0x29 provider's tests pass unchanged: CAVP vectors, the arena at most 68 bytes in one
+  block per verify), MCUboot `fb2cf0ec` → `6127fc06` (v2.1.0+140). `sbom.json` is regenerated. Measured on the CI
+  reference builds: flash changes by −40 to +712 bytes and RAM by 0 to +112 bytes. MCUboot 6127fc06 selects mbedTLS's
+  generic configuration file in place of its own (a new Kconfig warning in the MCUboot build, +416 B; RSA signature
+  checking still selected). The v3.7.2 fixes do not include any of the five advisories above. Statements that record a
+  measurement on v3.7.0 are left as recorded.
 
 - **`SECURITY.md` is a vulnerability-handling policy, and a report is acknowledged within 5 business days, not
   48 hours** (Evidence theme E4, Refs #815). New sections: how long a Zephyr version is covered (tied to the v3.7 LTS
