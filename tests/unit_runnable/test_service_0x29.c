@@ -1128,6 +1128,26 @@ ZTEST(test_service_0x29, tc034_other_live_role_keeps_control)
     expect_handed_back();
 }
 
+/* [EDS#795] A verified proof clears the failure counter and persists the
+ * cleared value, as 0x27's correct key does: without the NVM write, a reset
+ * brings the old count back (GHSA-2hrj-mpvq-96pc area). The scoping sample's
+ * mutant that dropped the write survived: tc019 checked only the RAM value. */
+ZTEST(test_service_0x29, tc035_success_persists_cleared_counter)
+{
+    uint32_t saves;
+    setup();
+    send_cert(SRC_CAN, 0U, k_valid_tester_no_role, sizeof(k_valid_tester_no_role), NULL, 0U);
+    expect_nrc(0x29U, 0x55U);
+    zassert_equal(g_sec.failed_attempts, 1U, "one refusal counted");
+    zassert_equal(s_nvm_attempts, 1U, "and persisted");
+    saves = s_nvm_saves;
+    authenticate(SRC_CAN);
+    zassert_equal(g_sec.failed_attempts, 0U, "cleared in RAM");
+    zassert_equal(s_nvm_saves, saves + 1U, "one NVM write for the clear");
+    zassert_equal(s_nvm_attempts, 0U, "the cleared count is persisted");
+    zassert_equal(s_nvm_lockout, 0U, "with no lockout");
+}
+
 extern void test_service_0x29__tc001_configuration_apce(void);
 extern void test_service_0x29__tc002_exchange_layout(void);
 extern void test_service_0x29__tc003_locked_service_0x34_then_granted(void);
@@ -1162,6 +1182,7 @@ extern void test_service_0x29__tc031_disconnect_ends_io_control(void);
 extern void test_service_0x29__tc032_refusal_counted_and_forgotten(void);
 extern void test_service_0x29__tc033_0x27_level_that_still_allows_keeps_control(void);
 extern void test_service_0x29__tc034_other_live_role_keeps_control(void);
+extern void test_service_0x29__tc035_success_persists_cleared_counter(void);
 
 void run_all_tests(void)
 {
@@ -1199,4 +1220,5 @@ void run_all_tests(void)
     RUN_TEST(test_service_0x29__tc032_refusal_counted_and_forgotten);
     RUN_TEST(test_service_0x29__tc033_0x27_level_that_still_allows_keeps_control);
     RUN_TEST(test_service_0x29__tc034_other_live_role_keeps_control);
+    RUN_TEST(test_service_0x29__tc035_success_persists_cleared_counter);
 }

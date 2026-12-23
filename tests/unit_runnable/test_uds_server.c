@@ -755,15 +755,17 @@ static const uds_access_entry_t g_owner_access_table[] = {
 
 static uds_msg_buf_t s_owner_resp;
 
-static void owner_setup(void)
+/* n_services: how many rows of g_owner_service_table to register. 4 is all
+ * of them; 3 leaves 0x22 (the last row) out. */
+static void owner_setup_n(uint8_t n_services)
 {
-    static const uds_server_cfg_t cfg = {
+    uds_server_cfg_t cfg = {
         .p2_server_max_ms      = 25U,
         .p2_star_server_max_ms = 5000U,
         .session_ctx           = &g_sess,
         .security_ctx          = &g_sec,
         .service_table         = g_owner_service_table,
-        .service_table_count   = 4U,
+        .service_table_count   = n_services,
         .access_table          = g_owner_access_table,
         .access_table_count    = 4U,
     };
@@ -773,6 +775,11 @@ static void owner_setup(void)
     zassert_equal(uds_server_init(&g_srv, &cfg), UDS_STATUS_OK, "init");
     g_stub_status  = UDS_STATUS_OK;
     g_stub_raw_nrc = 0U;
+}
+
+static void owner_setup(void)
+{
+    owner_setup_n(4U);
 }
 
 /* Send sid/sub from src; return the response's first byte, 0 if none,
@@ -914,6 +921,23 @@ ZTEST(test_uds_server_owner, test_non_owner_other_reads_stay_0x21)
     zassert_equal(s_owner_resp.data[2], 0x21U, "two DIDs: 0x21");
     zassert_equal(owner_send_raw(f186, 3U, UDS_ADDRESSING_FUNCTIONAL, SRC_OTHER), 0U,
                   "functional F186 from a non-owner: no response");
+}
+
+/** TC-SRV-OWN-010b [EDS#795]: the F186 exception exists only when 0x22 is
+ *  registered. Without it, `22 F1 86` from a non-owner is 0x21 like any other
+ *  request (a mutant that dropped the 0x22 lookup survived the scoping
+ *  sample). */
+ZTEST(test_uds_server_owner, test_non_owner_f186_without_0x22_stays_0x21)
+{
+    static const uint8_t f186[] = { 0x22U, 0xF1U, 0x86U };
+
+    owner_setup_n(3U);                                  /* 0x22 not registered */
+    zassert_equal(owner_send(0x10U, 0x03U, UDS_ADDRESSING_PHYSICAL, SRC_CAN), 0x50U, "10 03");
+    zassert_equal(owner_send_raw(f186, 3U, UDS_ADDRESSING_PHYSICAL, SRC_OTHER), 0x7FU,
+                  "no session answer without 0x22");
+    zassert_equal(s_owner_resp.data[1], 0x22U, "7F 22");
+    zassert_equal(s_owner_resp.data[2], 0x21U, "0x21: another source owns the session");
+    zassert_equal(owner_session(), UDS_SESSION_EXTENDED, "session unchanged");
 }
 
 /** TC-SRV-OWN-011: a non-owner polling F186 every second does not keep the
@@ -1451,6 +1475,7 @@ extern void test_uds_server_functional__test_positive_unaffected(void);
 extern void test_uds_server_owner__test_other_src_physical_gets_0x21(void);
 extern void test_uds_server_owner__test_non_owner_reads_active_session(void);
 extern void test_uds_server_owner__test_non_owner_other_reads_stay_0x21(void);
+extern void test_uds_server_owner__test_non_owner_f186_without_0x22_stays_0x21(void);
 extern void test_uds_server_owner__test_f186_poll_does_not_restart_s3(void);
 extern void test_uds_server_owner__test_cross_transport_does_not_restart_s3(void);
 extern void test_uds_server_owner__test_unsupported_service_restarts_s3_for_owner_only(void);
@@ -1513,6 +1538,7 @@ void run_all_tests(void)
     RUN_TEST(test_uds_server_owner__test_s3_then_end_session_notifies_once);
     RUN_TEST(test_uds_server_owner__test_non_owner_reads_active_session);
     RUN_TEST(test_uds_server_owner__test_non_owner_other_reads_stay_0x21);
+    RUN_TEST(test_uds_server_owner__test_non_owner_f186_without_0x22_stays_0x21);
     RUN_TEST(test_uds_server_owner__test_f186_poll_does_not_restart_s3);
     RUN_TEST(test_uds_server_owner__test_cross_transport_does_not_restart_s3);
     RUN_TEST(test_uds_server_owner__test_unsupported_service_restarts_s3_for_owner_only);

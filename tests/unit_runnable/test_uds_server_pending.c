@@ -455,6 +455,23 @@ ZTEST(uds_server_pending, test_second_request_matrix)
     uds_server_pending_abort(&g_srv);
 }
 
+/* TC-PEND-009b [EDS#795]: only 3E 80 passes silently while a job runs. Any
+ * other two-byte request with 0x80 as its second byte is refused like the
+ * rest: the SID is checked, not just the length and the suppress bit (a
+ * mutant that dropped the SID check survived the scoping sample). */
+ZTEST(uds_server_pending, test_other_sid_with_0x80_still_refused)
+{
+    start_job(false);
+
+    zassert_equal(UDS_STATUS_OK, send2(0x10U, 0x80U, UDS_ADDRESSING_PHYSICAL), "");
+    zassert_true(is_nrc(&g_resp, 0x10U, 0x21U), "10 80 while pending -> 0x21");
+    zassert_equal(UDS_STATUS_OK, send2(0x11U, 0x80U, UDS_ADDRESSING_PHYSICAL), "");
+    zassert_true(is_nrc(&g_resp, 0x11U, 0x21U), "11 80 while pending -> 0x21");
+    zassert_equal(0U, g_step_calls, "no request may drive the job");
+    zassert_true(uds_server_pending_active(&g_srv), "the job is unaffected");
+    uds_server_pending_abort(&g_srv);
+}
+
 /* TC-PEND-010 */
 ZTEST(uds_server_pending, test_functional_deferral_refused)
 {
@@ -586,6 +603,7 @@ void run_all_tests(void)
     RUN_TEST(uds_server_pending__test_failed_step_sends_its_nrc);
     RUN_TEST(uds_server_pending__test_cap_sends_general_reject_and_aborts_once);
     RUN_TEST(uds_server_pending__test_second_request_matrix);
+    RUN_TEST(uds_server_pending__test_other_sid_with_0x80_still_refused);
     RUN_TEST(uds_server_pending__test_functional_deferral_refused);
     RUN_TEST(uds_server_pending__test_s3_restarted_per_frame_and_runs_out_unpolled);
     RUN_TEST(uds_server_pending__test_reentrant_step_fails_job);

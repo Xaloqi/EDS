@@ -439,6 +439,12 @@ add_diag_test(test_uds_safety
         "${TEST_UNIT_DIR}/test_uds_safety.c"
 )
 
+# [EDS#795] uds_safety before init and before the DID database (own process).
+add_diag_test(test_uds_safety_preinit
+    SOURCES
+        "${TEST_UNIT_DIR}/test_uds_safety_preinit.c"
+)
+
 add_diag_test(test_uds_server
     SOURCES
         "${TEST_UNIT_DIR}/test_uds_server.c"

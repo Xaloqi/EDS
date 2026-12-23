@@ -404,6 +404,9 @@ TESTS=(
     test_uds_session
     test_uds_security
     test_uds_safety
+    # [EDS#795] uds_safety before init / before the DID database: needs a
+    # fresh process, so it is its own module.
+    test_uds_safety_preinit
     test_uds_server
     test_did_database
     test_dtc_database
