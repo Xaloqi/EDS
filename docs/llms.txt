@@ -26,7 +26,7 @@ EDS implements:
 - MCP server: exposes generate_did_config, run_codegen, validate_asil_b, explain_uds_error
 - React/TypeScript live dashboard GUI
 - VS Code extension (YAML validation, hover docs, one-click codegen)
-- 44-job CI pipeline, among others: unit tests (77 modules) · integration (simulator) · static analysis + MISRA · Zephyr native_sim · Zephyr STM32 (nucleo_h743zi2) · Zephyr NXP MCX (frdm_mcxn947) · Zephyr NXP S32K (mr_canhubk3) · FreeRTOS QEMU ARM · FreeRTOS safeboot QEMU · DoIP integration (native_sim + DoipBus) · SOVD CDA generation · robustness campaign (439 tests) · harness tests (68)
+- 45-job CI pipeline, among others: unit tests (78 modules) · integration (simulator) · static analysis + MISRA · Zephyr native_sim · Zephyr STM32 (nucleo_h743zi2) · Zephyr NXP MCX (frdm_mcxn947) · Zephyr NXP S32K (mr_canhubk3) · FreeRTOS QEMU ARM · FreeRTOS safeboot QEMU · DoIP integration (native_sim + DoipBus) · SOVD CDA generation · robustness campaign (439 tests) · harness tests (68)
 
 ## Licensing
 
@@ -191,7 +191,7 @@ west build -b native_sim examples/basic_ecu_doip -- -DDIAG_SKIP_CODEGEN=ON \
 cmake -B build -DEDS_PLATFORM=freertos -DFREERTOS_DIR=/opt/freertos-kernel \
   -GNinja examples/basic_ecu_freertos && ninja -C build
 
-# Run unit tests (77 modules, DoIP included):
+# Run unit tests (78 modules, DoIP included):
 bash build_tests.sh
 
 # Run harness tests (68 tests):
@@ -216,7 +216,7 @@ platform/
 tools/              codegen.py, testgen.py, mcp_server.py, 18 Jinja2 templates
 examples/           12 ECU examples — each with diagnostics_config.yaml + generated/
 gui/                React/TypeScript configurator and live dashboard
-tests/              77 Unity unit tests, Python integration tests, harness (68 tests)
+tests/              78 Unity unit tests, Python integration tests, harness (68 tests)
 ide/vscode-extension/  YAML validation, hover docs, Run Codegen command
 
 ## Requirements
