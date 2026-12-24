@@ -295,6 +295,25 @@ def stimulus_can(cfg: Dict[str, object], channel: str) -> Tuple[int, int]:
         except (socket.timeout, OSError):
             lost += 1
 
+    # Not before the ECU answers: the first boot after an erase mounts the
+    # NVM store first (EDS#709). These probe requests are samples too.
+    deadline = time.monotonic() + READY_TIMEOUT_S
+    while True:
+        try:
+            s.send(bytes([0x3E, 0x00]))
+            s.recv(4096)
+            break
+        except (socket.timeout, OSError):
+            if time.monotonic() > deadline:
+                raise RuntimeError(f"no answer to 3E 00 within {READY_TIMEOUT_S:.0f} s")
+    s.settimeout(0.5)   # late answers to probes queued during the mount
+    try:
+        while True:
+            s.recv(4096)
+    except (socket.timeout, OSError):
+        pass
+    s.settimeout(3.0)
+
     small = small_requests(cfg)
     for i in range(CAN_PHASE_A):
         req(small[i % len(small)])
