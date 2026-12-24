@@ -27,6 +27,9 @@ Zephyr's own end of support for that LTS: if Zephyr's support ends sooner than 1
 after the move, coverage ends with it. The end of a Zephyr version's coverage is
 announced in the CHANGELOG at least one EDS release ahead.
 
+These notices are in the CHANGELOG and the release notes on GitHub only; they are not sent
+to customers one by one. To see them, watch the repository's releases.
+
 The boards that need Zephyr 4.4 or later (the NXP S32K344 on the MR-CANHUBK3, ARDEP) are
 covered on the version their CI job builds on. A Zephyr version no EDS CI job builds on
 is not covered.
@@ -101,6 +104,10 @@ second one.
 3. The release is tagged. Its notes copy the CHANGELOG and so name the advisory.
 4. The advisory is published right after the tag, with the affected and the fixed versions,
    and the reporter is told the same day.
+
+Integrators hear of a vulnerability when its advisory is published: watch the repository's
+security advisories and releases on GitHub. Xaloqi does not give advance notice of an
+unpublished vulnerability to any integrator; the fix and the advisory come out together.
 
 ### Advisories in the projects EDS builds on
 
