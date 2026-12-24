@@ -136,6 +136,9 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   assessed. Decided 2026-12-23: the acknowledgement takes 5 business days (was 48 hours) and the initial severity
   assessment 10 (was 5); the fix plan (15 business days) and the patch and disclosure times are unchanged. An old Zephyr
   LTS stays covered for at least 12 months after the pin moves, never past Zephyr's own end of support for it.
+  Decided 2026-12-24, so that it agrees with EDS-CSM-001: end-of-support notices are in the CHANGELOG and the
+  release notes only, not sent to customers one by one, and no integrator gets advance notice of an unpublished
+  vulnerability (the fix and the advisory come out together).
 
 - **`--odx`: the 0x14 service is `ClearDiagnosticInformation`, with `GroupOfDTC` as a value** (was
   `ClearAllDiagnosticInformation`, with 0xFFFFFF as a constant). An ODX tool can now clear one DTC (its code) as
