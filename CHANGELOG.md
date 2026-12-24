@@ -8,6 +8,36 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ---
 ## [Unreleased]
 
+### Security
+
+- **Zephyr advisories triaged against EDS; the five that reach the examples with networking are fixed by the pin**
+  (Refs #815). All 122 High and Critical Zephyr advisories published since v3.7.0 (2024-07-26) were checked against ten
+  CI reference builds (their `.config`, compiled files and linked symbols). The CAN-only examples are reached by none.
+  `basic_ecu_doip` and `dual_transport_ecu`, on every board, were reached by five, none of them fixed in a v3.7
+  release. Each is fixed by its backport on `v3.7-branch`, and all five backports are in the commit `west.yml` now pins
+  (below):
+  - IPv6 hosts relay foreign packets, a broadcast storm (GHSA-w728-7p25-36rw, Fixes #817): backport zephyr#123086.
+  - IPv6 route lookup reads past the neighbour table (GHSA-vv76-4m89-95q5, Fixes #818): backport zephyr#116427.
+  - IPv6 Neighbor Discovery hop-limit and source checks bypassed (GHSA-cpjw-rvwx-ph9f, Fixes #819): zephyr#108195, in
+    v3.7.3-rc1 (not released).
+  - TCP header linearisation use-after-free (GHSA-5g8m-jj22-82f5, Fixes #820): backport zephyr#120849.
+  - TCP out-of-order queue NULL dereference, a halt with `CONFIG_ASSERT=y`, which the examples set
+    (GHSA-9765-qg6p-7r6w, Fixes #821): backport zephyr#121908.
+- **CI checks every Zephyr SDK download against a sha256 pinned in the repository** (Fixes #823).
+  `.github/actions/setup-zephyr-sdk/fetch-sdk.sh` downloads the minimal bundle and the toolchain a job needs, checks
+  each against `sdk-<version>.sha256` next to it, and only then extracts them; `setup.sh` finds the toolchain present
+  and downloads nothing unchecked. The cross-compile jobs, `release.yml` and the DoIP integration job use it, and a
+  version with no pinned sums fails. The sums are those of the 0.16.8 release, matching a copy downloaded earlier. A
+  checksum stops a changed or truncated download; it does not show what the release was built from. Zephyr advisory
+  GHSA-hqx8-4cqp-7hxg (sdk-ng's CI exposed its source-cache keys to fork pull requests from 2022-03-31 to 2026-04-03)
+  stays open for 0.16.8, and for every SDK release so far: none has been published since the fix. CI stays on
+  0.16.8 until one is. `docs/GETTING_STARTED.md` shows the same check. Test: `tests/test_sdk_download_checked.py`.
+- **`basic_ecu_doip` and `dual_transport_ecu` build without IPv6** (`CONFIG_NET_IPV6=n`, #817, #818, #819). EDS's DoIP
+  code opens no IPv6 socket, and IPv6 was on only as a Zephyr default. NUCLEO-H753ZI `basic_ecu_doip` on v3.7.2: 30,992 bytes less
+  flash, 2,992 bytes less RAM. The three IPv6 advisories are fixed at the pin as well; the setting stays, because code
+  that is not built cannot be reached by the next one. A project that needs IPv6 turns it back on in its own
+  configuration.
+
 ### Fixed
 
 - **`SECURITY.md` claimed a wrong-length key runs "the same constant-time comparison as a real key check"; it did not** (Fixes #811). The branch compared a 4-byte zero buffer with itself and discarded the result: no side effects, removable by the compiler, and nothing like the key derivation and compare of a real check. What happens is: the same NRC 0x35, counted as a failed attempt, the seed consumed; the timing is not equalised, and the key length (4) is public, so nothing secret depends on it. `SECURITY.md` and the code comment say so; the dummy compare and `sec_constant_time_compare()` (its only caller) are removed, with their nine equivalent-mutant rows in `tests/mutation/equivalent.tsv`. Test: `test_wrong_length_key_is_invalid_key_counted_seed_consumed`. The comparison of a right-length key (`algo_ct_compare()`) is unchanged.
@@ -65,6 +95,20 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   (`test_io_control_operations`).
 
 ### Changed
+
+- **Zephyr pin: v3.7.0 → v3.7-branch commit `f59f0907367704a47b483b0109d1e232ec82fadf`** (v3.7.3-rc1 + 343
+  commits, 2026-12-19; Fixes #815). The v3.7 LTS has no release with the TCP fixes for #820 and #821 (v3.7.3-rc1 is
+  from 2026-08-06 and does not have them), so the pin is the newest `v3.7-branch` commit, which contains both
+  backports, zephyr#120849 (merge `93a19b89`) and zephyr#121908 (merge `0f189d81`). Zephyr's CI passed on it (27
+  checks). The pin moves to the v3.7.3 tag once it is released (`SECURITY.md`). The step went through v3.7.2
+  first. The modules EDS builds against move with it: hal_stm32 `0657d9f9`, mbedTLS 3.6.0 → 3.6.7 (the SID 0x29
+  provider's tests pass unchanged: CAVP vectors, the arena at most 68 bytes in one block per verify), MCUboot
+  `fb2cf0ec` → `84615db3` (v2.1.0+155; it adds a TLV length bounds check and swap-mode fixes). `sbom.json` is
+  regenerated; Zephyr's component version is `3.7.3-rc1-343-gf59f0907367`. Measured on the CI reference builds against
+  v3.7.2: flash −28 to +1,796 bytes (DoIP builds +1,592 / +1,796, the TCP fixes) and RAM 0 to +128 bytes. MCUboot
+  selects mbedTLS's generic configuration file in place of its own (a Kconfig warning in the MCUboot build since the
+  v3.7.2 step, +416 B; RSA signature checking still selected); a signed download on the NUCLEO-H743ZI is checked on
+  the bench before release. Statements that record a measurement on v3.7.0 are left as recorded.
 
 - **`SECURITY.md` is a vulnerability-handling policy, and a report is acknowledged within 5 business days, not
   48 hours** (Evidence theme E4, Refs #815). New sections: how long a Zephyr version is covered (tied to the v3.7 LTS

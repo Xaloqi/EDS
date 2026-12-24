@@ -30,7 +30,10 @@ manifest:
   projects:
     - name: zephyr
       remote: zephyrproject-rtos
-      revision: v3.7.0
+      # v3.7-branch commit f59f0907367 (v3.7.3-rc1 + 343, 2026-12-19): the first pin with the
+      # backports of zephyr#120849 and #121908 (EDS#820, EDS#821), which no v3.7 tag has yet.
+      # Move to the v3.7.3 tag once it is released (SECURITY.md).
+      revision: f59f0907367704a47b483b0109d1e232ec82fadf
       path: zephyr
       import:
         file: west.yml

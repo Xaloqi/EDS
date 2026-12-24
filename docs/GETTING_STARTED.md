@@ -89,11 +89,18 @@ The Zephyr SDK provides the compilers for all supported boards, including `nativ
 ```bash
 # Download the minimal SDK bundle (Linux x86-64)
 wget https://github.com/zephyrproject-rtos/sdk-ng/releases/download/v0.16.8/zephyr-sdk-0.16.8_linux-x86_64_minimal.tar.xz
+# Check it before extracting (the sum CI pins, .github/actions/setup-zephyr-sdk/sdk-0.16.8.sha256)
+echo "c323afcd22149ef0f217759a478bf8b3a42d2e36c89b653a0b875db88d7677e4  zephyr-sdk-0.16.8_linux-x86_64_minimal.tar.xz" | sha256sum -c -
 tar xf zephyr-sdk-0.16.8_linux-x86_64_minimal.tar.xz
 cd zephyr-sdk-0.16.8
 ./setup.sh -t x86_64-zephyr-elf   # native_sim uses the host GCC, but this registers the SDK
 cd ..
 ```
+
+`setup.sh` downloads the toolchain it installs without a checksum check. To check it too,
+download `toolchain_linux-x86_64_x86_64-zephyr-elf.tar.xz` from the same release first, check it
+against the same file and extract it into `zephyr-sdk-0.16.8/`; `setup.sh` then skips its own
+download (CI does this, `.github/actions/setup-zephyr-sdk/fetch-sdk.sh`).
 
 > **macOS:** Download the `macos-x86_64` or `macos-aarch64` bundle from the same release page.
 >
@@ -199,7 +206,7 @@ west build -t run
 You should see the ECU boot log:
 
 ```
-*** Booting Zephyr OS build v3.7.0 ***
+*** Booting Zephyr OS build v3.7.3-rc1-343-gf59f0907367 ***
 <inf> basic_ecu: Xaloqi EDS BasicECU starting
 <wrn> zephyr_wdt: WDT: No watchdog device available — running without HW supervision.
 <inf> zephyr_can: CAN: functional filter installed (ID=0x7DF, slot 0).
@@ -489,7 +496,7 @@ Your Zephyr version is newer than the pinned revision in `west.yml`. Run:
 ```bash
 west update   # re-pins to the correct revision
 ```
-If the error persists, check `west.yml` and confirm the Zephyr revision is pinned to `v3.7.0`.
+If the error persists, check `west.yml` and confirm the Zephyr revision is pinned to v3.7-branch commit `f59f0907367704a47b483b0109d1e232ec82fadf`.
 
 ### `codegen.py` fails: `ModuleNotFoundError: No module named 'jinja2'`
 

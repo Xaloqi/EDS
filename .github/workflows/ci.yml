@@ -1941,7 +1941,7 @@ jobs:
   # [EDS#627] SafeBootECU with MCUboot on the NXP MR-CANHUBK3, built with
   # sysbuild on Zephyr's mr_canhubk3/s32k344/mcuboot board variant. That variant
   # and the S32K3 internal-flash driver (flash_mcux_c40.c) exist from Zephyr
-  # v4.4.0, so this job pins Zephyr v4.4.1 rather than west.yml's v3.7.0. The
+  # v4.4.0, so this job pins Zephyr v4.4.1 rather than west.yml's v3.7 pin. The
   # workspace and SDK come from the weekly job's own scripts
   # (.github/zephyr-main/west-manifest.py, install-sdk.sh): EDS's west.yml with
   # only Zephyr's revision replaced, and the SDK that Zephyr tree names,
@@ -2025,7 +2025,7 @@ jobs:
   #
   # [EDS#56] CONFIG_EDS_KEYS_OTP reads the level keys with otp_read(). The OTP
   # API is Zephyr 4.4 or newer and the FRDM-MCXN947's driver (nxp,otpc) is v4.5,
-  # so this job pins Zephyr v4.5.0 rather than west.yml's v3.7.0, a board
+  # so this job pins Zephyr v4.5.0 rather than west.yml's v3.7 pin, a board
   # exception like the S32K344's (products/eds-zephyr-version-policy.md in the
   # knowledge base). Workspace and SDK come from the weekly job's scripts, as
   # in the job above. Two builds of tests/zephyr_key_source:
@@ -4223,11 +4223,11 @@ jobs:
 
       - name: Install Zephyr SDK
         run: |
-          SDK_VERSION="0.16.8"
-          SDK_URL="https://github.com/zephyrproject-rtos/sdk-ng/releases/download/v${SDK_VERSION}/zephyr-sdk-${SDK_VERSION}_linux-x86_64_minimal.tar.xz"
-          wget -q "${SDK_URL}" -O /tmp/zephyr-sdk.tar.xz
-          mkdir -p /opt/zephyr-sdk
-          tar xf /tmp/zephyr-sdk.tar.xz -C /opt/zephyr-sdk --strip-components=1
+          # [#823] The minimal bundle and the x86_64 toolchain are checked against the
+          # sha256 pinned next to the setup-zephyr-sdk action before extraction;
+          # setup.sh then finds x86_64-zephyr-elf/ present and downloads nothing.
+          # The host tools come from the checked minimal bundle.
+          bash .github/actions/setup-zephyr-sdk/fetch-sdk.sh "${ZEPHYR_SDK_VERSION}" /opt/zephyr-sdk x86_64-zephyr-elf
           /opt/zephyr-sdk/setup.sh -t x86_64-zephyr-elf -h -c
         env:
           ZEPHYR_SDK_INSTALL_DIR: /opt/zephyr-sdk

@@ -15,7 +15,7 @@ versions are not supported. Update to the latest tagged release before reporting
 ### How long a Zephyr version is covered
 
 Every EDS release is built and gated on the Zephyr LTS that `west.yml` pins: today
-**Zephyr v3.7** (`v3.7.0`). Zephyr supports v3.7 as an LTS until 2029-07-27 by its own
+**Zephyr v3.7** (v3.7-branch commit `f59f0907367`, after `v3.7.2`; see below). Zephyr supports v3.7 as an LTS until 2029-07-27 by its own
 [release plan](https://github.com/zephyrproject-rtos/zephyr/wiki/Release-Management).
 While v3.7 is the pin, every EDS release, and so every security fix, is built and tested
 on it.
@@ -31,9 +31,13 @@ The boards that need Zephyr 4.4 or later (the NXP S32K344 on the MR-CANHUBK3, AR
 covered on the version their CI job builds on. A Zephyr version no EDS CI job builds on
 is not covered.
 
-The pin names an LTS release, not always its latest point release. When an upstream
-advisory that affects EDS is fixed in a point release of the pinned LTS, the next EDS
-release moves the pin to that point release.
+The pin is a point release of the LTS, not always its latest one, or, when a fix is only
+on the LTS branch, a commit of that branch. When an upstream advisory that affects EDS is
+fixed in a point release of the pinned LTS, the next EDS release moves the pin to that
+point release. When the fix is on the LTS branch (`v3.7-branch`) and in no point release
+yet, the next EDS release pins a branch commit that contains it, and the CHANGELOG names
+that commit and each backport it is pinned for. The pin returns to a point release with
+the first one that has those fixes.
 
 ---
 
@@ -270,10 +274,11 @@ was not:
   where 0x27 falls back to its LFSR. A predictable challenge lets a tester have it
   signed in advance or replay a recorded proof. `CONFIG_EDS_AUTH_DEV_LFSR_CHALLENGE`
   allows the LFSR for bring-up on a board with no RNG; it is a compile error in a
-  production build. On Zephyr v3.7.0 the FRDM-MCXN947 has no hardware RNG (#670), so
+  production build. On Zephyr v3.7 (v3.7.0 to the pinned v3.7-branch commit) the FRDM-MCXN947 has no hardware RNG (#670), so
   0x29 challenges are refused there; the NUCLEO-H753ZI has one.
-- **Memory.** mbedTLS 3.6.0 takes every imported key from `mbedtls_calloc()` (static key
-  slots arrive in 3.6.3). The bindings give mbedTLS its own fixed static arena (512 bytes
+- **Memory.** mbedTLS 3.6 (3.6.7 at the pinned v3.7-branch commit; 3.6.0 at v3.7.0) takes every
+  imported key from `mbedtls_calloc()` (static key slots, an option since 3.6.3, are not
+  enabled). The bindings give mbedTLS its own fixed static arena (512 bytes
   by default); one verify takes one 68-byte block from it and returns it before the
   verify ends. This is asserted after every verify in the tests. EDS code does not
   allocate and the C library heap is not used.
@@ -321,7 +326,7 @@ ISO 14229-1:2026 clause 9.6 by the founder (values and NRCs). What it does and d
   published in TestLab. A build that trusts it accepts certificates anyone can sign.
 - Builds without `CONFIG_EDS_AUTH` are byte-identical to builds before this change.
 - **It needs a hardware RNG in every build**, development included: without one every challenge is
-  refused with NRC 0x59. Of the Zephyr example boards on v3.7.0, the NUCLEO-H743ZI/H753ZI have one;
+  refused with NRC 0x59. Of the Zephyr example boards on v3.7 (v3.7.0 to the pinned v3.7-branch commit), the NUCLEO-H743ZI/H753ZI have one;
   the FRDM-MCXN947 and the MR-CANHUBK3 do not ([per board](docs/SECURITY_NOTICE.md#entropy-per-board-zephyr-examples)).
 - **A signature check takes long on a microcontroller:** about 225 ms per check on a Cortex-M7 at
   480 MHz. The Zephyr provider therefore verifies on its own low-priority thread

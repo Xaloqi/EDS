@@ -3,22 +3,24 @@
   "west": {
     "zephyr": {
       "kind": "zephyr",
+      "version": "3.7.3-rc1-343-gf59f0907367",
+      "version_for_revision": "f59f0907367704a47b483b0109d1e232ec82fadf",
       "type": "framework",
       "license": "Apache-2.0",
       "website": "https://zephyrproject.org",
-      "description": "Primary RTOS target. Revision v3.7.0 is pinned in west.yml. Provides RTOS services, CAN driver, NVS storage, networking stack, and DTS-based board abstraction used by the Zephyr platform port."
+      "description": "Primary RTOS target. west.yml pins v3.7-branch commit f59f0907367704a47b483b0109d1e232ec82fadf (v3.7.3-rc1 + 343 commits, 2026-12-19). Provides RTOS services, CAN driver, NVS storage, networking stack, and DTS-based board abstraction used by the Zephyr platform port."
     },
     "cmsis": {
       "kind": "linked",
       "type": "library",
       "license": "Apache-2.0",
-      "description": "Arm CMSIS core headers (core_cm7.h and friends), reached through the include path of the cross-compiled STM32 builds. Headers only; nothing from this module is compiled into a separate object. Taken from Zephyr v3.7.0's manifest, which west.yml imports."
+      "description": "Arm CMSIS core headers (core_cm7.h and friends), reached through the include path of the cross-compiled STM32 builds. Headers only; nothing from this module is compiled into a separate object. Taken from the manifest of the pinned Zephyr commit, which west.yml imports."
     },
     "hal_stm32": {
       "kind": "linked",
       "type": "library",
       "license_expression": "BSD-3-Clause AND Apache-2.0",
-      "description": "STM32Cube HAL and LL drivers (STM32H7 series) that the nucleo_h743zi and nucleo_h753zi builds compile. STM32Cube files are BSD-3-Clause, the Zephyr adaptation files Apache-2.0. The ST SLA0044 binary blobs (STM32WBA) are not fetched and not linked. Taken from Zephyr v3.7.0's manifest, which west.yml imports.",
+      "description": "STM32Cube HAL and LL drivers (STM32H7 series) that the nucleo_h743zi and nucleo_h753zi builds compile. STM32Cube files are BSD-3-Clause, the Zephyr adaptation files Apache-2.0. The ST SLA0044 binary blobs (STM32WBA) are not fetched and not linked. Taken from the manifest of the pinned Zephyr commit, which west.yml imports.",
       "website": "https://www.st.com/en/embedded-software/stm32cubeh7.html"
     },
     "mbedtls": {
@@ -26,18 +28,18 @@
       "type": "library",
       "license": "Apache-2.0",
       "website": "https://www.trustedfirmware.org/projects/mbed-tls/",
-      "version": "3.6.0",
-      "version_for_revision": "2f24831ee13d399ce019c4632b0bcd440a713f7c",
-      "description": "Crypto library behind the optional SID 0x29 crypto provider (Kconfig EDS_AUTH_CRYPTO_PSA, PSA Crypto). Zephyr builds take it from Zephyr v3.7.0's manifest, which west.yml imports, at revision 2f24831ee13d399ce019c4632b0bcd440a713f7c (MBEDTLS_VERSION_STRING 3.6.0). The FreeRTOS reference binding uses a customer-provided mbedTLS (MBEDTLS_DIR); CI uses the one the Zephyr workspace fetched. Not compiled unless the provider is enabled."
+      "version": "3.6.7",
+      "version_for_revision": "98f8d6e60414eddaf0d3f5b1320478bc66748668",
+      "description": "Crypto library behind the optional SID 0x29 crypto provider (Kconfig EDS_AUTH_CRYPTO_PSA, PSA Crypto). Zephyr builds take it from the manifest of the pinned Zephyr commit, which west.yml imports, at revision 98f8d6e60414eddaf0d3f5b1320478bc66748668 (MBEDTLS_VERSION_STRING 3.6.7). The FreeRTOS reference binding uses a customer-provided mbedTLS (MBEDTLS_DIR); CI uses the one the Zephyr workspace fetched. Not compiled unless the provider is enabled."
     },
     "mcuboot": {
       "kind": "optional",
       "type": "application",
       "license": "Apache-2.0",
       "website": "https://docs.mcuboot.com",
-      "version": "2.1.0-34-gfb2cf0ec",
-      "version_for_revision": "fb2cf0ec3da3687b93f28e556ab682bdd4b85223",
-      "description": "Bootloader used by the safeboot examples (safeboot_ecu on Zephyr, safeboot_freertos_ecu on FreeRTOS). A separate image, not linked into the EDS firmware. Taken from Zephyr v3.7.0's manifest, which west.yml imports, at revision fb2cf0ec3da3687b93f28e556ab682bdd4b85223, which is 34 commits after tag v2.1.0."
+      "version": "2.1.0-155-g84615db3",
+      "version_for_revision": "84615db3ff987f7b5f34149ac7a65eb6157e442e",
+      "description": "Bootloader used by the safeboot examples (safeboot_ecu on Zephyr, safeboot_freertos_ecu on FreeRTOS). A separate image, not linked into the EDS firmware. Taken from the manifest of the pinned Zephyr commit, which west.yml imports, at revision 84615db3ff987f7b5f34149ac7a65eb6157e442e, which is 155 commits after tag v2.1.0."
     }
   },
   "external": [
