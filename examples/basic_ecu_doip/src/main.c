@@ -210,10 +210,9 @@ static int example_start(void)
     uds_server_ctx_t *srv = NULL;
 
 #if defined(DIAG_WCET_MEASURE)
-    /* [#31] Must run before any timing_counter_get() call site — see
-     * transport/doip/doip_server.c's instrumented dispatch call. */
-    timing_init();
-    timing_start();
+    /* [#31] Must run before any wcet_now() call site: the instrumented
+     * calls in transport/doip/doip_server.c and platform/zephyr/zephyr_exec.c. */
+    wcet_init();
 #endif
 
     LOG_INF("Xaloqi EDS BasicECU_DoIP starting (v1.6.0)");
