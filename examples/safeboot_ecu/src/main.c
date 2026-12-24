@@ -304,13 +304,8 @@ static void on_isotp_rx_complete(
      * Deliberately measures uds_server_process_request() alone, not the
      * mutex locks around it: the issue asks for this function's own WCET,
      * not this example's particular locking strategy. */
-    static wcet_stats_t s_uds_server_wcet;
-    static bool         s_uds_server_wcet_init_done;
-    if (!s_uds_server_wcet_init_done) {
-        wcet_stats_init(&s_uds_server_wcet);
-        s_uds_server_wcet_init_done = true;
-    }
-    timing_t wcet_t0 = timing_counter_get();
+    static wcet_stats_t s_uds_server_wcet = WCET_STATS_INIT;
+    uint64_t wcet_t0 = wcet_now();
 #endif
 
     /* [EDS-toolchain#165] A functional request (ISO 15765-4) must not draw
@@ -320,17 +315,7 @@ static void on_isotp_rx_complete(
     status = uds_server_process_request_ex(srv, &s_req_buf, &s_resp_buf, addressing);
 
 #if defined(DIAG_WCET_MEASURE)
-    timing_t wcet_t1 = timing_counter_get();
-    uint64_t wcet_cyc = timing_cycles_get(&wcet_t0, &wcet_t1);
-    bool wcet_new_max = wcet_stats_record(&s_uds_server_wcet, wcet_cyc);
-    if (wcet_new_max || ((s_uds_server_wcet.count % 50U) == 0U)) {
-        LOG_INF("[WCET] uds_server: n=%u cur=%llu min=%llu max=%llu avg=%llu cyc",
-                (unsigned)s_uds_server_wcet.count,
-                (unsigned long long)wcet_cyc,
-                (unsigned long long)s_uds_server_wcet.min_cycles,
-                (unsigned long long)s_uds_server_wcet.max_cycles,
-                (unsigned long long)(s_uds_server_wcet.sum_cycles / s_uds_server_wcet.count));
-    }
+    wcet_sample(&s_uds_server_wcet, "uds_server", wcet_now() - wcet_t0, 50U);
 #endif
 
     (void)diag_mutex_unlock(&s_security_lock);
@@ -476,13 +461,8 @@ static void diag_task_entry(void *p1, void *p2, void *p3)
                  * — already measured separately above — folded in here too,
                  * since that IS what happens on a real completing frame. See
                  * docs/PERFORMANCE.md for how the two are read together. */
-                static wcet_stats_t s_isotp_wcet;
-                static bool         s_isotp_wcet_init_done;
-                if (!s_isotp_wcet_init_done) {
-                    wcet_stats_init(&s_isotp_wcet);
-                    s_isotp_wcet_init_done = true;
-                }
-                timing_t wcet_isotp_t0 = timing_counter_get();
+                static wcet_stats_t s_isotp_wcet = WCET_STATS_INIT;
+                uint64_t wcet_isotp_t0 = wcet_now();
 #endif
 
                 status = isotp_process_rx_frame(
@@ -493,17 +473,7 @@ static void diag_task_entry(void *p1, void *p2, void *p3)
                 );
 
 #if defined(DIAG_WCET_MEASURE)
-                timing_t wcet_isotp_t1 = timing_counter_get();
-                uint64_t wcet_isotp_cyc = timing_cycles_get(&wcet_isotp_t0, &wcet_isotp_t1);
-                bool wcet_isotp_new_max = wcet_stats_record(&s_isotp_wcet, wcet_isotp_cyc);
-                if (wcet_isotp_new_max || ((s_isotp_wcet.count % 200U) == 0U)) {
-                    LOG_INF("[WCET] isotp_rx: n=%u cur=%llu min=%llu max=%llu avg=%llu cyc",
-                            (unsigned)s_isotp_wcet.count,
-                            (unsigned long long)wcet_isotp_cyc,
-                            (unsigned long long)s_isotp_wcet.min_cycles,
-                            (unsigned long long)s_isotp_wcet.max_cycles,
-                            (unsigned long long)(s_isotp_wcet.sum_cycles / s_isotp_wcet.count));
-                }
+                wcet_sample(&s_isotp_wcet, "isotp_rx", wcet_now() - wcet_isotp_t0, 200U);
 #endif
 
                 if ((status != UDS_STATUS_OK) &&
@@ -641,9 +611,8 @@ static int example_start(void)
     isotp_ctx_t      *tp   = NULL;
 
 #if defined(DIAG_WCET_MEASURE)
-    /* [#31] Must run before any timing_counter_get() call site below. */
-    timing_init();
-    timing_start();
+    /* [#31] Must run before any wcet_now() call site below. */
+    wcet_init();
 #endif
 
     /* ── Banner ──────────────────────────────────────────────────────────── */

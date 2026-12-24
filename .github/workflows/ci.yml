@@ -1399,6 +1399,45 @@ jobs:
             "-DDTC_OVERLAY_FILE=${GITHUB_WORKSPACE}/EDS/boards/nucleo_h753zi/nucleo_h753zi.overlay" \
             "-DEXTRA_DTC_OVERLAY_FILE=${X}/boards/nucleo_h753zi/nucleo_h753zi.overlay"
 
+      # [EDS#796] The WCET measurement builds of docs/PERFORMANCE.md compile:
+      # safeboot_ecu (CAN) and basic_ecu_doip (DoIP, the executor path), each
+      # with its own table and at the table ceiling (examples/max_table/, 64
+      # DIDs / 128 DTCs), for the NUCLEO-H753ZI the figures are taken on.
+      # Build only: nothing runs here, the figures come from the bench
+      # (scripts/wcet_bench.py). The shipped DoIP build above links none of it.
+      - name: West build — WCET measurement builds on nucleo_h753zi (build only)
+        run: |
+          E="${GITHUB_WORKSPACE}/EDS"
+          S="$E/examples/safeboot_ecu/boards/nucleo_h753zi"
+          D="$E/examples/basic_ecu_doip/boards/nucleo_h753zi"
+          for table in own max; do
+            cfg_sb=""; cfg_doip=""
+            if [ "$table" = max ]; then
+              cfg_sb="-DDIAG_CONFIG_DIR=$E/examples/max_table/safeboot_ecu"
+              cfg_doip="-DDIAG_CONFIG_DIR=$E/examples/max_table/basic_ecu_doip"
+            fi
+            west build --pristine -d "build-wcet-can-$table" -b nucleo_h753zi EDS/examples/safeboot_ecu -- \
+              -DDIAG_SKIP_CODEGEN=ON -DDIAG_WCET_MEASURE=1 $cfg_sb \
+              "-DEXTRA_CONF_FILE=$S/nucleo_h753zi.conf" \
+              "-DDTC_OVERLAY_FILE=$S/nucleo_h753zi.overlay"
+            west build --pristine -d "build-wcet-doip-$table" -b nucleo_h753zi EDS/examples/basic_ecu_doip -- \
+              -DDIAG_SKIP_CODEGEN=ON -DDIAG_WCET_MEASURE=1 $cfg_doip \
+              "-DEXTRA_CONF_FILE=$D/nucleo_h753zi_doip.conf" \
+              "-DDTC_OVERLAY_FILE=$E/boards/nucleo_h753zi/nucleo_h753zi.overlay" \
+              "-DEXTRA_DTC_OVERLAY_FILE=$D/nucleo_h753zi_doip.overlay"
+          done
+          nm=$(sed -n 's/^CMAKE_NM:[A-Z]*=//p' build-wcet-can-own/CMakeCache.txt)
+          for b in build-wcet-can-own build-wcet-can-max build-wcet-doip-own build-wcet-doip-max; do
+            grep -q '^CONFIG_STACK_CANARIES=y' "$b/zephyr/.config"
+            grep -q '^CONFIG_TIMING_FUNCTIONS=y' "$b/zephyr/.config"
+            "$nm" "$b/zephyr/zephyr.elf" > "$b/symbols.txt"
+            grep -q ' T wcet_now$' "$b/symbols.txt"
+          done
+          "$nm" build-doip/zephyr/zephyr.elf > build-doip-symbols.txt
+          if grep -q ' T wcet_' build-doip-symbols.txt; then
+            echo "FAIL: the shipped basic_ecu_doip build links WCET instrumentation"; exit 1
+          fi
+
       # [EDS#52 A1] Flash/RAM cost of the SID 0x29 crypto provider on the
       # NUCLEO-H753ZI (0x29's bench board): basic_ecu without and with
       # CONFIG_EDS_AUTH_CRYPTO_PSA, difference in the job summary.

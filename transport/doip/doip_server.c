@@ -47,8 +47,6 @@
  * campaign that touches no shipped code path. */
 #if defined(DIAG_WCET_MEASURE)
 #include "zephyr_wcet.h"
-#include <zephyr/logging/log.h>
-LOG_MODULE_REGISTER(doip_wcet, LOG_LEVEL_INF);
 #endif
 
 #include <stdint.h>
@@ -905,13 +903,32 @@ static uds_status_t doip_exec_exchange(doip_server_state_t *s,
                                        uds_msg_buf_t       *req_buf,
                                        uds_msg_buf_t       *resp_buf)
 {
+#if defined(DIAG_WCET_MEASURE)
+    /* [EDS#796] The executor path: posted to the executor (t0), its answer
+     * seen here (exec_wait), handed to the stack (exec_path). A response
+     * that starts a pending job (0x78) is not a sample. */
+    static wcet_stats_t s_exec_wait_wcet = WCET_STATS_INIT;
+    static wcet_stats_t s_exec_path_wcet = WCET_STATS_INIT;
+    uint64_t wcet_t0 = wcet_now();
+#endif
     uds_status_t rc      = doip_exec_dispatch(original_sid, req_buf, resp_buf);
     bool         pending = false;
+#if defined(DIAG_WCET_MEASURE)
+    uint64_t wcet_t1 = wcet_now();
+#endif
 
     if (rc == UDS_STATUS_OK) {
         if (resp_buf->length > 0U) {
             rc = doip_send_uds_response(s, original_sid, resp_buf);
             pending = (rc == UDS_STATUS_OK) && doip_is_response_pending(resp_buf);
+#if defined(DIAG_WCET_MEASURE)
+            if ((rc == UDS_STATUS_OK) && !pending) {
+                uint64_t wcet_t2 = wcet_now();
+
+                wcet_sample_deferred(&s_exec_wait_wcet, "exec_wait", wcet_t1 - wcet_t0, 50U);
+                wcet_sample_deferred(&s_exec_path_wcet, "exec_path", wcet_t2 - wcet_t0, 50U);
+            }
+#endif
         }
         /* Contract 1: sent, suppressed, or a send error. An ECUReset the
          * request owes is performed by the executor after this, even when
@@ -2077,13 +2094,8 @@ uds_status_t eds_doip_server_run(doip_server_state_t *s,
 
             /* --- Dispatch --- */
 #if defined(DIAG_WCET_MEASURE)
-            static wcet_stats_t s_doip_forward_wcet;
-            static bool         s_doip_forward_wcet_init_done;
-            if (!s_doip_forward_wcet_init_done) {
-                wcet_stats_init(&s_doip_forward_wcet);
-                s_doip_forward_wcet_init_done = true;
-            }
-            timing_t wcet_t0 = timing_counter_get();
+            static wcet_stats_t s_doip_forward_wcet = WCET_STATS_INIT;
+            uint64_t wcet_t0 = wcet_now();
 #endif
             uds_status_t dispatch_status = doip_handle_frame(
                 s, uds_ctx, payload_type,
@@ -2091,18 +2103,8 @@ uds_status_t eds_doip_server_run(doip_server_state_t *s,
                 payload_len);
             doip_checkin(); /* [EDS#399] */
 #if defined(DIAG_WCET_MEASURE)
-            timing_t wcet_t1 = timing_counter_get();
-            uint64_t wcet_cyc = timing_cycles_get(&wcet_t0, &wcet_t1);
-            bool wcet_new_max = wcet_stats_record(&s_doip_forward_wcet, wcet_cyc);
-            if (wcet_new_max || ((s_doip_forward_wcet.count % 50U) == 0U)) {
-                LOG_INF("[WCET] doip_forward: n=%u cur=%llu min=%llu max=%llu avg=%llu cyc",
-                        (unsigned)s_doip_forward_wcet.count,
-                        (unsigned long long)wcet_cyc,
-                        (unsigned long long)s_doip_forward_wcet.min_cycles,
-                        (unsigned long long)s_doip_forward_wcet.max_cycles,
-                        (unsigned long long)(s_doip_forward_wcet.sum_cycles /
-                                             s_doip_forward_wcet.count));
-            }
+            wcet_sample(&s_doip_forward_wcet, "doip_forward", wcet_now() - wcet_t0, 50U);
+            wcet_flush();   /* exec_wait, exec_path, exec_pass: queued inside */
 #endif
             if (s->close_requested) {
                 /* [EDS#726] [EDS#770] The response is sent; ISO 13400-2

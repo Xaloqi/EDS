@@ -56,6 +56,10 @@ if(DIAG_DOIP_SELFTEST)
         "${CMAKE_CURRENT_SOURCE_DIR}/../../tests/zephyr_doip_selftest/selftest_wdt.overlay")
 endif()
 
+# [EDS#796] WCET measurement build: -DDIAG_WCET_MEASURE=1 (docs/PERFORMANCE.md).
+# Must precede find_package(Zephyr) to add its conf.
+include(${CMAKE_CURRENT_SOURCE_DIR}/../../cmake/eds_wcet.cmake)
+
 find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
 
 project(basic_ecu_doip
@@ -89,6 +93,10 @@ set(DIAG_GENERATED_DIR  "${CMAKE_CURRENT_SOURCE_DIR}/generated")
 set(CODEGEN_SENTINEL    "${DIAG_GENERATED_DIR}/safety_config.h")
 
 option(DIAG_SKIP_CODEGEN "Skip auto-running codegen.py" OFF)
+
+# [EDS#796] -DDIAG_CONFIG_DIR=<dir>: another diagnostics_config.yaml and its
+# generated/ (examples/max_table/).
+include(${DIAG_ROOT}/cmake/eds_config_override.cmake)
 
 if(NOT DIAG_SKIP_CODEGEN)
     find_package(Python3 COMPONENTS Interpreter QUIET)
@@ -216,6 +224,9 @@ if(DIAG_DOIP_FLASH_BENCH)
     target_sources(app PRIVATE ${DIAG_ROOT}/platform/uds_mcuboot_image.c)  # [#436]
     target_compile_definitions(app PRIVATE DIAG_DOIP_FLASH_BENCH=1)
 endif()
+
+# [EDS#796] The WCET measurement build's source and define (cmake/eds_wcet.cmake).
+eds_wcet_sources(${DIAG_ROOT})
 
 if(NOT DIAG_SKIP_CODEGEN AND TARGET run_codegen)
     add_dependencies(app run_codegen)

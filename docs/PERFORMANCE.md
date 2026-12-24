@@ -7,6 +7,23 @@ measured on real Cortex-M7 hardware — **not** the x86-64 `native_sim` timing
 data referenced elsewhere in this repo, which characterises host-simulator
 behaviour only and is not representative of target hardware.
 
+> **Status (EDS#796, 2026-12-24): the figures below are from 2026-10-21/22, on `main` between
+> v1.23.0 and v1.24.0 (EDS#505, EDS#509), and are not re-measured yet.** The request paths have
+> changed since then:
+>
+> - **DoIP:** `basic_ecu_doip` serves requests through the diagnostic executor (#197, EDS#665): the
+>   DoIP thread posts each request with `uds_exec_submit()`, the executor thread dispatches it, and
+>   the DoIP thread sends the answer. §4 measured dispatch on the DoIP thread, so it does not
+>   describe this path.
+> - **CAN:** `safeboot_ecu` still dispatches on its own thread, but SID 0x29 is in the dispatcher
+>   (February security work) and the Zephyr pin is now the `v3.7-branch` commit `f59f0907` (EDS#824).
+>   §2 and §3 have not been re-checked against either.
+> - **Table size:** `examples/max_table/` now builds both examples at the table ceiling (64 DIDs,
+>   128 DTCs), so §2.4's extrapolation can be replaced by a measurement.
+>
+> The instrumentation, a CI build of it (`zephyr-stm32`) and the bench script are in place; §8 has
+> the commands. This document is rewritten with the new figures after the bench run.
+
 ## 1. Scope, board, and why the board changed mid-issue
 
 - **Target**: NUCLEO-H753ZI (STM32H753ZI, Cortex-M7 @ 480 MHz, `-Os`).
@@ -15,14 +32,15 @@ behaviour only and is not representative of target hardware.
   same STM32H7 die family, same core, same clock ceiling, so the figures
   below are the intended measurement regardless of which H7 Nucleo variant
   is on the bench.
-- **Build**: `west build ... -- -DEXTRA_CFLAGS=-DDIAG_WCET_MEASURE=1`, plus a
-  per-board `wcet_measurement.conf` (`CONFIG_TIMING_FUNCTIONS=y`, and
-  `CONFIG_INIT_STACKS=y` for the stack cross-check in §4). `DIAG_WCET_MEASURE`
-  is never defined by any example's own `CMakeLists.txt`/`prj.conf` — every
-  instrumented call site (`platform/zephyr/zephyr_wcet.h`,
-  `examples/safeboot_ecu/src/main.c`, `examples/basic_ecu_doip/src/main.c`,
-  `transport/doip/doip_server.c`) compiles to nothing without it. Production
-  and every existing CI build are unaffected.
+- **Build**: `west build ... -- -DDIAG_WCET_MEASURE=1` (`cmake/eds_wcet.cmake`), which adds
+  `platform/zephyr/wcet_measurement.conf` (`CONFIG_TIMING_FUNCTIONS=y`, and `CONFIG_INIT_STACKS=y`
+  for the stack cross-check in §5) and `platform/zephyr/zephyr_wcet.c`. The 2026-10 figures were
+  taken with the older form, `-DEXTRA_CFLAGS=-DDIAG_WCET_MEASURE=1` and a per-board conf; that form
+  still works. No example defines `DIAG_WCET_MEASURE` itself, and every instrumented call site
+  (`examples/safeboot_ecu/src/main.c`, `examples/basic_ecu_doip/src/main.c`,
+  `transport/doip/doip_server.c`, `platform/zephyr/zephyr_exec.c`) compiles to nothing without it.
+  Shipped builds are unaffected; CI checks that the shipped `basic_ecu_doip` build links none of
+  it.
 - **Example apps measured**: `safeboot_ecu` (CAN/ISO-TP path — 5 DIDs,
   3 DTCs) and `basic_ecu_doip` (DoIP path — 5 DIDs, 2 DTCs), the two smallest
   configured examples with a real board target. Not the largest configured
@@ -178,9 +196,15 @@ about 85 s each. Neither showed a corrupted sample, and the two runs agree
 to within 0.2%, but a sample that spans a wrap remains possible. A
 production WCET campaign run continuously for longer than ~8 s per
 measurement window should either reset `DWT_CYCCNT` periodically or
-accumulate a 64-bit extended counter across wraps — this repo's
-instrumentation does neither, since it is measurement scaffolding, not
-shipped code.
+accumulate a 64-bit extended counter across wraps. The 2026-10
+instrumentation did neither.
+
+**Since EDS#796** the cause is pinned down and fixed. On Cortex-M, Zephyr 3.7's
+`arch_timing_cycles_get()` (`arch/arm/core/cortex_m/timing.c`) returns `*end - *start` over two
+32-bit `DWT_CYCCNT` values held in a 64-bit `timing_t`, so a sample that spans a wrap goes negative
+and reads as a number near 2^64. `wcet_now()` (`platform/zephyr/zephyr_wcet.c`) now extends the
+count to 64 bits: it counts the wraps it sees, with interrupts locked, and a 1 s timer reads it
+too, so no wrap is missed while nothing is being measured. Every probe uses it.
 
 ## 4. DoIP diagnostic message forwarding (`doip_handle_frame()`)
 
@@ -329,29 +353,56 @@ The DoIP rows are measured against `basic_ecu_doip`'s own P2 (25 ms,
 ## 8. Reproducing this campaign
 
 Run from the EDS directory of your west workspace (the paths are `$PWD`-absolute because
-CMake resolves them from the build directory, not from where you typed the command).
+CMake resolves them from the build directory, not from where you typed the command). Each
+build is CI's `zephyr-stm32` "WCET measurement builds" step. Add
+`-DDIAG_CONFIG_DIR=$PWD/examples/max_table/<example>` for the table ceiling (64 DIDs, 128 DTCs,
+`examples/max_table/README.md`).
 
 ```sh
-# CAN path (uds_server_process_request + isotp_process_rx_frame):
+# CAN path (uds_server, isotp_rx, diag_task stack): an MCUboot application.
 B=$PWD/examples/safeboot_ecu/boards/nucleo_h753zi
-west build -b nucleo_h753zi examples/safeboot_ecu -- \
-    -DDIAG_SKIP_CODEGEN=ON -DEXTRA_CFLAGS=-DDIAG_WCET_MEASURE=1 \
-    "-DEXTRA_CONF_FILE=$B/nucleo_h753zi.conf;$B/wcet_measurement.conf" \
-    -DDTC_OVERLAY_FILE=$B/nucleo_h753zi.overlay
-# sign + flash as documented in examples/safeboot_ecu/README.md, then watch
-# the serial console for "[WCET]" lines while driving stimulus over CAN.
+west build -b nucleo_h753zi -d build-wcet-can examples/safeboot_ecu -- \
+    -DDIAG_SKIP_CODEGEN=ON -DDIAG_WCET_MEASURE=1 \
+    "-DEXTRA_CONF_FILE=$B/nucleo_h753zi.conf" -DDTC_OVERLAY_FILE=$B/nucleo_h753zi.overlay
+# sign it and flash it with MCUboot as examples/safeboot_ecu/README.md documents.
 
-# DoIP path (doip_handle_frame):
-B=$PWD/examples/basic_ecu_doip/boards/nucleo_h753zi
-west build -b nucleo_h753zi examples/basic_ecu_doip -- \
-    -DDIAG_SKIP_CODEGEN=ON -DDIAG_USE_MOCK_NVM=ON \
-    -DEXTRA_CFLAGS=-DDIAG_WCET_MEASURE=1 \
-    "-DEXTRA_CONF_FILE=$B/nucleo_h753zi_doip.conf;$B/wcet_measurement.conf" \
-    -DEXTRA_DTC_OVERLAY_FILE=$B/nucleo_h753zi_doip.overlay
-# flash directly (west flash / openocd — no MCUboot involved), connect a
-# host NIC with a static IP on the same /24 as CONFIG_NET_CONFIG_MY_IPV4_ADDR,
-# then watch the console for "[WCET]" lines while driving stimulus over DoIP.
+# DoIP path (doip_forward, exec_wait, exec_path, exec_pass): flashed directly.
+D=$PWD/examples/basic_ecu_doip/boards/nucleo_h753zi
+west build -b nucleo_h753zi -d build-wcet-doip examples/basic_ecu_doip -- \
+    -DDIAG_SKIP_CODEGEN=ON -DDIAG_WCET_MEASURE=1 \
+    "-DEXTRA_CONF_FILE=$D/nucleo_h753zi_doip.conf" \
+    "-DDTC_OVERLAY_FILE=$PWD/boards/nucleo_h753zi/nucleo_h753zi.overlay" \
+    "-DEXTRA_DTC_OVERLAY_FILE=$D/nucleo_h753zi_doip.overlay"
 ```
+
+The stimulus and the readout are one command per path, `scripts/wcet_bench.py` (pyserial and
+PyYAML; the CAN path uses the kernel's ISO-TP sockets on a SocketCAN interface). It opens the
+console, resets the board through OpenOCD, checks the `[WCET] ready` line (64-bit count, canaries
+on), drives the stimulus, and prints the worst case of each probe over two runs:
+
+```sh
+SUP=<zephyr>/boards/st/nucleo_h753zi/support
+CON=/dev/serial/by-id/<the ST-LINK VCP entry>      # never a guessed /dev/ttyACM*
+python3 scripts/wcet_bench.py can  --config examples/safeboot_ecu/diagnostics_config.yaml \
+    --console $CON --channel can0 --openocd-support $SUP --log-dir wcet-logs --tag can-own
+python3 scripts/wcet_bench.py doip --config examples/basic_ecu_doip/diagnostics_config.yaml \
+    --console $CON --ecu 10.10.10.1 --openocd-support $SUP --log-dir wcet-logs --tag doip-own
+```
+
+The probes:
+
+| Probe | Where | From | To |
+|---|---|---|---|
+| `uds_server` | `safeboot_ecu` | `uds_server_process_request_ex()` called | it returns (locks not included) |
+| `isotp_rx` | `safeboot_ecu` | a CAN frame handed to `isotp_process_rx_frame()` | it returns (the final frame includes the dispatch) |
+| `doip_forward` | DoIP thread | a whole DoIP frame read | `doip_handle_frame()` returns (ACK, request, response sent) |
+| `exec_wait` | DoIP thread | the request posted to the executor (`uds_exec_submit()`) | its answer seen by the DoIP thread |
+| `exec_path` | DoIP thread | the request posted | the response handed to the TCP stack |
+| `exec_pass` | executor thread | an executor pass starts | it ends, counted only when it dispatched a request |
+
+`exec_wait`, `exec_path` and `exec_pass` are logged after `doip_forward`'s sample, so their log
+lines are never inside a timed region. A request that answers 0x78 (a pending job) is not an
+`exec_path` sample.
 
 No UDS-visible readout was added for either campaign — results are read
 directly off the serial console (`[WCET]` log lines), not via a debug

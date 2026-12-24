@@ -15,6 +15,10 @@ cmake_minimum_required(VERSION 3.20.0)
 # workspace has. Must precede find_package(Zephyr).
 include(${CMAKE_CURRENT_SOURCE_DIR}/../../cmake/eds_zephyr_module.cmake)
 
+# [EDS#796] WCET measurement build: -DDIAG_WCET_MEASURE=1 (docs/PERFORMANCE.md).
+# Must precede find_package(Zephyr) to add its conf.
+include(${CMAKE_CURRENT_SOURCE_DIR}/../../cmake/eds_wcet.cmake)
+
 find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
 
 project(safeboot_ecu
@@ -53,6 +57,10 @@ set(CODEGEN_SENTINEL    "${DIAG_GENERATED_DIR}/generated_config.h")
 # -Dsafeboot_ecu_DIAG_SKIP_CODEGEN=ON. A plain build reads the cache as before.
 zephyr_get(DIAG_SKIP_CODEGEN SYSBUILD GLOBAL)
 option(DIAG_SKIP_CODEGEN "Skip codegen (use existing generated/ files)" OFF)
+
+# [EDS#796] -DDIAG_CONFIG_DIR=<dir>: another diagnostics_config.yaml and its
+# generated/ (examples/max_table/).
+include(${DIAG_ROOT}/cmake/eds_config_override.cmake)
 
 # ---------------------------------------------------------------------------
 # Code generation
@@ -172,6 +180,9 @@ elseif(CONFIG_BOARD_NUCLEO_H743ZI OR CONFIG_BOARD_NUCLEO_H753ZI)
 else()
     target_sources(app PRIVATE ${DIAG_ROOT}/platform/zephyr/nvm_store.c)
 endif()
+
+# [EDS#796] The WCET measurement build's source and define (cmake/eds_wcet.cmake).
+eds_wcet_sources(${DIAG_ROOT})
 
 if(NOT DIAG_SKIP_CODEGEN AND TARGET run_codegen)
     add_dependencies(app run_codegen)

@@ -21,6 +21,10 @@
 
 #include <stdint.h>
 
+#if defined(DIAG_WCET_MEASURE)
+#include "zephyr_wcet.h"   /* [EDS#796] measurement build only */
+#endif
+
 K_THREAD_STACK_DEFINE(s_exec_stack, EDS_EXEC_STACK_SIZE);
 static struct k_thread s_exec_thread;
 
@@ -80,7 +84,25 @@ static void exec_entry(void *p1, void *p2, void *p3)
     for (;;) {
         (void)k_sem_take(&s_wake, K_FOREVER);
         do {
+#if defined(DIAG_WCET_MEASURE)
+            /* [EDS#796] A pass that dispatched a request: queued, logged by
+             * the DoIP thread's wcet_flush() (this thread logs nothing). */
+            static wcet_stats_t s_pass_wcet = WCET_STATS_INIT;
+            uds_exec_stats_t    wcet_st0;
+            uds_exec_stats_t    wcet_st1;
+
+            (void)uds_exec_get_stats(&s_ex, &wcet_st0);
+            uint64_t wcet_t0 = wcet_now();
+#endif
             more = uds_exec_run_once(&s_ex);
+#if defined(DIAG_WCET_MEASURE)
+            uint64_t wcet_cyc = wcet_now() - wcet_t0;
+
+            (void)uds_exec_get_stats(&s_ex, &wcet_st1);
+            if (wcet_st1.served != wcet_st0.served) {
+                wcet_sample_deferred(&s_pass_wcet, "exec_pass", wcet_cyc, 50U);
+            }
+#endif
             if (s_cfg.after_pass != NULL) {
                 s_cfg.after_pass();
             }

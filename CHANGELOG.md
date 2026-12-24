@@ -49,6 +49,23 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **WCET measurement: CI builds it, the executor path is timed, the counter no longer wraps, and the tables can be
+  built at their ceiling** (Evidence theme E5, Refs #796). `-DDIAG_WCET_MEASURE=1` is now a CMake option
+  (`cmake/eds_wcet.cmake`) that adds `platform/zephyr/wcet_measurement.conf` and `platform/zephyr/zephyr_wcet.c`; the
+  per-board `wcet_measurement.conf` files are gone, and the older `-DEXTRA_CFLAGS=-DDIAG_WCET_MEASURE=1` form still
+  links. `wcet_now()` extends `DWT_CYCCNT` to 64 bits (wraps counted with interrupts locked, plus a 1 s timer): Zephyr
+  3.7's Cortex-M `timing_cycles_get()` subtracts two 32-bit counts, which is what corrupted a long run's maximum in
+  `docs/PERFORMANCE.md` §3.3. New probes on the DoIP request path through the executor: `exec_wait` and `exec_path`
+  (posted with `uds_exec_submit()` up to the answer seen, and up to the response handed to the stack) and `exec_pass`
+  (the executor's pass that dispatched it), logged only after the outer `doip_forward` sample.
+  `examples/max_table/` holds `safeboot_ecu` and `basic_ecu_doip` at `UDS_MAX_DID_COUNT` / `UDS_MAX_DTC_COUNT` (64
+  DIDs, 128 DTCs), written by `tools/gen_max_table_config.py` and built through the example's own application with
+  `-DDIAG_CONFIG_DIR` (`cmake/eds_config_override.cmake`). The zephyr-stm32 job compiles all four measurement builds
+  for nucleo_h753zi and checks that the shipped `basic_ecu_doip` build links none of the instrumentation.
+  `scripts/wcet_bench.py` is the bench campaign, one command per path. `docs/PERFORMANCE.md` says which EDS version
+  its figures are from and what has changed since; the figures are re-measured on the bench. Tests:
+  `tests/test_gen_max_table_config.py`, `tests/test_wcet_bench.py`.
+
 - **`INSTALL.md` lists the ISO/SAE 21434 documents of the Professional package** (EDS-TARA-001, EDS-CSR-001, EDS-CSM-001,
   drafts). The Professional ZIP ships them from this release (Refs Xaloqi/EDS-Safety#103, Refs Xaloqi/EDS-toolchain#325).
 

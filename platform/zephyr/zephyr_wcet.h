@@ -5,45 +5,34 @@
  * Xaloqi EDS
  * FILE: platform/zephyr/zephyr_wcet.h
  *
- * PURPOSE: Minimal DWT-cycle-counter instrumentation for the issue #31 WCET
- *          measurement campaign. NOT part of any shipped build — every call
- *          site this compiles at is wrapped in `#if defined(DIAG_WCET_MEASURE)`,
- *          a bare preprocessor flag passed only via a dedicated measurement
- *          build's `-D`, never defined by any example's own CMakeLists.txt
- *          or prj.conf. Production and every existing CI build are
- *          completely unaffected: this header is not even included unless
- *          DIAG_WCET_MEASURE is defined at the call site.
+ * PURPOSE: DWT cycle-counter instrumentation for the WCET campaign
+ *          (docs/PERFORMANCE.md, #31, EDS#796). NOT part of any shipped
+ *          build. Every call site is wrapped in `#if defined(DIAG_WCET_MEASURE)`,
+ *          and only the measurement build defines it: `-DDIAG_WCET_MEASURE=1`
+ *          on the west command line (cmake/eds_wcet.cmake), which also adds
+ *          zephyr_wcet.c and platform/zephyr/wcet_measurement.conf.
  *
- * METHOD: Zephyr's timing_* API (zephyr/timing/timing.h), which on Cortex-M
- *         reads the DWT cycle counter (arch/arm/core/cortex_m/timing.c) —
- *         the same DWT_CYCCNT issue #31 itself specifies, via Zephyr's own
- *         portable wrapper rather than a raw register poke. Requires
- *         CONFIG_TIMING_FUNCTIONS=y in the measurement build's board conf.
+ * METHOD: Zephyr's timing_* API (zephyr/timing/timing.h) reads DWT_CYCCNT on
+ *         Cortex-M (arch/arm/core/cortex_m/timing.c). That counter is 32
+ *         bits: it wraps every ~8.9 s at 480 MHz, and timing_cycles_get()
+ *         subtracts the raw values, so a sample spanning a wrap came out
+ *         near UINT64_MAX (PERFORMANCE.md §3.3). wcet_now() extends it to
+ *         64 bits: it counts the wraps it sees, and a 1 s timer reads it
+ *         too, so no wrap is missed while nothing is measured.
  *
  * USAGE:
- *   static wcet_stats_t s_stats;
- *   ...
- *   #if defined(DIAG_WCET_MEASURE)
- *   { timing_t t0 = timing_counter_get();
- *   #endif
- *       do_the_work();
- *   #if defined(DIAG_WCET_MEASURE)
- *   timing_t t1 = timing_counter_get();
- *   wcet_stats_record(&s_stats, timing_cycles_get(&t0, &t1)); }
- *   #endif
+ *   static wcet_stats_t s_x = WCET_STATS_INIT;
+ *   uint64_t t0 = wcet_now();
+ *   do_the_work();
+ *   wcet_sample(&s_x, "name", wcet_now() - t0, 50U);
  *
- * READOUT: logs a line on every NEW maximum observed (see
- * wcet_stats_record()), not a GDB read afterward. A GDB read requires an SWD
- * attach, and every attach path this board accepts needs a reset first to
- * get past a Cortex-M7 DBGMCU examine timing quirk seen throughout this
- * project's hardware bring-up — which wipes the very RAM-resident
- * accumulator being measured. Logging on new-max is also inherently
- * low-frequency after the first few calls (a real WCET distribution's max
- * stops moving quickly), so it barely perturbs the timed region itself, and
- * it shows the max's convergence live rather than a single opaque endpoint.
+ * READOUT: a `[WCET] name: n= cur= min= max= avg= cyc` console line on every
+ *          new maximum and every `every`-th sample, logged after the timed
+ *          region; a sample inside another timed region, or on another
+ *          thread, is queued and logged by wcet_flush() (wcet_sample_deferred()).
+ *          scripts/wcet_bench.py reads the lines.
  *
- * SAFETY: This module and every call site it touches are measurement-only
- *         scaffolding, not part of any safety-relevant build.
+ * SAFETY: measurement-only scaffolding, not part of any safety-relevant build.
  * =============================================================================
  */
 
@@ -52,7 +41,6 @@
 
 #if defined(DIAG_WCET_MEASURE)
 
-#include <zephyr/timing/timing.h>
 #include <stdint.h>
 #include <stdbool.h>
 
@@ -63,33 +51,35 @@ typedef struct {
     uint64_t sum_cycles;
 } wcet_stats_t;
 
-static inline void wcet_stats_init(wcet_stats_t *s)
-{
-    s->count      = 0U;
-    s->min_cycles = UINT64_MAX;
-    s->max_cycles = 0U;
-    s->sum_cycles = 0U;
-}
+#define WCET_STATS_INIT { 0U, UINT64_MAX, 0U, 0U }
 
 /**
- * @brief Record one sample. Returns true iff this call set a new maximum —
- * callers LOG_INF() on that (with their own file's log module, not this
- * shared header's) rather than this function doing the logging itself.
+ * @brief Start the DWT counter and the wrap timer, and log the `[WCET] ready`
+ *        line (clock, canaries). Call once, before any wcet_now().
  */
-static inline bool wcet_stats_record(wcet_stats_t *s, uint64_t cycles)
-{
-    bool is_new_max = (cycles > s->max_cycles);
+void wcet_init(void);
 
-    s->count++;
-    s->sum_cycles += cycles;
-    if (cycles < s->min_cycles) {
-        s->min_cycles = cycles;
-    }
-    if (is_new_max) {
-        s->max_cycles = cycles;
-    }
-    return is_new_max;
-}
+/** @brief The DWT cycle count, extended to 64 bits. Any thread or ISR. */
+uint64_t wcet_now(void);
+
+/**
+ * @brief Record one sample. Returns true iff it is a new maximum. One
+ *        wcet_stats_t is updated by one thread only.
+ */
+bool wcet_stats_record(wcet_stats_t *s, uint64_t cycles);
+
+/** @brief Record one sample and log it on a new maximum or every `every`-th. */
+void wcet_sample(wcet_stats_t *s, const char *name, uint64_t cycles, uint32_t every);
+
+/**
+ * @brief As wcet_sample(), but the line is queued, not logged: for a sample
+ *        taken inside another timed region (exec_path inside doip_forward)
+ *        or on another thread (the executor). wcet_flush() logs the queue.
+ */
+void wcet_sample_deferred(wcet_stats_t *s, const char *name, uint64_t cycles, uint32_t every);
+
+/** @brief Log the queued lines. Call outside every timed region. */
+void wcet_flush(void);
 
 #endif /* DIAG_WCET_MEASURE */
 
