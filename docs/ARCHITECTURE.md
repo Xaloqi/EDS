@@ -1,6 +1,6 @@
 # Architecture — Xaloqi EDS
 
-**Version:** v1.36.0  
+**Version:** v1.37.0  
 **Status:** Production-ready. All CI jobs passing.
 
 ---

@@ -8,6 +8,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ---
 ## [Unreleased]
 
+## [1.37.0] — 2026-12-24
+
 ### Security
 
 - **Zephyr advisories triaged against EDS; the five that reach the examples with networking are fixed by the pin**
