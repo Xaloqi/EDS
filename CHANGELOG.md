@@ -40,7 +40,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   `-DDIAG_WCET_TEXT_PAD=<bytes>` (`cmake/eds_wcet.cmake`, measurement builds only) links that many bytes of unused
   code after the application's sources, so the code after them moves up by that much. Shipped builds are unchanged.
 - **`docs/PERFORMANCE.md`: a third DoIP sitting and what #830 is not** (Refs #830). The v1.37.0 DoIP images ran
-  again on 2026-12-26, 17:40: 6 runs per DoIP row now. Three maxima rose: `doip_forward` 887,896 cycles with the
+  again on 2026-12-26, 17:14: 6 runs per DoIP row now. Three maxima rose: `doip_forward` 887,896 cycles with the
   own table (was 876,178) and 880,162 at the ceiling (was 878,948), `exec_path` 646,146 at the ceiling (was
   645,684); the margin to P2 stays ~13x. The own-table image is still slower than the ceiling's, and it is
   reproducible from source (byte-identical rebuild). It is not the data layout, nor where the code after

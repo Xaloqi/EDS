@@ -15,7 +15,7 @@ describes host-simulator behaviour only.
 > | Board | NUCLEO-H753ZI: STM32H753ZI, Cortex-M7 at 480 MHz, 2 MiB dual-bank flash, `-Os` |
 > | Zephyr | `v3.7-branch` `f59f0907` (the pin in `west.yml`), Zephyr SDK 0.16.8 (CI's) |
 > | Build | `-DDIAG_WCET_MEASURE=1`, stack canaries on (`CONFIG_STACK_CANARIES=y`) |
-> | Date | 2026-12-26, three bench sittings: 12:48 (all four builds), 13:20 (the two DoIP builds again, ceiling first) and 17:40 (the same two DoIP images once more, for EDS#830). Two runs per build per sitting |
+> | Date | 2026-12-26, three bench sittings: 12:48 (all four builds), 13:20 (the two DoIP builds again, ceiling first) and 17:14 (the same two DoIP images once more, for EDS#830). Two runs per build per sitting |
 
 ## 1. What was measured, and how
 
@@ -102,7 +102,7 @@ Every run of both sittings passed, with no request unanswered.
 - **Runs:** two per build per sitting, each from a reset (the first after a full flash erase). The
   CAN builds ran in the 12:48 sitting only, so 2 runs per CAN row. The DoIP builds ran in all three,
   so 6 runs per DoIP row. The 13:20 sitting ran the ceiling build before the own-table build, the
-  reverse of 12:48, to test the bench order (EDS#830). The 17:40 sitting flashed the same two hex
+  reverse of 12:48, to test the bench order (EDS#830). The 17:14 sitting flashed the same two hex
   files again. Each figure is the extreme of all runs of
   its row. The "runs differ" column is how far the runs' maxima are apart, as a share of the
   largest.
@@ -153,8 +153,8 @@ full DTC table. A table at the ceiling is now measured rather than extrapolated 
 | `exec_pass` | own | 6 × 300 | 17,872 | **89,506** | **186.5** | 53.37 % |
 | `exec_pass` | ceiling | 6 × 300 | 17,638 | **100,722** | **209.8** | 10.26 % |
 
-Six runs per row: two at 12:48, two at 13:20, two at 17:40. `doip_forward`'s samples include the
-routing activation. The 17:40 sitting raised three maxima: `doip_forward` own (876,178 before) and
+Six runs per row: two at 12:48, two at 13:20, two at 17:14. `doip_forward`'s samples include the
+routing activation. The 17:14 sitting raised three maxima: `doip_forward` own (876,178 before) and
 ceiling (878,948), and `exec_path` ceiling (645,684). "Runs differ" is over all six runs.
 
 **`exec_pass` and `exec_wait` maxima are not stable.** Between the two runs of one sitting they
@@ -173,8 +173,8 @@ both builds.
 | own, 13:20 | 615,622 / 622,824 cycles (1,282.5 / 1,297.6 µs) | 816,058 / 856,432 cycles (1,700.1 / 1,784.2 µs) |
 | ceiling, 12:48 | 600,568 / 607,996 cycles (1,251.2 / 1,266.7 µs) | 622,124 cycles (1,296.1 µs) / below 607,996, not printed |
 | ceiling, 13:20 | 600,864 / 600,656 cycles (1,251.8 / 1,251.4 µs) | below 600,864, not printed / 602,418 cycles (1,255.0 µs) |
-| own, 17:40 | 649,196 / 656,316 cycles (1,352.5 / 1,367.3 µs) | 850,524 / 856,400 cycles (1,771.9 / 1,784.2 µs) |
-| ceiling, 17:40 | 600,778 / 609,056 cycles (1,251.6 / 1,268.9 µs) | below both, not printed |
+| own, 17:14 | 649,196 / 656,316 cycles (1,352.5 / 1,367.3 µs) | 850,524 / 856,400 cycles (1,771.9 / 1,784.2 µs) |
+| ceiling, 17:14 | 600,778 / 609,056 cycles (1,251.6 / 1,268.9 µs) | below both, not printed |
 
 A probe logs a sample only when it raises the maximum, or on every 50th. In two ceiling runs the
 first request did not rise above that run's routing activation, so it is at most that figure.
@@ -204,11 +204,11 @@ it. The two configurations are the same apart from their tables. The network buf
 thread stacks are at the same addresses in both images. The cause is not known yet. The figures
 above are what was measured.
 
-**What the 17:40 sitting found.** The difference belongs to these images' code, not to the bench,
+**What the evening bench found.** The difference belongs to these images' code, not to the bench,
 and not to where code or data sit. Five facts:
 
 - **It reproduces.** Rebuilt from the `605800f` sources, the own-table image is byte-identical to
-  the 12:48 hex, and so is one built from v1.37.0's `main`. Flashed again at 17:40, it was as slow as
+  the 12:48 hex, and so is one built from v1.37.0's `main`. Flashed again at 17:14, it was as slow as
   before: `doip_forward` min 649,196, average 808,601 / 815,401 cycles, against 448,508 and
   586,712 / 573,574 for the ceiling image of the same sitting.
 - **It goes away with the probes of EDS#830.** The measurement build with `doip_pre` and `doip_post`
@@ -232,7 +232,7 @@ timing interaction between the DoIP thread, the executor and the network stack, 
 Since shipped builds have no probes, nothing here says which of the two behaviours a shipped image
 has. The maxima above are therefore kept as measured: the slower image's figures stand.
 
-**EDS `fe8a32f` (EDS#832: the probes and #662), 17:40 sitting**, two runs each, the probes'
+**EDS `fe8a32f` (EDS#832: the probes and #662), 17:05 sitting**, two runs each, the probes'
 maxima over both runs:
 
 | Probe | Own table | Ceiling | Own, pad 5,896 | Own, pad 8,192 | Own, pad 8 |
