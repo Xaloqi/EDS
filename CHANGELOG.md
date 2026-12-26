@@ -38,10 +38,16 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   handed to the TCP stack up to `doip_handle_frame()`'s return) split `doip_forward` around `exec_path`;
   `scripts/wcet_bench.py` expects them and prints the three parts' averages under its table.
   `-DDIAG_WCET_TEXT_PAD=<bytes>` (`cmake/eds_wcet.cmake`, measurement builds only) links that many bytes of unused
-  code after the application's sources, so Zephyr's code moves up by that much. In the two images of #830 the RAM
-  layout is the same, symbol for symbol, and the ceiling image's table code moves 869 Zephyr functions (kernel,
-  network stack, Ethernet driver, libc) up by 5,896 bytes; the option lets the bench test whether that placement is
-  the 200,000-cycle difference. `docs/PERFORMANCE.md` §1.3, §3 and §8 describe both. Shipped builds are unchanged.
+  code after the application's sources, so the code after them moves up by that much. Shipped builds are unchanged.
+- **`docs/PERFORMANCE.md`: a third DoIP sitting and what #830 is not** (Refs #830). The v1.37.0 DoIP images ran
+  again on 2026-12-26, 17:40: 6 runs per DoIP row now. Three maxima rose: `doip_forward` 887,896 cycles with the
+  own table (was 876,178) and 880,162 at the ceiling (was 878,948), `exec_path` 646,146 at the ceiling (was
+  645,684); the margin to P2 stays ~13x. The own-table image is still slower than the ceiling's, and it is
+  reproducible from source (byte-identical rebuild). It is not the data layout, nor where the code after
+  `doip_server.c` or Zephyr's code sits: controls with an 80-byte data pad and with `DIAG_WCET_TEXT_PAD` of 8, 68,
+  5,896 and 8,192 bytes leave each image as it was. The gap goes away with the `doip_pre`/`doip_post` probes in
+  the DoIP thread's loop, where own and ceiling agree (`doip_forward` average about 560,000 to 580,000 cycles); its
+  mechanism is not known. §3 keeps the slower image's maxima.
 
 ## [1.37.0] — 2026-12-26
 

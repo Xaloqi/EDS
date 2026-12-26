@@ -15,7 +15,7 @@ describes host-simulator behaviour only.
 > | Board | NUCLEO-H753ZI: STM32H753ZI, Cortex-M7 at 480 MHz, 2 MiB dual-bank flash, `-Os` |
 > | Zephyr | `v3.7-branch` `f59f0907` (the pin in `west.yml`), Zephyr SDK 0.16.8 (CI's) |
 > | Build | `-DDIAG_WCET_MEASURE=1`, stack canaries on (`CONFIG_STACK_CANARIES=y`) |
-> | Date | 2026-12-26, two bench sittings: 12:48 (all four builds) and 13:20 (the two DoIP builds again, ceiling first). Two runs per build per sitting |
+> | Date | 2026-12-26, three bench sittings: 12:48 (all four builds), 13:20 (the two DoIP builds again, ceiling first) and 17:40 (the same two DoIP images once more, for EDS#830). Two runs per build per sitting |
 
 ## 1. What was measured, and how
 
@@ -100,9 +100,10 @@ Every run of both sittings passed, with no request unanswered.
   Flow Control obeyed. This is the tester side only. The figures are the ECU's own DWT counts. The
   DoIP rows used `wcet_bench.py`'s own TCP client over the host's Ethernet port.
 - **Runs:** two per build per sitting, each from a reset (the first after a full flash erase). The
-  CAN builds ran in the 12:48 sitting only, so 2 runs per CAN row. The DoIP builds ran in both,
-  so 4 runs per DoIP row. The 13:20 sitting ran the ceiling build before the own-table build, the
-  reverse of 12:48, to test the bench order (EDS#830). Each figure is the extreme of all runs of
+  CAN builds ran in the 12:48 sitting only, so 2 runs per CAN row. The DoIP builds ran in all three,
+  so 6 runs per DoIP row. The 13:20 sitting ran the ceiling build before the own-table build, the
+  reverse of 12:48, to test the bench order (EDS#830). The 17:40 sitting flashed the same two hex
+  files again. Each figure is the extreme of all runs of
   its row. The "runs differ" column is how far the runs' maxima are apart, as a share of the
   largest.
 
@@ -141,26 +142,27 @@ full DTC table. A table at the ceiling is now measured rather than extrapolated 
 
 ## 3. DoIP path (`basic_ecu_doip`, through the diagnostic executor)
 
-| Probe | Table | Samples (4 runs) | Min cycles | **Max cycles** | **Max µs** | Runs differ |
+| Probe | Table | Samples (6 runs) | Min cycles | **Max cycles** | **Max µs** | Runs differ |
 |---|---|---:|---:|---:|---:|---:|
-| `doip_forward` | own (5 DIDs, 2 DTCs) | 4 × 300 | 615,622 | **876,178** | **1,825.4** | 0.75 % |
-| `doip_forward` | ceiling (64 DIDs, 128 DTCs) | 4 × 300 | 424,708 | **878,948** | **1,831.1** | 1.51 % |
-| `exec_path` | own | 4 × 300 | 204,798 | **424,038** | **883.4** | 4.76 % |
-| `exec_path` | ceiling | 4 × 300 | 200,514 | **645,684** | **1,345.2** | 3.90 % |
-| `exec_wait` | own | 4 × 300 | 39,582 | **127,606** | **265.8** | 30.73 % |
-| `exec_wait` | ceiling | 4 × 300 | 38,976 | **138,358** | **288.2** | 18.96 % |
-| `exec_pass` | own | 4 × 300 | 17,872 | **89,506** | **186.5** | 53.37 % |
-| `exec_pass` | ceiling | 4 × 300 | 17,638 | **100,722** | **209.8** | 10.26 % |
+| `doip_forward` | own (5 DIDs, 2 DTCs) | 6 × 300 | 615,622 | **887,896** | **1,849.8** | 2.06 % |
+| `doip_forward` | ceiling (64 DIDs, 128 DTCs) | 6 × 300 | 424,708 | **880,162** | **1,833.7** | 1.65 % |
+| `exec_path` | own | 6 × 300 | 204,798 | **424,038** | **883.4** | 4.76 % |
+| `exec_path` | ceiling | 6 × 300 | 200,514 | **646,146** | **1,346.1** | 3.97 % |
+| `exec_wait` | own | 6 × 300 | 39,542 | **127,606** | **265.8** | 30.86 % |
+| `exec_wait` | ceiling | 6 × 300 | 38,976 | **138,358** | **288.2** | 18.96 % |
+| `exec_pass` | own | 6 × 300 | 17,872 | **89,506** | **186.5** | 53.37 % |
+| `exec_pass` | ceiling | 6 × 300 | 17,638 | **100,722** | **209.8** | 10.26 % |
 
-Four runs per row: two at 12:48, two at 13:20. `doip_forward`'s samples include the routing
-activation.
+Six runs per row: two at 12:48, two at 13:20, two at 17:40. `doip_forward`'s samples include the
+routing activation. The 17:40 sitting raised three maxima: `doip_forward` own (876,178 before) and
+ceiling (878,948), and `exec_path` ceiling (645,684). "Runs differ" is over all six runs.
 
 **`exec_pass` and `exec_wait` maxima are not stable.** Between the two runs of one sitting they
 differ by up to 44 % (`exec_pass`, own table, 13:20: 89,506 against 50,218 cycles), and across the
-four runs by up to 53 % (41,740 to 89,506). Their averages stay within 3 % (`exec_pass`
+six runs by up to 53 % (41,740 to 89,506). Their averages stay within 3 % (`exec_pass`
 23,063–23,646, `exec_wait` 45,888–47,510 cycles), so the maximum is one rare sample, not a shift.
-Two sittings do not make these two maxima stable, and a further run could set a higher one.
-`doip_forward` and `exec_path` maxima agree within 5 % over all four runs. P2 (`GEN_P2_SERVER_MAX_MS`) is 25 ms in
+Three sittings do not make these two maxima stable, and a further run could set a higher one.
+`doip_forward` and `exec_path` maxima agree within 5 % over all six runs. P2 (`GEN_P2_SERVER_MAX_MS`) is 25 ms in
 both builds.
 
 **First message and first request on the connection** (`doip_forward`, per run):
@@ -171,6 +173,8 @@ both builds.
 | own, 13:20 | 615,622 / 622,824 cycles (1,282.5 / 1,297.6 µs) | 816,058 / 856,432 cycles (1,700.1 / 1,784.2 µs) |
 | ceiling, 12:48 | 600,568 / 607,996 cycles (1,251.2 / 1,266.7 µs) | 622,124 cycles (1,296.1 µs) / below 607,996, not printed |
 | ceiling, 13:20 | 600,864 / 600,656 cycles (1,251.8 / 1,251.4 µs) | below 600,864, not printed / 602,418 cycles (1,255.0 µs) |
+| own, 17:40 | 649,196 / 656,316 cycles (1,352.5 / 1,367.3 µs) | 850,524 / 856,400 cycles (1,771.9 / 1,784.2 µs) |
+| ceiling, 17:40 | 600,778 / 609,056 cycles (1,251.6 / 1,268.9 µs) | below both, not printed |
 
 A probe logs a sample only when it raises the maximum, or on every 50th. In two ceiling runs the
 first request did not rise above that run's routing activation, so it is at most that figure.
@@ -191,7 +195,7 @@ of the frame is outside the UDS dispatch. The executor's pass is about 4 % of `d
 average and 11 % at the maximum. The rest is the hand-off, handing the response to the TCP stack,
 and the frame read and ACK.
 
-**Open (EDS#830).** The own-table build is slower than the ceiling build at every level:
+**EDS#830: the own-table build is slower.** It is slower than the ceiling build at every level:
 `doip_forward` min 615,622 against 424,708 cycles, average about 760,000 against 510,000–550,000,
 though its table is smaller. It reproduces with the ceiling build run first (13:20: min 615,622
 against 426,406), so it is not the bench order. `exec_path` is the same in both builds (min ~200,000, average ~250,000), so the
@@ -200,22 +204,49 @@ it. The two configurations are the same apart from their tables. The network buf
 thread stacks are at the same addresses in both images. The cause is not known yet. The figures
 above are what was measured.
 
-What differs between the two images is where code sits. Their RAM layout is the same, symbol for
-symbol: the tables' runtime state is sized by the compile-time ceilings. In flash, the
-application's own code (EDS core and transport) links first and is at the same address in both.
-The generated tables follow it. Everything after them moves up by exactly 5,896 bytes (0x1708) in
-the ceiling image: 869 functions, all of Zephyr's kernel, network stack, Ethernet driver and libc.
-0x1708 is not a multiple of the 32-byte cache and flash line, so every one of those functions falls
-on different cache sets and line offsets. Placement is a candidate cause, not a finding. The next
-bench run tests it with `-DDIAG_WCET_TEXT_PAD=<bytes>` (`cmake/eds_wcet.cmake`), which links that
-many bytes of unused code after the application's sources:
+**What the 17:40 sitting found.** The difference belongs to these images' code, not to the bench,
+and not to where code or data sit. Five facts:
 
-- own table + 5,896: Zephyr's code at the ceiling image's addresses;
-- own table + 8,192: the own image's cache sets and line offsets (the STM32H753's I-cache is 16 KiB,
-  2-way, 32-byte lines, so 8 KiB per way);
-- own table + 8: the ceiling's offset within a line only.
+- **It reproduces.** Rebuilt from the `605800f` sources, the own-table image is byte-identical to
+  the 12:48 hex, and so is one built from v1.37.0's `main`. Flashed again at 17:40, it was as slow as
+  before: `doip_forward` min 649,196, average 808,601 / 815,401 cycles, against 448,508 and
+  586,712 / 573,574 for the ceiling image of the same sitting.
+- **It goes away with the probes of EDS#830.** The measurement build with `doip_pre` and `doip_post`
+  (EDS `e8086b1`, no other change) has no gap: `doip_forward` average 560,833 / 559,025 cycles with
+  the own table. With the rest of EDS#832 as well (EDS `fe8a32f`), own and ceiling agree (table
+  below).
+- **Not the data layout.** The probes add three variables, and most of RAM moves by 64 to 80 bytes.
+  An 80-byte unused array in the v1.37.0 sources moves RAM the same way and leaves the code at the
+  same addresses. That image is still slow: min 590,200, max 874,488 cycles.
+- **Not the placement of the code after `doip_server.c`.** The probes also move 834 functions after
+  it by 68 bytes. `-DDIAG_WCET_TEXT_PAD=68` on the v1.37.0 sources does the same without the
+  probes. That image is still slow: min 617,526, max 861,840 cycles.
+- **Not the placement of Zephyr's code.** In the `fe8a32f` build, Zephyr's code moved up by 5,896
+  bytes (the ceiling's addresses), 8,192 bytes (the same I-cache sets) and 8 bytes (the ceiling's line
+  offset) changes nothing: `doip_forward` average 554,590 to 574,144 cycles in all three.
 
-The probes `doip_pre` and `doip_post` (§1.3) show which side of `exec_path` the difference is on.
+What remains is the code of the DoIP thread's own loop in `doip_server.c`: the probes add a few
+instructions there, and with them the own-table build runs as fast as the ceiling build. That loop
+is the same in shipped builds and the measurement builds apart from the probes. The mechanism, a
+timing interaction between the DoIP thread, the executor and the network stack, is not identified.
+Since shipped builds have no probes, nothing here says which of the two behaviours a shipped image
+has. The maxima above are therefore kept as measured: the slower image's figures stand.
+
+**EDS `fe8a32f` (EDS#832: the probes and #662), 17:40 sitting**, two runs each, the probes'
+maxima over both runs:
+
+| Probe | Own table | Ceiling | Own, pad 5,896 | Own, pad 8,192 | Own, pad 8 |
+|---|---:|---:|---:|---:|---:|
+| `doip_forward` min | 169,404 | 423,650 | 421,804 | 422,314 | 419,484 |
+| `doip_forward` max | 630,598 | 838,030 | 628,946 | 640,514 | 628,434 |
+| `doip_forward` average per run | 575,096 / 579,418 | 582,560 / 575,625 | 567,103 / 570,854 | 574,144 / 571,259 | 566,978 / 554,590 |
+| `doip_pre` max | 228,014 | 227,236 | 227,522 | 227,902 | 227,344 |
+| `exec_path` max | 378,160 | 608,584 | 376,588 | 379,302 | 379,154 |
+| `doip_post` max | 187,218 | 187,416 | 188,276 | 189,552 | 187,542 |
+
+The own image's min of 169,404 is run 1's routing activation; its other minima are about 420,000
+cycles, as in the rest. `doip_pre` (frame read and the DoIP ACK) is about 200,000 cycles on
+average, `doip_post` about 95,000. The ceiling's maximum is still `19 0A`, in `exec_path`.
 
 ## 4. Compared with the 2026-10 figures
 
@@ -289,28 +320,28 @@ static ~1,600-byte figure, the 4,096-byte `CONFIG_DIAG_TASK_STACK_SIZE` leaves a
 | `uds_server`, ceiling (64 DIDs, 128 DTCs; `19 0A`) | 70,760 | 147.4 | P2 = 50 ms | ~339x |
 | `isotp_rx`, own table (final CF of a 4,094 B message) | 173,218 | 360.9 | P2 = 50 ms | ~138x |
 | `isotp_rx`, ceiling (the `19 0A` request) | 216,416 | 450.9 | P2 = 50 ms | ~110x |
-| DoIP `doip_forward`, own table | 876,178 | 1,825.4 | P2 = 25 ms | ~13x |
-| DoIP `doip_forward`, ceiling (`19 0A`) | 878,948 | 1,831.1 | P2 = 25 ms | ~13x |
-| DoIP first request on a connection (worst of the eight DoIP runs) | 869,116 | 1,810.7 | P2 = 25 ms | ~13x |
-| DoIP routing activation (worst of the eight DoIP runs) | 655,016 | 1,364.6 | — | — |
+| DoIP `doip_forward`, own table | 887,896 | 1,849.8 | P2 = 25 ms | ~13x |
+| DoIP `doip_forward`, ceiling (`19 0A`) | 880,162 | 1,833.7 | P2 = 25 ms | ~13x |
+| DoIP first request on a connection (worst of the twelve DoIP runs) | 869,116 | 1,810.7 | P2 = 25 ms | ~13x |
+| DoIP routing activation (worst of the twelve DoIP runs) | 656,316 | 1,367.3 | — | — |
 | `diag_task` stack, runtime peak | — | — | 4,096 B | ~6.0x |
 | `diag_task` stack, static design figure | — | — | 4,096 B | 2.5x |
 
 Each "max" is the maximum observed on NUCLEO-H753ZI at EDS v1.37.0, over both sittings of
-2026-12-26 (2 runs per CAN row, 4 per DoIP row). On this board and these tables, every measured
-path stays inside the example's P2 by at least ~13x: the largest figure, `doip_forward` at the
-ceiling, is 1,831 µs against a P2 of 25 ms.
+2026-12-26 (2 runs per CAN row, 6 per DoIP row). On this board and these tables, every measured
+path stays inside the example's P2 by at least ~13x: the largest figure, `doip_forward` with the
+own table, is 1,850 µs against a P2 of 25 ms.
 
 ## 7. What this is not
 
 - **Not a bound.** Each figure is the maximum observed on NUCLEO-H753ZI at EDS v1.37.0, over the
-  runs of §1.4: two sittings on 2026-12-26, 2 runs per CAN row and 4 per DoIP row. It is not a WCET in the static-analysis sense. A longer run, another
+  runs of §1.4: three sittings on 2026-12-26, 2 runs per CAN row and 6 per DoIP row. It is not a WCET in the static-analysis sense. A longer run, another
   request mix or another load on the network could show a higher figure. The structural facts in §2
   (no recursion, no dynamic allocation, O(N) table loops, compile-time table limits) bound the shape
   of the cost, not its value.
 - **The runs do not agree exactly.** `exec_pass` and `exec_wait` maxima vary by up to 44 % between
-  the two runs of one sitting, and by up to 53 % across four runs (§3). Two sittings do not make
-  them stable. Every other row is within 5 %. Four runs, or two for CAN, are a small sample, and
+  the two runs of one sitting, and by up to 53 % across six runs (§3). Three sittings do not make
+  them stable. Every other row is within 5 %. Six runs, or two for CAN, are a small sample, and
   the next run's maximum can be higher.
 - **Not another board, compiler, configuration or table.** The figures belong to these four builds.
   An integrator measures their own build with §8. The ceiling builds bound the table size, not
@@ -321,8 +352,9 @@ ceiling, is 1,831 µs against a P2 of 25 ms.
   (response pending) meanwhile. That is the designed path, and it is not timed here.
 - **Not canaries off.** Every figure is with stack canaries on, as the NUCLEO board configurations
   build them. The only canary-off data is the 2026-10 campaign's (§4).
-- **Not explained in full.** The DoIP own-table figures are higher than the ceiling's for a reason
-  not yet known (EDS#830, §3).
+- **Not explained in full.** The DoIP own-table figures are higher than the ceiling's. The
+  difference follows the code of the DoIP thread's loop, not code or data placement, and its
+  mechanism is not known (EDS#830, §3).
 - **Not the static stack estimate re-derived** (§5.1).
 
 ## 8. Reproducing this campaign
@@ -341,7 +373,7 @@ west build -b nucleo_h753zi -d build-wcet-can examples/safeboot_ecu -- \
 # sign it and flash it with MCUboot as examples/safeboot_ecu/README.md documents.
 
 # DoIP path (doip_forward, doip_pre, exec_wait, exec_path, exec_pass, doip_post): flashed directly.
-# EDS#830's placement test adds -DDIAG_WCET_TEXT_PAD=<bytes, a multiple of 4> (§3).
+# EDS#830's placement controls add -DDIAG_WCET_TEXT_PAD=<bytes, a multiple of 4> (§3).
 D=$PWD/examples/basic_ecu_doip/boards/nucleo_h753zi
 west build -b nucleo_h753zi -d build-wcet-doip examples/basic_ecu_doip -- \
     -DDIAG_SKIP_CODEGEN=ON -DDIAG_WCET_MEASURE=1 \
