@@ -459,14 +459,14 @@ Current status of ISO 26262-6:2018 Part 6 work products:
 **Closed:**
 
 - ~~WCET analysis on cross-compiled Cortex-M7 binary at -Os~~ — done on real
-  NUCLEO-H753ZI hardware (issue #31), not the simulator: `docs/PERFORMANCE.md`.
-  Every measured path (UDS server dispatch, ISO-TP multi-frame reassembly,
-  DoIP diagnostic message forwarding) stays inside the reference
-  configuration's P2 timing budget by at least ~20x; the report is explicit
-  that this is an empirically observed maximum over large trial counts plus
-  a structural (provably-O(N), no recursion, no dynamic allocation) argument
-  for extrapolating to a larger DID/DTC table, not a formally proven bound —
-  see `docs/PERFORMANCE.md` §7 for exactly what is and is not claimed.
+  NUCLEO-H753ZI hardware (issue #31, re-measured at EDS v1.37.0 for #796), not
+  the simulator: `docs/PERFORMANCE.md`. Every measured path (UDS server
+  dispatch, ISO-TP multi-frame reassembly, DoIP diagnostic message forwarding
+  through the executor), with each example's own table and at the table
+  ceiling (64 DIDs, 128 DTCs), stays inside the example's P2 timing budget by
+  at least ~13x. Each figure is the maximum observed on NUCLEO-H753ZI at EDS
+  v1.37.0, not a formally proven bound — see `docs/PERFORMANCE.md` §7 for
+  exactly what is and is not claimed.
 
 ### 12.1 Revision history of the Requirements Traceability Matrix (EDS-RTM-001)
 

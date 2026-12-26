@@ -1601,7 +1601,7 @@ jobs:
 
       # [#31] Static stack-depth budget for the diag_task poll loop's hot
       # chain, cross-checked against real NUCLEO-H753ZI hardware measurements
-      # in docs/PERFORMANCE.md (runtime high-water-mark: 736/4096 bytes;
+      # in docs/PERFORMANCE.md (runtime high-water-mark: 680/4096 bytes at v1.37.0;
       # this file's own -fstack-usage-traced subtotal for the same chain:
       # 328 bytes across on_isotp_rx_complete -> uds_server_process_request
       # -> the deepest single service handler -> its deepest safety-wrapper
