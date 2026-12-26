@@ -138,6 +138,9 @@ target_include_directories(app PRIVATE
 # UDS service source list — set EDS_SERVICE_SRCS.
 include(${DIAG_ROOT}/cmake/eds_service_sources.cmake)
 
+# [EDS#830] Measurement builds only: -DDIAG_WCET_HEAD_PAD (cmake/eds_wcet.cmake).
+eds_wcet_head_pad()
+
 target_sources(app PRIVATE
 
     # ── Application entry point ──────────────────────────────────────────
