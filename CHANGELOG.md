@@ -8,6 +8,18 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ---
 ## [Unreleased]
 
+### Changed
+
+- **`CONFIG_NET_TC_TX_COUNT` defaults to 1 on every TCP build with the `nxp_enet_qos` Ethernet driver**
+  (FRDM-MCXN947, Refs #678). On Zephyr v3.7 that driver and the Ethernet L2 both release a TX header buffer, and the
+  TX data buffer pool drains under DoIP load until the ECU stops answering (#669, #703). Zephyr fixed it in
+  `21b71224ac2` (v4.1) and `5945a3fcd1e` (v4.3); neither is on `v3.7-branch` at the pin `west.yml` uses (f59f0907),
+  and the backport request zephyrproject-rtos/zephyr#127534 has no answer yet. Until now only EDS's two examples set
+  the workaround in their FRDM-MCXN947 board files, and an application of your own had to know to set it. Now EDS's
+  Kconfig sets it as a default (`configdefault`): a project can still set 0, which it should do only on a Zephyr
+  that has both commits. Other Ethernet drivers keep Zephyr's default (0); the NUCLEO-H753ZI's showed no loss in two
+  30 minute soaks on 2026-12-04.
+
 ### Added
 
 - **Two more WCET probes on the DoIP path, and a code-placement option for measurement builds** (Refs #830).
