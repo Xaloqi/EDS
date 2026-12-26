@@ -19,7 +19,9 @@ and writes <log-dir>/<tag>-summary.json.
           whole frame), exec_wait and exec_path (posted to the executor up
           to the answer seen, and up to the response handed to the stack)
           and exec_pass (the executor's pass that dispatched it). n=1 of
-          doip_forward is the routing activation, n=2 the first request.
+          doip_forward is the routing activation, n=2 the first request;
+          the firmware logs n=2 only if it raised the maximum, so otherwise
+          the first request is reported as at most the n=1 figure.
     summary  only read console logs already written (no board).
 
 The DIDs and CAN IDs come from the build's diagnostics_config.yaml (--config).
@@ -78,7 +80,7 @@ def parse_console(text: str) -> Dict[str, object]:
     if MARKER in text:
         text = text[text.rindex(MARKER):]
     probes: Dict[str, Dict[str, int]] = {}
-    first: Dict[str, Dict[int, int]] = {}
+    first: Dict[str, Dict[int, Dict[str, int]]] = {}
     stack_used = 0
     stack_size = 0
     ready: Optional[Dict[str, object]] = None
@@ -91,7 +93,7 @@ def parse_console(text: str) -> Dict[str, object]:
             if name not in probes or n >= probes[name]["n"]:
                 probes[name] = row
             if n <= 2:
-                first.setdefault(name, {})[n] = int(m["cur"])
+                first.setdefault(name, {})[n] = row
             continue
         m = STACK_RE.search(ln)
         if m:
@@ -129,6 +131,24 @@ def run_checks(res: Dict[str, object], expect: List[str], allow_no_canaries: boo
     return fails
 
 
+def second_sample(res: Dict[str, object], name: str) -> Dict[str, Optional[int]]:
+    """A probe's second sample in one run (doip_forward: the first request
+    after the routing activation), as {"cycles": exact, "at_most": bound}.
+
+    The firmware logs a sample only when it raises the maximum, or every
+    `every` samples (zephyr_wcet.c), so there is no n=2 line when the second
+    sample was not above the first. Its figure is then a bound: at most the
+    maximum the n=1 line printed. Both are None when the run has no n=1 line
+    or no second sample."""
+    rows = res["first"].get(name, {})
+    if 2 in rows:
+        return {"cycles": rows[2]["cur"], "at_most": None}
+    last = res["probes"].get(name)
+    if 1 in rows and last is not None and last["n"] >= 2:
+        return {"cycles": None, "at_most": rows[1]["max"]}
+    return {"cycles": None, "at_most": None}
+
+
 def summarize(runs: List[Dict[str, object]]) -> Dict[str, object]:
     """Worst case of each probe over the runs, and how far the runs' maxima agree."""
     out: Dict[str, object] = {}
@@ -146,9 +166,12 @@ def summarize(runs: List[Dict[str, object]]) -> Dict[str, object]:
         }
     firsts = [r["first"].get("doip_forward", {}) for r in runs]
     if any(firsts):
+        seconds = [second_sample(r, "doip_forward") for r in runs]
         out["doip_forward_first"] = {
-            "routing_activation": [f.get(1) for f in firsts],
-            "first_request": [f.get(2) for f in firsts],
+            "routing_activation": [f[1]["cur"] if 1 in f else None for f in firsts],
+            # exact when the run printed it; else None, with the bound below
+            "first_request": [x["cycles"] for x in seconds],
+            "first_request_at_most": [x["at_most"] for x in seconds],
         }
     stacks = [r["stack_used"] for r in runs if r["stack_used"]]
     if stacks:
@@ -174,8 +197,21 @@ def print_table(tag: str, summ: Dict[str, object]) -> None:
               f"{us(p['max'])} | {p['spread_pct']} % |")
     f = summ.get("doip_forward_first")
     if f:
-        print(f"\nfirst message (routing activation), per run: {f['routing_activation']} cyc; "
-              f"first request: {f['first_request']} cyc")
+        def cyc(v: Optional[int]) -> str:
+            return f"{v:,}" if v is not None else "none"
+
+        def req(exact: Optional[int], bound: Optional[int]) -> str:
+            if exact is not None:
+                return f"{exact:,}"
+            if bound is not None:
+                return f"<= {bound:,} (not printed: not above the routing activation)"
+            return "none"
+
+        bounds = f.get("first_request_at_most") or [None] * len(f["first_request"])
+        print("\nfirst message (routing activation), per run: "
+              + "; ".join(cyc(v) for v in f["routing_activation"]) + " cyc")
+        print("first request, per run: "
+              + "; ".join(req(e, b) for e, b in zip(f["first_request"], bounds)) + " cyc")
     s = summ.get("diag_task_stack")
     if s:
         print(f"\ndiag_task stack: used {s['used_max']} of {s['size']} bytes")

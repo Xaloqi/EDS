@@ -24,15 +24,20 @@ def line(name: str, n: int, cur: int, mn: int, mx: int, avg: int) -> str:
             f"min={mn} max={mx} avg={avg} cyc")
 
 
-def doip_log(max_fwd: int = 580000) -> str:
-    """A run; the firmware's max= never goes down, so max_fwd >= 580000."""
-    return "\n".join([
+def doip_log(max_fwd: int = 600000, second: int = 590000) -> str:
+    """A run as the firmware logs it: a line only on a new maximum (or every
+    50 samples), so the n=2 line is there only when second > 580000, and
+    max_fwd >= max(580000, second)."""
+    lines = [
         "[00:00:09.000,000] <inf> eds_wcet: [WCET] ready: dwt64 freq=480000000 Hz canaries=on",
         "old line from before the reset " + line("doip_forward", 9, 9, 9, 9_999_999, 9),
         w.MARKER,
         READY,
         line("doip_forward", 1, 580000, 580000, 580000, 580000),
-        line("doip_forward", 2, 390000, 390000, 580000, 485000),
+    ]
+    if second > 580000:
+        lines.append(line("doip_forward", 2, second, 580000, second, (580000 + second) // 2))
+    return "\n".join(lines + [
         line("exec_pass", 1, 9000, 9000, 9000, 9000),
         line("exec_wait", 1, 120000, 120000, 120000, 120000),
         line("exec_path", 1, 300000, 300000, 300000, 300000),
@@ -46,8 +51,8 @@ def doip_log(max_fwd: int = 580000) -> str:
 def test_marker_drops_replayed_output() -> None:
     res = w.parse_console(doip_log())
     assert res["ready_lines"] == 1
-    assert res["probes"]["doip_forward"]["max"] == 580000   # not the replayed 9,999,999
-    assert res["first"]["doip_forward"] == {1: 580000, 2: 390000}
+    assert res["probes"]["doip_forward"]["max"] == 600000   # not the replayed 9,999,999
+    assert {n: r["cur"] for n, r in res["first"]["doip_forward"].items()} == {1: 580000, 2: 590000}
     assert res["ready"] == {"freq": 480000000, "canaries": "on"}
 
 
@@ -82,6 +87,29 @@ def test_summary_is_the_worst_of_the_runs() -> None:
     assert s["exec_path"]["n"] == [299, 299]
     assert s["freq_hz"] == 480000000
     assert s["doip_forward_first"]["routing_activation"] == [580000, 580000]
+    assert s["doip_forward_first"]["first_request"] == [590000, 590000]
+    assert s["doip_forward_first"]["first_request_at_most"] == [None, None]
+
+
+def test_first_request_not_printed_is_a_bound(capsys) -> None:
+    """The 2026-12-26 bench, doip-max run 2: the first request did not raise
+    the maximum, so the firmware printed no n=2 line. The figure is a bound,
+    not missing."""
+    runs = [w.parse_console(doip_log(second=622124)), w.parse_console(doip_log(second=500000))]
+    assert w.second_sample(runs[1], "doip_forward") == {"cycles": None, "at_most": 580000}
+    s = w.summarize(runs)["doip_forward_first"]
+    assert s["first_request"] == [622124, None]
+    assert s["first_request_at_most"] == [None, 580000]
+    w.print_table("t", w.summarize(runs))
+    out = capsys.readouterr().out
+    assert "first request, per run: 622,124; <= 580,000 (not printed" in out
+
+
+def test_no_second_sample_is_none() -> None:
+    """Only the routing activation in the run: no first request, no bound."""
+    text = "\n".join([w.MARKER, READY, line("doip_forward", 1, 580000, 580000, 580000, 580000)])
+    assert w.second_sample(w.parse_console(text), "doip_forward") == {"cycles": None, "at_most": None}
+    assert w.second_sample(w.parse_console(text), "exec_pass") == {"cycles": None, "at_most": None}
 
 
 def test_stack_line() -> None:
