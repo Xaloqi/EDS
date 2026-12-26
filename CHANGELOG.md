@@ -8,7 +8,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ---
 ## [Unreleased]
 
-## [1.37.0] — 2026-12-24
+## [1.37.0] — 2026-12-26
 
 ### Security
 
