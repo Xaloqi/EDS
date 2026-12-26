@@ -41,7 +41,11 @@ def doip_log(max_fwd: int = 600000, second: int = 590000) -> str:
         line("exec_pass", 1, 9000, 9000, 9000, 9000),
         line("exec_wait", 1, 120000, 120000, 120000, 120000),
         line("exec_path", 1, 300000, 300000, 300000, 300000),
+        line("doip_pre", 1, 150000, 150000, 150000, 150000),
+        line("doip_post", 1, 20000, 20000, 20000, 20000),
         line("doip_forward", 300, 400000, 360000, max_fwd, 410000),
+        line("doip_pre", 299, 100000, 90000, 160000, 101000),
+        line("doip_post", 299, 18000, 15000, 30000, 19000),
         line("exec_pass", 299, 9500, 8000, 12000, 9100),
         line("exec_wait", 299, 110000, 90000, 150000, 100000),
         line("exec_path", 299, 280000, 250000, 400000, 290000),
@@ -77,6 +81,11 @@ def test_untrusted_runs_fail() -> None:
 
     assert w.run_checks(w.parse_console(doip_log()), ["isotp_rx"], False) == ["no `[WCET] isotp_rx` line"]
 
+    # [EDS#830] An image from before the split probes fails the doip checks.
+    old_image = "\n".join(ln for ln in doip_log().splitlines() if "doip_p" not in ln)
+    assert w.run_checks(w.parse_console(old_image), w.EXPECT["doip"], False) == [
+        "no `[WCET] doip_pre` line", "no `[WCET] doip_post` line"]
+
 
 def test_summary_is_the_worst_of_the_runs() -> None:
     runs = [w.parse_console(doip_log(600000)), w.parse_console(doip_log(612000))]
@@ -89,6 +98,15 @@ def test_summary_is_the_worst_of_the_runs() -> None:
     assert s["doip_forward_first"]["routing_activation"] == [580000, 580000]
     assert s["doip_forward_first"]["first_request"] == [590000, 590000]
     assert s["doip_forward_first"]["first_request_at_most"] == [None, None]
+
+
+def test_split_line_prints_the_averages(capsys) -> None:
+    """[EDS#830] doip_forward's parts, averaged per run, under the table."""
+    runs = [w.parse_console(doip_log(600000)), w.parse_console(doip_log(612000))]
+    w.print_table("t", w.summarize(runs))
+    out = capsys.readouterr().out
+    assert ("doip_forward avg per run: 410,000 / 410,000 = doip_pre 101,000 / 101,000"
+            " + exec_path 290,000 / 290,000 + doip_post 19,000 / 19,000 cyc") in out
 
 
 def test_first_request_not_printed_is_a_bound(capsys) -> None:

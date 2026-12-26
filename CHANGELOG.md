@@ -8,6 +8,18 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ---
 ## [Unreleased]
 
+### Added
+
+- **Two more WCET probes on the DoIP path, and a code-placement option for measurement builds** (Refs #830).
+  `doip_pre` (frame received up to posted to the executor, which includes the DoIP ACK) and `doip_post` (response
+  handed to the TCP stack up to `doip_handle_frame()`'s return) split `doip_forward` around `exec_path`;
+  `scripts/wcet_bench.py` expects them and prints the three parts' averages under its table.
+  `-DDIAG_WCET_TEXT_PAD=<bytes>` (`cmake/eds_wcet.cmake`, measurement builds only) links that many bytes of unused
+  code after the application's sources, so Zephyr's code moves up by that much. In the two images of #830 the RAM
+  layout is the same, symbol for symbol, and the ceiling image's table code moves 869 Zephyr functions (kernel,
+  network stack, Ethernet driver, libc) up by 5,896 bytes; the option lets the bench test whether that placement is
+  the 200,000-cycle difference. `docs/PERFORMANCE.md` §1.3, §3 and §8 describe both. Shipped builds are unchanged.
+
 ## [1.37.0] — 2026-12-26
 
 ### Security

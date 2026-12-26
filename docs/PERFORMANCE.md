@@ -61,9 +61,13 @@ preempts the measured one, is part of the sample.
 | `exec_wait` | DoIP | DoIP | the request posted to the executor (`uds_exec_submit()`) | its answer seen by the DoIP thread |
 | `exec_path` | DoIP | DoIP | the request posted | the response handed to the TCP stack |
 | `exec_pass` | DoIP | executor (prio 5) | an executor pass starts | it ends; counted only when it dispatched a request |
+| `doip_pre` | DoIP | DoIP | `doip_forward`'s start | the request posted: the DoIP ACK sent before it (EDS#830) |
+| `doip_post` | DoIP | DoIP | `exec_path`'s end | `doip_forward`'s end: the slot released, the check-in (EDS#830) |
 
 On the DoIP path, `doip_forward` contains `exec_path`, which contains `exec_wait`, which contains
-`exec_pass`. `safeboot_ecu` dispatches on its own thread, so the CAN path has no executor. The
+`exec_pass`; `doip_forward` is `doip_pre` + `exec_path` + `doip_post` for each request, and
+`wcet_bench.py` prints the three averages under its table. The 2026-12-26 images had neither
+`doip_pre` nor `doip_post`. `safeboot_ecu` dispatches on its own thread, so the CAN path has no executor. The
 `exec_*` lines are logged only after `doip_forward`'s sample, so no log call sits inside a timed
 region. A request answered with 0x78 (a pending job) is not an `exec_path` sample.
 
@@ -196,6 +200,23 @@ it. The two configurations are the same apart from their tables. The network buf
 thread stacks are at the same addresses in both images. The cause is not known yet. The figures
 above are what was measured.
 
+What differs between the two images is where code sits. Their RAM layout is the same, symbol for
+symbol: the tables' runtime state is sized by the compile-time ceilings. In flash, the
+application's own code (EDS core and transport) links first and is at the same address in both.
+The generated tables follow it. Everything after them moves up by exactly 5,896 bytes (0x1708) in
+the ceiling image: 869 functions, all of Zephyr's kernel, network stack, Ethernet driver and libc.
+0x1708 is not a multiple of the 32-byte cache and flash line, so every one of those functions falls
+on different cache sets and line offsets. Placement is a candidate cause, not a finding. The next
+bench run tests it with `-DDIAG_WCET_TEXT_PAD=<bytes>` (`cmake/eds_wcet.cmake`), which links that
+many bytes of unused code after the application's sources:
+
+- own table + 5,896: Zephyr's code at the ceiling image's addresses;
+- own table + 8,192: the own image's cache sets and line offsets (the STM32H753's I-cache is 16 KiB,
+  2-way, 32-byte lines, so 8 KiB per way);
+- own table + 8: the ceiling's offset within a line only.
+
+The probes `doip_pre` and `doip_post` (§1.3) show which side of `exec_path` the difference is on.
+
 ## 4. Compared with the 2026-10 figures
 
 The 2026-10 campaign (2026-10-21/22) ran on `main` between v1.23.0 and v1.24.0. It had stack
@@ -319,7 +340,8 @@ west build -b nucleo_h753zi -d build-wcet-can examples/safeboot_ecu -- \
     "-DEXTRA_CONF_FILE=$B/nucleo_h753zi.conf" -DDTC_OVERLAY_FILE=$B/nucleo_h753zi.overlay
 # sign it and flash it with MCUboot as examples/safeboot_ecu/README.md documents.
 
-# DoIP path (doip_forward, exec_wait, exec_path, exec_pass): flashed directly.
+# DoIP path (doip_forward, doip_pre, exec_wait, exec_path, exec_pass, doip_post): flashed directly.
+# EDS#830's placement test adds -DDIAG_WCET_TEXT_PAD=<bytes, a multiple of 4> (§3).
 D=$PWD/examples/basic_ecu_doip/boards/nucleo_h753zi
 west build -b nucleo_h753zi -d build-wcet-doip examples/basic_ecu_doip -- \
     -DDIAG_SKIP_CODEGEN=ON -DDIAG_WCET_MEASURE=1 \

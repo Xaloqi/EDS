@@ -47,6 +47,14 @@
  * campaign that touches no shipped code path. */
 #if defined(DIAG_WCET_MEASURE)
 #include "zephyr_wcet.h"
+
+/* [EDS#830] doip_forward split in three: doip_pre (frame received up to
+ * posted to the executor, which includes the DoIP ACK), exec_path, and
+ * doip_post (response handed to the stack up to doip_handle_frame()'s
+ * return). DoIP thread only. */
+static uint64_t s_wcet_fwd_t0;
+static uint64_t s_wcet_path_end;
+static bool     s_wcet_path_done;
 #endif
 
 #include <stdint.h>
@@ -925,8 +933,13 @@ static uds_status_t doip_exec_exchange(doip_server_state_t *s,
             if ((rc == UDS_STATUS_OK) && !pending) {
                 uint64_t wcet_t2 = wcet_now();
 
+                static wcet_stats_t s_doip_pre_wcet = WCET_STATS_INIT;
+
                 wcet_sample_deferred(&s_exec_wait_wcet, "exec_wait", wcet_t1 - wcet_t0, 50U);
                 wcet_sample_deferred(&s_exec_path_wcet, "exec_path", wcet_t2 - wcet_t0, 50U);
+                wcet_sample_deferred(&s_doip_pre_wcet, "doip_pre", wcet_t0 - s_wcet_fwd_t0, 50U);
+                s_wcet_path_end  = wcet_t2;
+                s_wcet_path_done = true;
             }
 #endif
         }
@@ -2095,7 +2108,11 @@ uds_status_t eds_doip_server_run(doip_server_state_t *s,
             /* --- Dispatch --- */
 #if defined(DIAG_WCET_MEASURE)
             static wcet_stats_t s_doip_forward_wcet = WCET_STATS_INIT;
+            static wcet_stats_t s_doip_post_wcet    = WCET_STATS_INIT;
             uint64_t wcet_t0 = wcet_now();
+
+            s_wcet_fwd_t0    = wcet_t0;
+            s_wcet_path_done = false;
 #endif
             uds_status_t dispatch_status = doip_handle_frame(
                 s, uds_ctx, payload_type,
@@ -2103,8 +2120,16 @@ uds_status_t eds_doip_server_run(doip_server_state_t *s,
                 payload_len);
             doip_checkin(); /* [EDS#399] */
 #if defined(DIAG_WCET_MEASURE)
-            wcet_sample(&s_doip_forward_wcet, "doip_forward", wcet_now() - wcet_t0, 50U);
-            wcet_flush();   /* exec_wait, exec_path, exec_pass: queued inside */
+            {
+                uint64_t wcet_t3 = wcet_now();
+
+                if (s_wcet_path_done) {
+                    wcet_sample_deferred(&s_doip_post_wcet, "doip_post",
+                                         wcet_t3 - s_wcet_path_end, 50U);
+                }
+                wcet_sample(&s_doip_forward_wcet, "doip_forward", wcet_t3 - wcet_t0, 50U);
+            }
+            wcet_flush();   /* exec_*, doip_pre, doip_post: queued */
 #endif
             if (s->close_requested) {
                 /* [EDS#726] [EDS#770] The response is sent; ISO 13400-2
