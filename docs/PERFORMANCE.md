@@ -15,7 +15,7 @@ describes host-simulator behaviour only.
 > | Board | NUCLEO-H753ZI: STM32H753ZI, Cortex-M7 at 480 MHz, 2 MiB dual-bank flash, `-Os` |
 > | Zephyr | `v3.7-branch` `f59f0907` (the pin in `west.yml`), Zephyr SDK 0.16.8 (CI's) |
 > | Build | `-DDIAG_WCET_MEASURE=1`, stack canaries on (`CONFIG_STACK_CANARIES=y`) |
-> | Date | 2026-12-26, one bench sitting, two runs per build |
+> | Date | 2026-12-26, two bench sittings: 12:48 (all four builds) and 13:20 (the two DoIP builds again, ceiling first). Two runs per build per sitting |
 
 ## 1. What was measured, and how
 
@@ -80,7 +80,7 @@ The results are read from the ST-LINK VCP console, not over UDS or SWD.
 4. drives the stimulus;
 5. fails on a restart, a dropped line or a missing probe.
 
-Every run of 2026-12-26 passed, with no request unanswered.
+Every run of both sittings passed, with no request unanswered.
 
 - **CAN:** phase A is 420 single-frame requests. They cycle through `10 01`, `3E 00`, `22` for every
   readable DID, `22 3FFF` (absent from every table, so a full scan) and `19 0A` (the whole DTC table:
@@ -95,9 +95,12 @@ Every run of 2026-12-26 passed, with no request unanswered.
   by a userspace ISO-TP over python-can that behaves the same on the wire: no padding, and the ECU's
   Flow Control obeyed. This is the tester side only. The figures are the ECU's own DWT counts. The
   DoIP rows used `wcet_bench.py`'s own TCP client over the host's Ethernet port.
-- **Runs:** two per build, each from a reset (the first after a full flash erase). Each figure is
-  the extreme of the two. The "runs differ" column is how far the two runs' maxima are apart, as a
-  share of the larger one.
+- **Runs:** two per build per sitting, each from a reset (the first after a full flash erase). The
+  CAN builds ran in the 12:48 sitting only, so 2 runs per CAN row. The DoIP builds ran in both,
+  so 4 runs per DoIP row. The 13:20 sitting ran the ceiling build before the own-table build, the
+  reverse of 12:48, to test the bench order (EDS#830). Each figure is the extreme of all runs of
+  its row. The "runs differ" column is how far the runs' maxima are apart, as a share of the
+  largest.
 
 ## 2. CAN path (`safeboot_ecu`)
 
@@ -134,49 +137,60 @@ full DTC table. A table at the ceiling is now measured rather than extrapolated 
 
 ## 3. DoIP path (`basic_ecu_doip`, through the diagnostic executor)
 
-| Probe | Table | Samples (run 1 + 2) | Min cycles | **Max cycles** | **Max µs** | Runs differ |
+| Probe | Table | Samples (4 runs) | Min cycles | **Max cycles** | **Max µs** | Runs differ |
 |---|---|---:|---:|---:|---:|---:|
-| `doip_forward` | own (5 DIDs, 2 DTCs) | 300 + 300 | 622,322 | **876,178** | **1,825.4** | 0.04 % |
-| `doip_forward` | ceiling (64 DIDs, 128 DTCs) | 300 + 300 | 424,708 | **878,948** | **1,831.1** | 1.51 % |
-| `exec_path` | own | 300 + 300 | 204,798 | **409,606** | **853.3** | 0.53 % |
-| `exec_path` | ceiling | 300 + 300 | 200,538 | **645,684** | **1,345.2** | 3.89 % |
-| `exec_wait` | own | 300 + 300 | 39,582 | **95,782** | **199.5** | 7.72 % |
-| `exec_wait` | ceiling | 300 + 300 | 38,976 | **138,358** | **288.2** | 0.39 % |
-| `exec_pass` | own | 300 + 300 | 17,872 | **50,214** | **104.6** | 16.88 % |
-| `exec_pass` | ceiling | 300 + 300 | 17,638 | **100,722** | **209.8** | 0.52 % |
+| `doip_forward` | own (5 DIDs, 2 DTCs) | 4 × 300 | 615,622 | **876,178** | **1,825.4** | 0.75 % |
+| `doip_forward` | ceiling (64 DIDs, 128 DTCs) | 4 × 300 | 424,708 | **878,948** | **1,831.1** | 1.51 % |
+| `exec_path` | own | 4 × 300 | 204,798 | **424,038** | **883.4** | 4.76 % |
+| `exec_path` | ceiling | 4 × 300 | 200,514 | **645,684** | **1,345.2** | 3.90 % |
+| `exec_wait` | own | 4 × 300 | 39,582 | **127,606** | **265.8** | 30.73 % |
+| `exec_wait` | ceiling | 4 × 300 | 38,976 | **138,358** | **288.2** | 18.96 % |
+| `exec_pass` | own | 4 × 300 | 17,872 | **89,506** | **186.5** | 53.37 % |
+| `exec_pass` | ceiling | 4 × 300 | 17,638 | **100,722** | **209.8** | 10.26 % |
 
-`doip_forward`'s samples include the routing activation. P2 (`GEN_P2_SERVER_MAX_MS`) is 25 ms in
+Four runs per row: two at 12:48, two at 13:20. `doip_forward`'s samples include the routing
+activation.
+
+**`exec_pass` and `exec_wait` maxima are not stable.** Between the two runs of one sitting they
+differ by up to 44 % (`exec_pass`, own table, 13:20: 89,506 against 50,218 cycles), and across the
+four runs by up to 53 % (41,740 to 89,506). Their averages stay within 3 % (`exec_pass`
+23,063–23,646, `exec_wait` 45,888–47,510 cycles), so the maximum is one rare sample, not a shift.
+Two sittings do not make these two maxima stable, and a further run could set a higher one.
+`doip_forward` and `exec_path` maxima agree within 5 % over all four runs. P2 (`GEN_P2_SERVER_MAX_MS`) is 25 ms in
 both builds.
 
 **First message and first request on the connection** (`doip_forward`, per run):
 
 | Table | Routing activation (sample 1) | First request (sample 2) |
 |---|---|---|
-| own | 655,016 / 622,322 cycles (1,364.6 / 1,296.5 µs) | 869,116 / 851,392 cycles (1,810.7 / 1,773.7 µs) |
-| ceiling | 600,568 / 607,996 cycles (1,251.2 / 1,266.7 µs) | 622,124 cycles (1,296.1 µs) / run 2 below 607,996, not printed |
+| own, 12:48 | 655,016 / 622,322 cycles (1,364.6 / 1,296.5 µs) | 869,116 / 851,392 cycles (1,810.7 / 1,773.7 µs) |
+| own, 13:20 | 615,622 / 622,824 cycles (1,282.5 / 1,297.6 µs) | 816,058 / 856,432 cycles (1,700.1 / 1,784.2 µs) |
+| ceiling, 12:48 | 600,568 / 607,996 cycles (1,251.2 / 1,266.7 µs) | 622,124 cycles (1,296.1 µs) / below 607,996, not printed |
+| ceiling, 13:20 | 600,864 / 600,656 cycles (1,251.8 / 1,251.4 µs) | below 600,864, not printed / 602,418 cycles (1,255.0 µs) |
 
-A probe logs a sample only when it raises the maximum, or on every 50th. The ceiling's run-2 first
-request did not rise above that run's routing activation, so it is at most 607,996 cycles.
+A probe logs a sample only when it raises the maximum, or on every 50th. In two ceiling runs the
+first request did not rise above that run's routing activation, so it is at most that figure.
 `wcet_bench.py` reports it that way.
 
 **The executor split**, from the maxima:
 
 | Part | Own table | Ceiling |
 |---|---:|---:|
-| The executor's pass, `exec_pass` (dispatch on the executor thread) | 50,214 | 100,722 |
-| `exec_wait`: the hand-off to the executor and back, plus the pass | 95,782 | 138,358 |
-| `exec_path`: also handing the response to the TCP stack | 409,606 | 645,684 |
+| The executor's pass, `exec_pass` (dispatch on the executor thread) | 89,506 | 100,722 |
+| `exec_wait`: the hand-off to the executor and back, plus the pass | 127,606 | 138,358 |
+| `exec_path`: also handing the response to the TCP stack | 424,038 | 645,684 |
 | `doip_forward`: also the frame read, the positive ACK and the return | 876,178 | 878,948 |
 
-At the ceiling, every `exec_*` maximum is set by `19 0A` (samples 68 and 136, one stimulus period
+The maxima of one column need not come from the same request. At the ceiling, every `exec_*` maximum is set by `19 0A` (samples 68 and 136, one stimulus period
 apart), and so is `doip_forward`'s (sample 69, one later because of the routing activation). Most
 of the frame is outside the UDS dispatch. The executor's pass is about 4 % of `doip_forward` on
 average and 11 % at the maximum. The rest is the hand-off, handing the response to the TCP stack,
 and the frame read and ACK.
 
 **Open (EDS#830).** The own-table build is slower than the ceiling build at every level:
-`doip_forward` min 622,322 against 424,708 cycles, average about 760,000 against 540,000, though its
-table is smaller. `exec_path` is the same in both builds (min ~200,000, average ~250,000), so the
+`doip_forward` min 615,622 against 424,708 cycles, average about 760,000 against 510,000–550,000,
+though its table is smaller. It reproduces with the ceiling build run first (13:20: min 615,622
+against 426,406), so it is not the bench order. `exec_path` is the same in both builds (min ~200,000, average ~250,000), so the
 difference is outside the executor path: in the frame read and ACK before it, or the return after
 it. The two configurations are the same apart from their tables. The network buffers and the
 thread stacks are at the same addresses in both images. The cause is not known yet. The figures
@@ -195,7 +209,7 @@ maximum, 6 % to `isotp_rx`'s and 47 % to `doip_forward`'s. That is used here as 
 | `uds_server` max | 6,418 | 8,260 | 70,760 | +29 %, inside the canary yardstick |
 | `uds_server` at 64 DIDs | ≈ 29,200 (extrapolated) | — | 10,092 (64th DID read); 70,760 (`19 0A`) | measured instead (§2) |
 | `isotp_rx` max | 164,620 | 173,218 | 216,416 | +5 % |
-| `doip_forward` min | 363,322 | 622,322 | 424,708 | **+71 %** (ceiling +17 %) |
+| `doip_forward` min | 363,322 | 615,622 | 424,708 | **+69 %** (ceiling +17 %) |
 | `doip_forward` max (2026-10: trials 2–300) | 531,956 | 876,178 | 878,948 | **+65 %** |
 | routing activation | 581,732 | 655,016 | 607,996 | +13 % |
 | `diag_task` stack, peak | 736 B | 680 B | 680 B | −8 % |
@@ -213,7 +227,7 @@ What changed in between:
 The CAN figures moved less than the canary yardstick. The DoIP figures moved more. Part of the
 DoIP move is the executor: the hand-off costs about 20,000 cycles at the minimum (`exec_wait` minus
 `exec_pass`). The rest is not explained, and EDS#830 tracks it: the ceiling build's minimum rose
-17 %, the own build's 71 %.
+17 %, the own build's 69 %.
 
 ## 5. Stack depth
 
@@ -256,24 +270,27 @@ static ~1,600-byte figure, the 4,096-byte `CONFIG_DIAG_TASK_STACK_SIZE` leaves a
 | `isotp_rx`, ceiling (the `19 0A` request) | 216,416 | 450.9 | P2 = 50 ms | ~110x |
 | DoIP `doip_forward`, own table | 876,178 | 1,825.4 | P2 = 25 ms | ~13x |
 | DoIP `doip_forward`, ceiling (`19 0A`) | 878,948 | 1,831.1 | P2 = 25 ms | ~13x |
-| DoIP first request on a connection (worst of the four runs) | 869,116 | 1,810.7 | P2 = 25 ms | ~13x |
-| DoIP routing activation (worst of the four runs) | 655,016 | 1,364.6 | — | — |
+| DoIP first request on a connection (worst of the eight DoIP runs) | 869,116 | 1,810.7 | P2 = 25 ms | ~13x |
+| DoIP routing activation (worst of the eight DoIP runs) | 655,016 | 1,364.6 | — | — |
 | `diag_task` stack, runtime peak | — | — | 4,096 B | ~6.0x |
 | `diag_task` stack, static design figure | — | — | 4,096 B | 2.5x |
 
-Each "max" is the maximum observed on NUCLEO-H753ZI at EDS v1.37.0. On this board and these tables,
-every measured path stays inside the example's P2 by at least ~13x.
+Each "max" is the maximum observed on NUCLEO-H753ZI at EDS v1.37.0, over both sittings of
+2026-12-26 (2 runs per CAN row, 4 per DoIP row). On this board and these tables, every measured
+path stays inside the example's P2 by at least ~13x: the largest figure, `doip_forward` at the
+ceiling, is 1,831 µs against a P2 of 25 ms.
 
 ## 7. What this is not
 
-- **Not a bound.** Each figure is the maximum observed on NUCLEO-H753ZI at EDS v1.37.0, over two
-  runs of the stimulus in §1.4. It is not a WCET in the static-analysis sense. A longer run, another
+- **Not a bound.** Each figure is the maximum observed on NUCLEO-H753ZI at EDS v1.37.0, over the
+  runs of §1.4: two sittings on 2026-12-26, 2 runs per CAN row and 4 per DoIP row. It is not a WCET in the static-analysis sense. A longer run, another
   request mix or another load on the network could show a higher figure. The structural facts in §2
   (no recursion, no dynamic allocation, O(N) table loops, compile-time table limits) bound the shape
   of the cost, not its value.
-- **The runs do not agree exactly.** The two runs' maxima differ by up to 16.9 % (`exec_pass`, own
-  table: 50,214 against 41,740 cycles) and by 7.7 % for `exec_wait`. Every other row is within
-  4 %. Two runs are a small sample, and the next run's maximum can be higher.
+- **The runs do not agree exactly.** `exec_pass` and `exec_wait` maxima vary by up to 44 % between
+  the two runs of one sitting, and by up to 53 % across four runs (§3). Two sittings do not make
+  them stable. Every other row is within 5 %. Four runs, or two for CAN, are a small sample, and
+  the next run's maximum can be higher.
 - **Not another board, compiler, configuration or table.** The figures belong to these four builds.
   An integrator measures their own build with §8. The ceiling builds bound the table size, not
   the DID callbacks: theirs are generated stubs.
