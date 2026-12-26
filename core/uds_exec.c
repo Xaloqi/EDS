@@ -52,8 +52,10 @@ static void s_serve_one(uds_exec_t *ex, uint8_t idx);
 static void s_run_slot(uds_exec_t *ex, uint8_t idx, const uds_exec_slot_t *slot_copy);
 static void s_poll_job(uds_exec_t *ex);
 static void s_step_job(uds_exec_t *ex);
+#if (EDS_EXEC_PERIODIC_TX != 0)
 static void s_pop_periodic(uds_exec_t *ex);
 static void s_route_periodic(uds_exec_t *ex, uint8_t psrc);
+#endif
 static void s_do_reset(uds_exec_t *ex);
 static bool s_is_response_pending(const uds_msg_buf_t *resp);
 static uds_status_t s_check_cfg(const uds_exec_cfg_t *cfg, uint8_t *out_mask);
@@ -269,17 +271,23 @@ static void s_poll_job(uds_exec_t *ex)
     }
 }
 
-/* Poll the server once while busy_src is published; route its frame. */
+/* Poll the server once while busy_src is published; route its frame.
+ * [EDS#662] The frame stays in the server's tx_buf, routed by pointer: the
+ * server writes tx_buf only inside uds_server_poll(), and only while it owes
+ * no frame, and this poll runs only with the mailbox idle, so the frame is
+ * unchanged until the producer reports it (uds_server_frame_sent()). */
 static void s_step_job(uds_exec_t *ex)
 {
     uds_poll_result_t r;
     uint8_t           idx;
+    uds_msg_buf_t    *owed = &ex->cfg.srv->tx_buf;
 
-    r = uds_server_poll(ex->cfg.srv, &ex->push_buf);
+    r = uds_server_poll(ex->cfg.srv, owed);
 
     ex->cfg.enter();
     ex->busy_src = EXEC_SRC_NONE;
     if (r == UDS_POLL_FRAME) {
+        ex->push_frame = owed;
         ex->push_kind  = UDS_EXEC_PUSH_JOB;
         ex->push_src   = ex->job_src;
         ex->push_state = (uint8_t)EXEC_PUSH_READY;
@@ -298,6 +306,7 @@ static void s_step_job(uds_exec_t *ex)
     }
 }
 
+#if (EDS_EXEC_PERIODIC_TX != 0)
 /* 4. One due periodic frame, routed to the source that subscribed it. */
 static void s_pop_periodic(uds_exec_t *ex)
 {
@@ -320,6 +329,7 @@ static void s_route_periodic(uds_exec_t *ex, uint8_t psrc)
 
     ex->cfg.enter();
     if ((idx < ex->cfg.producer_count) && ex->cfg.producers[idx].periodic_tx) {
+        ex->push_frame = &ex->push_buf;
         ex->push_kind  = UDS_EXEC_PUSH_PERIODIC;
         ex->push_src   = psrc;
         ex->push_state = (uint8_t)EXEC_PUSH_READY;
@@ -333,6 +343,7 @@ static void s_route_periodic(uds_exec_t *ex, uint8_t psrc)
         s_notify(ex, idx);
     }
 }
+#endif /* EDS_EXEC_PERIODIC_TX */
 
 /* 5. The ECUReset, once its source has released (sent) the response. */
 static void s_do_reset(uds_exec_t *ex)
@@ -380,6 +391,12 @@ static uds_status_t s_check_cfg(const uds_exec_cfg_t *cfg, uint8_t *out_mask)
                     status = UDS_STATUS_ERR_INVALID_PARAM;
                 }
             }
+#if (EDS_EXEC_PERIODIC_TX == 0)
+            /* [EDS#662] No buffer for a periodic message in this build. */
+            if (cfg->producers[i].periodic_tx) {
+                status = UDS_STATUS_ERR_INVALID_PARAM;
+            }
+#endif
             if ((status == UDS_STATUS_OK) && cfg->producers[i].periodic_tx) {
                 *out_mask |= (uint8_t)(1U << cfg->producers[i].src);
             }
@@ -567,7 +584,7 @@ const uds_msg_buf_t *uds_exec_push_frame(uds_exec_t *ex, uint8_t src, bool *peri
     if (s_ready(ex)) {
         ex->cfg.enter();
         if ((ex->push_state == (uint8_t)EXEC_PUSH_READY) && (ex->push_src == src)) {
-            frame       = &ex->push_buf;
+            frame       = ex->push_frame;
             is_periodic = (ex->push_kind == UDS_EXEC_PUSH_PERIODIC);
         }
         ex->cfg.exit();
@@ -631,7 +648,9 @@ bool uds_exec_run_once(uds_exec_t *ex)
         s_drop_gone(ex);
         s_serve_slots(ex);
         s_poll_job(ex);
+#if (EDS_EXEC_PERIODIC_TX != 0)
         s_pop_periodic(ex);
+#endif
         s_do_reset(ex);
 
         ex->cfg.enter();

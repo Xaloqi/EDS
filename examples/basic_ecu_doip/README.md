@@ -119,10 +119,12 @@ west flash
 
 ### FRDM-MCXN947 (on-board Ethernet, real flash storage)
 
-> **Zephyr v3.7.0 on this board needs `CONFIG_NET_TC_TX_COUNT=1`** (set by `frdm_mcxn947_doip.conf`; keep it in
-> your own application). Without it net TX buffers are lost under DoIP load and the ECU stops answering, with no
-> reset: seen after about 12 minutes of continuous requests ([EDS#703](https://github.com/Xaloqi/EDS/issues/703)).
-> With it, one 30 minute soak (1 356 791 requests) ended with every buffer free.
+> **Zephyr v3.7 on this board needs `CONFIG_NET_TC_TX_COUNT=1`** (set by `frdm_mcxn947_doip.conf`, and since
+> [EDS#678](https://github.com/Xaloqi/EDS/issues/678) EDS's default for every TCP build on the `nxp_enet_qos`
+> driver; do not set it to 0 in your own application). Without it net TX buffers are lost under DoIP load and the
+> ECU stops answering, with no reset: seen after about 12 minutes of continuous requests
+> ([EDS#703](https://github.com/Xaloqi/EDS/issues/703)). With it, one 30 minute soak (1 356 791 requests) ended
+> with every buffer free.
 
 NXP MCX N947 is an industrial-grade MCU.
 

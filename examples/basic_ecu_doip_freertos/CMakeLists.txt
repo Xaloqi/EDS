@@ -312,6 +312,9 @@ endif()
 target_compile_definitions(eds_freertos_doip PRIVATE
     EDS_MSG_BUF_MAX_STACK_BYTES=8192
     EDS_DOIP_ONLY_BUILD=1
+    # [EDS#662] No periodic (0x2A) messages over DoIP (decision ⬥E): the
+    # executor leaves out its periodic message buffer (about 4 KB of RAM).
+    EDS_EXEC_PERIODIC_TX=0
     # Every other FreeRTOS example defines this (basic_ecu_freertos,
     # sensor_ecu_freertos, safeboot_freertos_ecu); this one never did.
     # platform/freertos/freertos_nvm.c guards its entire body on

@@ -8,6 +8,47 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ---
 ## [Unreleased]
 
+### Changed
+
+- **The diagnostic executor no longer copies a pending job's frames, and can be built without its periodic
+  message buffer** (Fixes #662). A job's 0x78 keepalive and final response are now routed to the producer from the
+  server's own frame (`tx_buf`, unchanged until the producer reports it sent) instead of a copy of up to 4,095
+  bytes. The executor's message buffer (about 4 KB) then holds only a periodic (0x2A) message, and a build where no
+  producer sends one leaves it out: `CONFIG_EDS_EXEC_NO_PERIODIC_TX=y` on Zephyr, `-DEDS_EXEC_PERIODIC_TX=0`
+  elsewhere. `uds_exec_init()` then refuses a producer with `periodic_tx`, and 0x2A answers NRC 0x22 on every
+  producer. Both DoIP examples set it (DoIP has no periodic TX, decision ⬥E): `basic_ecu_doip` on the NUCLEO-H753ZI
+  uses 4,096 bytes less RAM (93,068 to 88,972) and 472 bytes less flash; `basic_ecu_doip_freertos` (static,
+  `qemu_cortex_m4`) 4,088 bytes less RAM. `dual_transport_ecu` keeps the buffer: its CAN producer sends periodic
+  messages. New test module `test_uds_exec_no_periodic` (the executor suite built without the buffer); one
+  executor test now zeroes its stack executor, which it read uninitialised.
+- **`CONFIG_NET_TC_TX_COUNT` defaults to 1 on every TCP build with the `nxp_enet_qos` Ethernet driver**
+  (FRDM-MCXN947, Refs #678). On Zephyr v3.7 that driver and the Ethernet L2 both release a TX header buffer, and the
+  TX data buffer pool drains under DoIP load until the ECU stops answering (#669, #703). Zephyr fixed it in
+  `21b71224ac2` (v4.1) and `5945a3fcd1e` (v4.3); neither is on `v3.7-branch` at the pin `west.yml` uses (f59f0907),
+  and the backport request zephyrproject-rtos/zephyr#127534 has no answer yet. Until now only EDS's two examples set
+  the workaround in their FRDM-MCXN947 board files, and an application of your own had to know to set it. Now EDS's
+  Kconfig sets it as a default (`configdefault`): a project can still set 0, which it should do only on a Zephyr
+  that has both commits. Other Ethernet drivers keep Zephyr's default (0); the NUCLEO-H753ZI's showed no loss in two
+  30 minute soaks on 2026-12-04.
+
+### Added
+
+- **Two more WCET probes on the DoIP path, and a code-placement option for measurement builds** (Refs #830).
+  `doip_pre` (frame received up to posted to the executor, which includes the DoIP ACK) and `doip_post` (response
+  handed to the TCP stack up to `doip_handle_frame()`'s return) split `doip_forward` around `exec_path`;
+  `scripts/wcet_bench.py` expects them and prints the three parts' averages under its table.
+  `-DDIAG_WCET_TEXT_PAD=<bytes>` (`cmake/eds_wcet.cmake`, measurement builds only) links that many bytes of unused
+  code after the application's sources, so the code after them moves up by that much. Shipped builds are unchanged.
+- **`docs/PERFORMANCE.md`: a third DoIP sitting and what #830 is not** (Refs #830). The v1.37.0 DoIP images ran
+  again on 2026-12-26, 17:14: 6 runs per DoIP row now. Three maxima rose: `doip_forward` 887,896 cycles with the
+  own table (was 876,178) and 880,162 at the ceiling (was 878,948), `exec_path` 646,146 at the ceiling (was
+  645,684); the margin to P2 stays ~13x. The own-table image is still slower than the ceiling's, and it is
+  reproducible from source (byte-identical rebuild). It is not the data layout, nor where the code after
+  `doip_server.c` or Zephyr's code sits: controls with an 80-byte data pad and with `DIAG_WCET_TEXT_PAD` of 8, 68,
+  5,896 and 8,192 bytes leave each image as it was. The gap goes away with the `doip_pre`/`doip_post` probes in
+  the DoIP thread's loop, where own and ceiling agree (`doip_forward` average about 560,000 to 580,000 cycles); its
+  mechanism is not known. §3 keeps the slower image's maxima.
+
 ## [1.37.0] — 2026-12-26
 
 ### Security

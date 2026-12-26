@@ -49,6 +49,9 @@
  *                         a frame the executor routes to this producer: a
  *                         pending job's 7F sid 78 keepalive or final
  *                         response, or a periodic message it subscribed.
+ *                         A job's frame is the server's own (its tx_buf,
+ *                         unchanged until push_done); a periodic message is
+ *                         the executor's copy (EDS_EXEC_PERIODIC_TX).
  *    uds_exec_job_pending()
  *                         true while a job this producer's request started
  *                         may still send it a frame.
@@ -88,6 +91,22 @@
 
 #if (EDS_EXEC_MAX_PRODUCERS < 1U) || (EDS_EXEC_MAX_PRODUCERS > 4U)
 #error "EDS_EXEC_MAX_PRODUCERS must be 1..4"
+#endif
+
+/*
+ * [EDS#662] 1 (the default): the executor routes periodic (0x2A) messages to
+ * producers with periodic_tx, and holds one uds_msg_buf_t (about 4 KB) for
+ * the message in flight. 0 (Kconfig EDS_EXEC_NO_PERIODIC_TX, or -D): it holds
+ * none, and uds_exec_init() refuses a producer with periodic_tx, so 0x2A
+ * answers NRC 0x22 on every producer. A pending job's frames need no buffer
+ * here either way: they are routed from the server's own tx_buf.
+ */
+#ifndef EDS_EXEC_PERIODIC_TX
+#  if defined(CONFIG_EDS_EXEC_NO_PERIODIC_TX)
+#    define EDS_EXEC_PERIODIC_TX  (0)
+#  else
+#    define EDS_EXEC_PERIODIC_TX  (1)
+#  endif
 #endif
 
 /** Most 1 ms ticks one pass runs; the rest carries over (eds_elapsed). */
@@ -179,7 +198,10 @@ typedef struct uds_exec {
     uds_exec_push_kind_t push_kind;   /* the one pushed frame in flight        */
     uint8_t              push_src;
     uint8_t              push_state;  /* idle, ready, sent or failed           */
-    uds_msg_buf_t        push_buf;
+    const uds_msg_buf_t *push_frame;  /* the frame in flight [EDS#662]         */
+#if (EDS_EXEC_PERIODIC_TX != 0)
+    uds_msg_buf_t        push_buf;    /* a periodic message in flight          */
+#endif
     uds_exec_stats_t     stats;
     bool                 initialized;
     uint8_t              gone_mask;   /* sources that disconnected, by bit     */
@@ -192,7 +214,8 @@ typedef struct uds_exec {
  *
  * @return UDS_STATUS_OK; UDS_STATUS_ERR_NULL_PTR; UDS_STATUS_ERR_INVALID_PARAM
  *         for a missing required binding, a producer count outside
- *         1..EDS_EXEC_MAX_PRODUCERS, a source above 7 or a repeated source.
+ *         1..EDS_EXEC_MAX_PRODUCERS, a source above 7, a repeated source, or
+ *         a producer with periodic_tx when EDS_EXEC_PERIODIC_TX is 0.
  */
 uds_status_t uds_exec_init(uds_exec_t *ex, const uds_exec_cfg_t *cfg);
 

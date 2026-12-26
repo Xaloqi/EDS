@@ -31,6 +31,17 @@ configdefault NET_CONTEXT_SNDTIMEO
 configdefault REBOOT
 	default y
 
+# [EDS#678] On Zephyr v3.7 the nxp_enet_qos Ethernet driver (FRDM-MCXN947) and
+# the Ethernet L2 both release a TX header buffer, and the TX data buffer
+# pool drains under TCP load until DoIP stops answering (#669, #703). Zephyr
+# fixed it in 21b71224ac2 (v4.1) and 5945a3fcd1e (v4.3); neither is on
+# v3.7-branch at EDS's pin (backport request zephyr#127534). Sending from a net
+# TX thread avoids it, so that is the default for every TCP build on this
+# driver, not only EDS's examples. Set CONFIG_NET_TC_TX_COUNT=0 only on a
+# Zephyr that has both commits.
+configdefault NET_TC_TX_COUNT
+	default 1 if ETH_NXP_ENET_QOS && NET_TCP
+
 menu "Xaloqi EDS"
 
 # ---------------------------------------------------------------------------
@@ -204,6 +215,18 @@ config DIAG_TASK_PRIORITY
 	  Zephyr cooperative thread priority. Lower number = higher priority.
 	  Must be lower priority than the CAN ISR (priority 0) and higher than
 	  the idle thread. Default of 5 is suitable for most configurations.
+
+config EDS_EXEC_NO_PERIODIC_TX
+	bool "Diagnostic executor without periodic messages (saves about 4 KB RAM)"
+	help
+	  The diagnostic executor (core/uds_exec.h) holds one UDS message
+	  buffer (about 4 KB) for a periodic (0x2A) message on its way to a
+	  producer. Set this when no producer sends periodic messages (every
+	  uds_exec_producer_cfg_t has periodic_tx = false, as in the DoIP
+	  examples): the buffer is left out, uds_exec_init() refuses a producer
+	  with periodic_tx, and 0x2A answers NRC 0x22. A pending job's 0x78
+	  and final response need no buffer of the executor's either way.
+	  [EDS#662]
 
 # ---------------------------------------------------------------------------
 # Watchdog

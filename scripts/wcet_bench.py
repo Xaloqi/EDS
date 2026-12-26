@@ -18,7 +18,10 @@ and writes <log-dir>/<tag>-summary.json.
     doip  basic_ecu_doip over DoIP (TCP 13400): probes doip_forward (the
           whole frame), exec_wait and exec_path (posted to the executor up
           to the answer seen, and up to the response handed to the stack)
-          and exec_pass (the executor's pass that dispatched it). n=1 of
+          and exec_pass (the executor's pass that dispatched it), and
+          doip_pre / doip_post, the rest of doip_forward (frame received
+          up to posted, which includes the DoIP ACK send; response handed
+          to the stack up to the return, EDS#830). n=1 of
           doip_forward is the routing activation, n=2 the first request;
           the firmware logs n=2 only if it raised the maximum, so otherwise
           the first request is reported as at most the n=1 figure.
@@ -195,6 +198,14 @@ def print_table(tag: str, summ: Dict[str, object]) -> None:
             continue
         print(f"| {name} | {'+'.join(map(str, p['n']))} | {p['min']:,} | {p['max']:,} | "
               f"{us(p['max'])} | {p['spread_pct']} % |")
+    parts = ["doip_forward", "doip_pre", "exec_path", "doip_post"]
+    if all(isinstance(summ.get(n), dict) for n in parts):
+        # [EDS#830] doip_forward = doip_pre + exec_path + doip_post, per request;
+        # the averages show which part a difference between two builds is in.
+        def avgs(n: str) -> str:
+            return " / ".join(f"{v:,}" for v in summ[n]["avg"])
+        print(f"\ndoip_forward avg per run: {avgs('doip_forward')} = doip_pre {avgs('doip_pre')}"
+              f" + exec_path {avgs('exec_path')} + doip_post {avgs('doip_post')} cyc")
     f = summ.get("doip_forward_first")
     if f:
         def cyc(v: Optional[int]) -> str:
@@ -418,7 +429,7 @@ def stimulus_doip(cfg: Dict[str, object], ecu: str) -> Tuple[int, int]:
 
 EXPECT = {
     "can": ["uds_server", "isotp_rx"],
-    "doip": ["doip_forward", "exec_wait", "exec_path", "exec_pass"],
+    "doip": ["doip_forward", "doip_pre", "exec_wait", "exec_path", "exec_pass", "doip_post"],
 }
 
 

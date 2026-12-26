@@ -603,6 +603,14 @@ add_diag_test(test_uds_exec
         "${TEST_UNIT_DIR}/test_uds_exec.c"
 )
 
+# [EDS#662] The executor built without its periodic message buffer.
+add_diag_test(test_uds_exec_no_periodic
+    SOURCES
+        "${TEST_UNIT_DIR}/test_uds_exec_no_periodic.c"
+    DEFINES
+        EDS_EXEC_PERIODIC_TX=0
+)
+
 add_diag_test(test_service_0x35
     SOURCES
         "${TEST_UNIT_DIR}/test_service_0x35.c"
