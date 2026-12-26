@@ -184,8 +184,12 @@ static uds_status_t t_read_pdid(uint8_t *buf, uint16_t buf_len, uint16_t *out_le
     return UDS_STATUS_OK;
 }
 
+/* [EDS#662] This file also builds with EDS_EXEC_PERIODIC_TX=0
+ * (test_uds_exec_no_periodic): there no producer may have periodic TX. */
+#define CAN_PERIODIC_TX  (EDS_EXEC_PERIODIC_TX != 0)
+
 static const uds_exec_producer_cfg_t k_producers[2] = {
-    { .src = SRC_CAN,  .periodic_tx = true,  .notify = f_notify, .notify_arg = (void *)(uintptr_t)IDX_CAN },
+    { .src = SRC_CAN,  .periodic_tx = CAN_PERIODIC_TX,  .notify = f_notify, .notify_arg = (void *)(uintptr_t)IDX_CAN },
     { .src = SRC_DOIP, .periodic_tx = false, .notify = f_notify, .notify_arg = (void *)(uintptr_t)IDX_DOIP },
 };
 
@@ -558,10 +562,15 @@ ZTEST(uds_exec_suite, test_job_frames_go_to_job_src_and_retry_when_unsent)
     zassert_equal(f->data[0], 0x71U, "71 01 F0 00");
     zassert_is_null(uds_exec_push_frame(&g_ex, SRC_DOIP, NULL), "not to DoIP");
 
+    /* [EDS#662] Routed by pointer: the server's own frame, not a copy. */
+    zassert_true((f) == (&g_srv.tx_buf), "the server's tx_buf");
+    zassert_equal(f->length, 4U, "4 bytes");
+
     uds_exec_push_done(&g_ex, SRC_CAN, false);       /* transport busy */
     (void)uds_exec_run_once(&g_ex);
     f = uds_exec_push_frame(&g_ex, SRC_CAN, NULL);
     zassert_not_null(f, "offered again");
+    zassert_true((f) == (&g_srv.tx_buf), "still the server's tx_buf");
     zassert_equal(f->data[0], 0x71U, "same frame");
     uds_exec_push_done(&g_ex, SRC_CAN, true);
     (void)uds_exec_run_once(&g_ex);
@@ -701,6 +710,7 @@ ZTEST(uds_exec_suite, test_own_disconnect_end_session_aborts_own_job)
 
 static const uint8_t k_2a_fast_ab[] = { 0x2AU, 0x03U, 0xABU };
 
+#if (EDS_EXEC_PERIODIC_TX != 0)
 /** TC-EXEC-ROUTE-002: a periodic subscription records its source; its
  *  frames are pushed to that producer only (decision ⬥E). */
 ZTEST(uds_exec_suite, test_periodic_frames_go_to_subscriber)
@@ -734,6 +744,46 @@ ZTEST(uds_exec_suite, test_periodic_frames_go_to_subscriber)
     zassert_true(to_can >= 2U, "periodic frames reached CAN");
 }
 
+/** TC-EXEC-ROUTE-005: [EDS#662] a job's frame, then a periodic message, then
+ *  the job's next frame: each is pushed from its own buffer (the server's
+ *  tx_buf for the job, the executor's for the periodic message). */
+ZTEST(uds_exec_suite, test_job_and_periodic_frames_from_their_own_buffers)
+{
+    static const uint8_t pframe[] = { 0xABU, 0x5AU };
+    const uds_msg_buf_t *f;
+    bool                 periodic = false;
+    uint32_t             i;
+
+    setup();
+    prod_reset();
+    (void)submit(&g_p[IDX_CAN], k_10_03, 2U, UDS_ADDRESSING_PHYSICAL);
+    drain();
+    (void)submit(&g_p[IDX_CAN], k_2a_fast_ab, 3U, UDS_ADDRESSING_PHYSICAL);
+    drain();
+    g_job_left = 0U;
+    zassert_equal(submit(&g_p[IDX_CAN], k_31, 4U, UDS_ADDRESSING_PHYSICAL), UDS_EXEC_POSTED, "");
+    (void)uds_exec_run_once(&g_ex);            /* 7F 31 78, then the final frame */
+    uds_exec_release(&g_ex, SRC_CAN);
+    f = uds_exec_push_frame(&g_ex, SRC_CAN, &periodic);
+    zassert_true((f) == (&g_srv.tx_buf), "job frame: the server's");
+    zassert_false(periodic, "job");
+    uds_exec_push_done(&g_ex, SRC_CAN, true);
+
+    f = NULL;
+    for (i = 0U; (i < 25U) && (f == NULL); i++) {
+        g_now++;
+        (void)uds_exec_run_once(&g_ex);
+        f = uds_exec_push_frame(&g_ex, SRC_CAN, &periodic);
+    }
+    zassert_not_null(f, "periodic frame");
+    zassert_true(periodic, "periodic");
+    zassert_true(f != &g_srv.tx_buf, "not the server's buffer");
+    zassert_true(frame_is(f, pframe, 2U), "AB 5A");
+    zassert_equal(g_srv.tx_buf.data[0], 0x71U, "job frame left as it was");
+    uds_exec_push_done(&g_ex, SRC_CAN, true);
+}
+#endif /* EDS_EXEC_PERIODIC_TX */
+
 /** TC-EXEC-ROUTE-003: ⬥E. The DoIP producer has no periodic TX: its 0x2A
  *  schedule request gets 7F 2A 22 and nothing is scheduled. */
 ZTEST(uds_exec_suite, test_0x2a_from_producer_without_periodic_tx_gets_0x22)
@@ -749,9 +799,50 @@ ZTEST(uds_exec_suite, test_0x2a_from_producer_without_periodic_tx_gets_0x22)
     zassert_true(frame_is(&g_p[IDX_DOIP].got[1], nrc, 3U), "7F 2A 22");
     zassert_false(uds_periodic_is_subscribed(0xABU), "nothing scheduled");
     zassert_false(uds_periodic_src_can_tx(SRC_DOIP), "mask from producers");
-    zassert_true(uds_periodic_src_can_tx(SRC_CAN), "CAN can");
+    zassert_equal(uds_periodic_src_can_tx(SRC_CAN), CAN_PERIODIC_TX, "CAN as configured");
 }
 
+#if (EDS_EXEC_PERIODIC_TX == 0)
+/** TC-EXEC-NOPTX-001: [EDS#662] built without periodic TX: the executor has
+ *  no periodic message buffer, refuses a producer with periodic_tx, answers
+ *  0x2A with 7F 2A 22 on every producer, and still routes a job's frames. */
+ZTEST(uds_exec_suite, test_no_periodic_tx_build)
+{
+    static const uint8_t nrc[] = { 0x7FU, 0x2AU, 0x22U };
+    static const uds_exec_producer_cfg_t ptx[1] = {
+        { .src = SRC_CAN, .periodic_tx = true },
+    };
+    uds_exec_cfg_t       c;
+    uds_exec_t           ex;
+    const uds_msg_buf_t *f;
+
+    zassert_true(sizeof(uds_exec_t) < sizeof(uds_msg_buf_t), "no 4 KB buffer");
+
+    setup();
+    c = exec_cfg();
+    c.producers = ptx; c.producer_count = 1U;
+    zassert_equal(uds_exec_init(&ex, &c), UDS_STATUS_ERR_INVALID_PARAM, "periodic_tx refused");
+
+    prod_reset();
+    (void)submit(&g_p[IDX_CAN], k_10_03, 2U, UDS_ADDRESSING_PHYSICAL);
+    drain();
+    (void)submit(&g_p[IDX_CAN], k_2a_fast_ab, 3U, UDS_ADDRESSING_PHYSICAL);
+    drain();
+    zassert_true(frame_is(&g_p[IDX_CAN].got[1], nrc, 3U), "7F 2A 22 on CAN too");
+    zassert_false(uds_periodic_is_subscribed(0xABU), "nothing scheduled");
+
+    g_job_left = 0U;
+    zassert_equal(submit(&g_p[IDX_CAN], k_31, 4U, UDS_ADDRESSING_PHYSICAL), UDS_EXEC_POSTED, "");
+    (void)uds_exec_run_once(&g_ex);
+    uds_exec_release(&g_ex, SRC_CAN);
+    f = uds_exec_push_frame(&g_ex, SRC_CAN, NULL);
+    zassert_true((f) == (&g_srv.tx_buf), "job frame routed");
+    zassert_equal(f->data[0], 0x71U, "71 01 F0 00");
+    uds_exec_push_done(&g_ex, SRC_CAN, true);
+}
+#endif
+
+#if (EDS_EXEC_PERIODIC_TX != 0)
 /** TC-EXEC-ROUTE-004: a frame for a source no producer has is dropped and
  *  counted, not sent to another producer. */
 ZTEST(uds_exec_suite, test_periodic_for_unknown_src_is_dropped)
@@ -772,6 +863,7 @@ ZTEST(uds_exec_suite, test_periodic_for_unknown_src_is_dropped)
     (void)uds_exec_get_stats(&g_ex, &st);
     zassert_true(st.periodic_dropped >= 1U, "counted");
 }
+#endif /* EDS_EXEC_PERIODIC_TX */
 
 /* =========================================================================
  * ECUReset
@@ -972,6 +1064,9 @@ ZTEST(uds_exec_suite, test_init_rejects_bad_cfg)
 
     setup();
     memset(p, 0, sizeof(p));
+    /* Zeroed, as a static executor is: the last check reads an executor
+     * uds_exec_init() refused, which it leaves as it found it. */
+    memset(&ex, 0, sizeof(ex));
     c = exec_cfg();
     zassert_equal(uds_exec_init(NULL, &c), UDS_STATUS_ERR_NULL_PTR, "");
     zassert_equal(uds_exec_init(&ex, NULL), UDS_STATUS_ERR_NULL_PTR, "");
@@ -1011,9 +1106,16 @@ void run_all_tests(void)
     RUN_TEST(uds_exec_suite__test_disconnect_aborts_running_job);
     RUN_TEST(uds_exec_suite__test_foreign_disconnect_in_unowned_session_leaves_job);
     RUN_TEST(uds_exec_suite__test_own_disconnect_end_session_aborts_own_job);
+#if (EDS_EXEC_PERIODIC_TX != 0)
     RUN_TEST(uds_exec_suite__test_periodic_frames_go_to_subscriber);
+    RUN_TEST(uds_exec_suite__test_job_and_periodic_frames_from_their_own_buffers);
+#endif
     RUN_TEST(uds_exec_suite__test_0x2a_from_producer_without_periodic_tx_gets_0x22);
+#if (EDS_EXEC_PERIODIC_TX != 0)
     RUN_TEST(uds_exec_suite__test_periodic_for_unknown_src_is_dropped);
+#else
+    RUN_TEST(uds_exec_suite__test_no_periodic_tx_build);
+#endif
     RUN_TEST(uds_exec_suite__test_reset_waits_for_release);
     RUN_TEST(uds_exec_suite__test_release_before_run_withdraws_the_request);
     RUN_TEST(uds_exec_suite__test_reset_owed_to_dropped_producer_does_not_stall);

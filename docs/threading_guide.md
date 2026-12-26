@@ -156,10 +156,17 @@ the DoIP thread.
 #### Costs
 
 RAM, against a DoIP build with the tick task and the lock pair, measured on the `basic_ecu_doip`
-builds: the executor adds its response mailbox, one 4 KB message buffer (+4.3 KB on Zephyr, +5.2 KB
-static on FreeRTOS), and its stack is 4096 bytes on both RTOSes (`EDS_EXEC_STACK_SIZE`), 3 KB more
-than the 1024 bytes it had before DoIP moved onto it, because every dispatch now runs on it. The
-CHANGELOG has the per-board figures. Dispatch latency is one executor pass; with a producer
+builds when the executor came in: it added a response mailbox, one 4 KB message buffer (+4.3 KB on
+Zephyr, +5.2 KB static on FreeRTOS), and its stack is 4096 bytes on both RTOSes
+(`EDS_EXEC_STACK_SIZE`), 3 KB more than the 1024 bytes it had before DoIP moved onto it, because
+every dispatch now runs on it. The CHANGELOG has the per-board figures.
+
+Since EDS#662 the buffer holds only a periodic (0x2A) message on its way to a producer. A pending
+job's 0x78 and final response are routed from the server's own frame, not copied. A build where no
+producer has `periodic_tx` leaves the buffer out with `CONFIG_EDS_EXEC_NO_PERIODIC_TX=y` (Zephyr)
+or `-DEDS_EXEC_PERIODIC_TX=0`; `uds_exec_init()` then refuses a producer with `periodic_tx`. Both
+DoIP examples do this: 4,096 bytes less RAM for `basic_ecu_doip` on the NUCLEO-H753ZI, 4,088 for
+`basic_ecu_doip_freertos` (static, `qemu_cortex_m4`). Dispatch latency is one executor pass; with a producer
 whose job step is running, the other producer's answer is `7F sid 21` within P2.
 
 #### Moving off the lock callbacks

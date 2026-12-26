@@ -267,6 +267,11 @@ extra_flags_for_test() {
             # test module compiles against the fail-closed default.
             echo "-DUDS_ACL_ALLOW_UNLISTED_SERVICES=1"
             ;;
+        test_uds_exec_no_periodic)
+            # [EDS#662] The executor without its periodic message buffer;
+            # every other module builds it with the buffer (the default).
+            echo "-DEDS_EXEC_PERIODIC_TX=0"
+            ;;
         test_doip_protocol_version)
             # [EDS#777] The non-default DoIP protocol version (0x04, the 2025
             # edition); every other DoIP module runs at the default 0x02.
@@ -449,6 +454,7 @@ TESTS=(
     test_service_0x85
     test_uds_server_pending  # [EDS#282] response-pending jobs (defer/poll)
     test_uds_exec            # [EDS#197] diagnostic executor (RTOS-free core)
+    test_uds_exec_no_periodic  # [EDS#662] the executor without its periodic buffer
     # [EDS#374] Independent ISO 14229-1 UDS SID framing conformance vectors
     # ported from pylessard/python-udsoncan (MIT) — the third and last leg
     # of EDS#361's conformance-vector set (PR 2 = ISO-TP #366, PR 3 = DoIP

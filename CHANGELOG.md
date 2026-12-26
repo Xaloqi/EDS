@@ -10,6 +10,17 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- **The diagnostic executor no longer copies a pending job's frames, and can be built without its periodic
+  message buffer** (Fixes #662). A job's 0x78 keepalive and final response are now routed to the producer from the
+  server's own frame (`tx_buf`, unchanged until the producer reports it sent) instead of a copy of up to 4,095
+  bytes. The executor's message buffer (about 4 KB) then holds only a periodic (0x2A) message, and a build where no
+  producer sends one leaves it out: `CONFIG_EDS_EXEC_NO_PERIODIC_TX=y` on Zephyr, `-DEDS_EXEC_PERIODIC_TX=0`
+  elsewhere. `uds_exec_init()` then refuses a producer with `periodic_tx`, and 0x2A answers NRC 0x22 on every
+  producer. Both DoIP examples set it (DoIP has no periodic TX, decision ⬥E): `basic_ecu_doip` on the NUCLEO-H753ZI
+  uses 4,096 bytes less RAM (93,068 to 88,972) and 472 bytes less flash; `basic_ecu_doip_freertos` (static,
+  `qemu_cortex_m4`) 4,088 bytes less RAM. `dual_transport_ecu` keeps the buffer: its CAN producer sends periodic
+  messages. New test module `test_uds_exec_no_periodic` (the executor suite built without the buffer); one
+  executor test now zeroes its stack executor, which it read uninitialised.
 - **`CONFIG_NET_TC_TX_COUNT` defaults to 1 on every TCP build with the `nxp_enet_qos` Ethernet driver**
   (FRDM-MCXN947, Refs #678). On Zephyr v3.7 that driver and the Ethernet L2 both release a TX header buffer, and the
   TX data buffer pool drains under DoIP load until the ECU stops answering (#669, #703). Zephyr fixed it in
