@@ -155,7 +155,8 @@ static const nvm_store_cfg_t s_cfg = {
 
 static const uint16_t s_diag_keys[] = {
     NVM_KEY_DTC_MIRROR, NVM_KEY_SESSION_STATS, NVM_KEY_LIFECYCLE_CNT, NVM_KEY_DTC_RECORDS,
-    NVM_KEY_DTC_SNAPSHOTS, NVM_KEY_DTC_EXTDATA   /* [EDS#388] */
+    NVM_KEY_DTC_SNAPSHOTS, NVM_KEY_DTC_EXTDATA,  /* [EDS#388] */
+    NVM_KEY_DTC_AGING                            /* [EDS#827] */
 };
 
 static void fresh_flash(void)

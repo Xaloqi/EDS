@@ -61,6 +61,16 @@ _Static_assert(
 );
 #endif
 
+#if EDS_DTC_OPERATION_CYCLE && defined(__STDC_VERSION__) && (__STDC_VERSION__ >= 201112L) \
+    && !defined(MISRA_ANALYSIS)
+/* [EDS#827] The aging record is serialized into s_mirror_buf. */
+_Static_assert(
+    (DTC_MIRROR_HEADER_BYTES + (DTC_AGING_MAX_DTCS * DTC_MIRROR_ENTRY_BYTES)
+     + DTC_MIRROR_CRC_BYTES) <= DTC_MIRROR_MAX_BYTES,
+    "NVM_KEY_DTC_AGING does not fit the mirror buffer (EDS#827)"
+);
+#endif
+
 /* --------------------------------------------------------------------------
  * Internal state
  * -------------------------------------------------------------------------- */
@@ -259,6 +269,108 @@ static uds_status_t records_load(void)
     return UDS_STATUS_OK;
 }
 
+#if EDS_DTC_OPERATION_CYCLE
+/* [EDS#827] Write the aging counters of the DTCs with a threshold to
+ * NVM_KEY_DTC_AGING. Serialized into s_mirror_buf, after the mirror record
+ * has been written from it (one flush at a time: the tick thread or 0x14). */
+static uds_status_t aging_write(void)
+{
+    size_t   pos = (size_t)DTC_MIRROR_HEADER_BYTES;
+    uint16_t count = (uint16_t)0U;
+    uint16_t idx;
+    uint32_t crc;
+
+    s_mirror_buf[0] = DTC_AGING_MAGIC_0;
+    s_mirror_buf[1] = DTC_AGING_MAGIC_1;
+    s_mirror_buf[2] = DTC_AGING_FORMAT_VERSION;
+
+    for (idx = (uint16_t)0U; idx < (uint16_t)UDS_MAX_DTC_COUNT; idx++) {
+        uint32_t code;
+        uint8_t  counter;
+        uint8_t  threshold;
+
+        if (dtc_database_get_aging_by_index(idx, &code, &counter, &threshold)
+                != UDS_STATUS_OK) {
+            break;   /* past the last DTC */
+        }
+        if ((threshold == 0U) || (count >= (uint16_t)DTC_AGING_MAX_DTCS)) {
+            continue;   /* does not age; the cap is enforced at set time */
+        }
+        s_mirror_buf[pos++] = (uint8_t)((code >> 16U) & 0xFFU);
+        s_mirror_buf[pos++] = (uint8_t)((code >>  8U) & 0xFFU);
+        s_mirror_buf[pos++] = (uint8_t)( code         & 0xFFU);
+        s_mirror_buf[pos++] = counter;
+        count++;
+    }
+    s_mirror_buf[3] = (uint8_t)((count >> 8U) & 0xFFU);
+    s_mirror_buf[4] = (uint8_t)( count        & 0xFFU);
+
+    crc = mirror_crc32(&s_mirror_buf[2], pos - (size_t)2U);
+    s_mirror_buf[pos++] = (uint8_t)((crc >> 24U) & 0xFFU);
+    s_mirror_buf[pos++] = (uint8_t)((crc >> 16U) & 0xFFU);
+    s_mirror_buf[pos++] = (uint8_t)((crc >>  8U) & 0xFFU);
+    s_mirror_buf[pos++] = (uint8_t)( crc         & 0xFFU);
+
+    return nvm_store_write((uint16_t)NVM_KEY_DTC_AGING, s_mirror_buf, pos);
+}
+
+/* [EDS#827] Restore the aging counters, all or nothing. Reads into
+ * s_mirror_buf: boot only, before the first flush. */
+static uds_status_t aging_load(void)
+{
+    size_t       bytes_read = (size_t)0U;
+    size_t       pos;
+    uint16_t     count;
+    uint16_t     i;
+    uint32_t     crc_stored;
+    uds_status_t rc;
+
+    rc = nvm_store_read((uint16_t)NVM_KEY_DTC_AGING, s_mirror_buf,
+                        sizeof(s_mirror_buf), &bytes_read);
+    if (rc == UDS_STATUS_ERR_DID_NOT_FOUND) {
+        return UDS_STATUS_OK;   /* None yet: counters 0. */
+    }
+    if (rc != UDS_STATUS_OK) {
+        return UDS_STATUS_ERR_PLATFORM;
+    }
+    if ((bytes_read == (size_t)NVM_STORE_DELETE_SENTINEL_LEN)
+            && (s_mirror_buf[0] == (uint8_t)NVM_STORE_DELETE_SENTINEL_BYTE)) {
+        return UDS_STATUS_OK;   /* Cleared by erase_all() on this backend. */
+    }
+    if ((bytes_read < (size_t)(DTC_MIRROR_HEADER_BYTES + DTC_MIRROR_CRC_BYTES))
+            || (s_mirror_buf[0] != DTC_AGING_MAGIC_0) || (s_mirror_buf[1] != DTC_AGING_MAGIC_1)
+            || (s_mirror_buf[2] != DTC_AGING_FORMAT_VERSION)) {
+        return UDS_STATUS_ERR_NVM_DATA_CORRUPT;
+    }
+    count = (uint16_t)(((uint16_t)s_mirror_buf[3] << 8U) | (uint16_t)s_mirror_buf[4]);
+    if ((count > (uint16_t)DTC_AGING_MAX_DTCS)
+            || (bytes_read != ((size_t)DTC_MIRROR_HEADER_BYTES
+                               + ((size_t)count * (size_t)DTC_MIRROR_ENTRY_BYTES)
+                               + (size_t)DTC_MIRROR_CRC_BYTES))) {
+        return UDS_STATUS_ERR_NVM_DATA_CORRUPT;
+    }
+    crc_stored = ((uint32_t)s_mirror_buf[bytes_read - 4U] << 24U)
+               | ((uint32_t)s_mirror_buf[bytes_read - 3U] << 16U)
+               | ((uint32_t)s_mirror_buf[bytes_read - 2U] <<  8U)
+               |  (uint32_t)s_mirror_buf[bytes_read - 1U];
+    if (mirror_crc32(&s_mirror_buf[2], bytes_read - (size_t)6U) != crc_stored) {
+        return UDS_STATUS_ERR_NVM_DATA_CORRUPT;
+    }
+
+    pos = (size_t)DTC_MIRROR_HEADER_BYTES;
+    for (i = (uint16_t)0U; i < count; i++) {
+        uint32_t code = ((uint32_t)s_mirror_buf[pos] << 16U)
+                      | ((uint32_t)s_mirror_buf[pos + 1U] << 8U)
+                      |  (uint32_t)s_mirror_buf[pos + 2U];
+        /* A DTC removed by a firmware update, or one without a threshold
+         * now, is skipped. */
+        (void)dtc_database_restore_aging(code, s_mirror_buf[pos + 3U]);
+        pos += (size_t)DTC_MIRROR_ENTRY_BYTES;
+    }
+    return UDS_STATUS_OK;
+}
+#endif /* EDS_DTC_OPERATION_CYCLE */
+
 /* --------------------------------------------------------------------------
  * Public API implementations
  * -------------------------------------------------------------------------- */
@@ -290,6 +402,14 @@ uds_status_t dtc_mirror_load(void)
     if (!s_initialized) {
         return UDS_STATUS_ERR_NOT_INITIALIZED;
     }
+
+#if EDS_DTC_OPERATION_CYCLE
+    /* [EDS#827] The restore runs now, whatever it finds (no record, no NVM,
+     * a bad record: the counters stay 0). This runs in uds_stack_init(),
+     * before the application can start a cycle, so no cycle start can step
+     * the counters before they are restored below. */
+    dtc_database_note_mirror_loaded();
+#endif
 
     if (!nvm_store_is_ready()) {
         return UDS_STATUS_ERR_NOT_INITIALIZED;
@@ -397,6 +517,15 @@ uds_status_t dtc_mirror_load(void)
             rc = rc_data;
         }
     }
+#if EDS_DTC_OPERATION_CYCLE
+    {
+        /* [EDS#827] A separate key as well; the first error is returned. */
+        uds_status_t rc_aging = aging_load();
+        if (rc == UDS_STATUS_OK) {
+            rc = rc_aging;
+        }
+    }
+#endif
     return rc;
 }
 
@@ -430,6 +559,11 @@ uds_status_t dtc_mirror_flush_all(void)
     if (rc == UDS_STATUS_OK) {
         rc = nvm_store_write((uint16_t)NVM_KEY_DTC_MIRROR, s_mirror_buf, serial_len);
     }
+#if EDS_DTC_OPERATION_CYCLE
+    if (rc == UDS_STATUS_OK) {
+        rc = aging_write();     /* [EDS#827] after the status it counts for */
+    }
+#endif
     if (rc == UDS_STATUS_OK) {
         rc = records_write();   /* [EDS#145] */
     }

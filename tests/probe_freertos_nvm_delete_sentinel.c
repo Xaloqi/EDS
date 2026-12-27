@@ -303,7 +303,8 @@ int main(void)
 
     /* [EDS#388] ...and the snapshot and extended-data records. */
     {
-        static const uint16_t keys[] = { NVM_KEY_DTC_SNAPSHOTS, NVM_KEY_DTC_EXTDATA };
+        static const uint16_t keys[] = { NVM_KEY_DTC_SNAPSHOTS, NVM_KEY_DTC_EXTDATA,
+                                         NVM_KEY_DTC_AGING /* [EDS#827] */ };
         uint8_t data[4] = { 1U, 2U, 3U, 4U };
         size_t  k;
 

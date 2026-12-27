@@ -417,10 +417,12 @@ ZTEST(nvm_store_zephyr_ops, test_erase_all_clears_dtc_records)
                   "erase_all left NVM_KEY_DTC_RECORDS readable");
 }
 
-/* TC-010b [EDS#388]: so are the snapshot and extended-data records. */
+/* TC-010b [EDS#388]: so are the snapshot and extended-data records
+ * [EDS#827] and the aging counters. */
 ZTEST(nvm_store_zephyr_ops, test_erase_all_clears_dtc_data_store)
 {
-    static const uint16_t keys[] = { NVM_KEY_DTC_SNAPSHOTS, NVM_KEY_DTC_EXTDATA };
+    static const uint16_t keys[] = { NVM_KEY_DTC_SNAPSHOTS, NVM_KEY_DTC_EXTDATA,
+                                     NVM_KEY_DTC_AGING /* [EDS#827] */ };
     uint8_t data[4] = { 1U, 2U, 3U, 4U };
     size_t  read_len = 0U;
     size_t  k;
