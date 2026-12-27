@@ -6,6 +6,8 @@
  * FILE: config/dtc_data_store.h
  * PURPOSE: [EDS#388] DTC snapshot and extended-data records: the data behind
  *          ReadDTCInformation 0x03, 0x04 and 0x06 (ISO 14229-1:2026 §11.3).
+ *          [EDS#734] Stored-data records, behind 0x05: their own number space
+ *          (§11.3.1.5 note 1, §11.3.1.6), captured as snapshots are.
  *
  * SHAPE:
  *   Two static byte pools, sized at build time by EDS_DTC_SNAPSHOT_POOL_BYTES
@@ -13,7 +15,10 @@
  *   as it did before this module), and a const layout table the application
  *   registers with dtc_data_store_set_layout(): per DTC, which records it
  *   has, where each sits in its pool and, for a snapshot, which DIDs in
- *   which order. dtc_entry_t does not change. In a pool each record is one
+ *   which order. [EDS#734] A third pool, EDS_DTC_STORED_DATA_POOL_BYTES
+ *   (default 0), holds stored-data records, laid out as snapshots are; with
+ *   it at 0 the stored-data fields of the layout are not read and 0x05 is
+ *   NRC 0x12 as before. dtc_entry_t does not change. In a pool each record is one
  *   "stored" byte followed by its data; records are packed back to back in
  *   table order. A snapshot's data is its DIDs' data back to back (the DID
  *   numbers are not stored: 0x04 rebuilds {DID, data} from the layout).
@@ -23,13 +28,18 @@
  *      with records? (A status byte only, nothing is read.)
  *   2. Without the lock, in the caller's (the monitor's) thread: each
  *      snapshot DID's read_cb and the extended-data callback fill a stack
- *      buffer of EDS_DTC_CAPTURE_MAX_BYTES.
+ *      buffer of EDS_DTC_CAPTURE_MAX_BYTES, then each stored-data DID's
+ *      read_cb [EDS#734]. A DID is read once per capture: a stored-data DID
+ *      that an earlier record of the same DTC (a snapshot, or a stored-data
+ *      record before it) names is copied from that record's bytes, and if
+ *      that record's read failed, the stored-data record is not updated.
  *   3. Under the DTC lock: if the edge still holds, the status is written
  *      and the buffer copied into the pools, in one critical section.
  *   So no application callback ever runs under the DTC lock.
  *
  * THREAD CONTRACT (integrators; INTEGRATION_GUIDE "Snapshot read_cb"):
- *   A DID used in a snapshot, and the extended-data callback, are called
+ *   A DID used in a snapshot or a stored-data record [EDS#734], and the
+ *   extended-data callback, are called
  *   from the thread that calls dtc_database_set_status() (the application's
  *   monitor), possibly at the same time as SID 0x22 calls the same read_cb
  *   from the UDS thread. They must be safe to call from both threads, must
@@ -37,7 +47,9 @@
  *
  * RECORD NUMBERS (ISO 14229-1:2026 Table 318, Annex D.8 Table D.15):
  *   snapshot 0x01-0xEF and 0xF1-0xFE (0x00/0xF0 legislated, 0xFF = all);
- *   extended data 0x01-0x8F (manufacturer; EDS has no OBD/regulated ones).
+ *   extended data 0x01-0x8F (manufacturer; EDS has no OBD/regulated ones);
+ *   [EDS#734] stored data 0x01-0xFE (0x00 is the legislated record, which
+ *   EDS has none of; 0xFF = all).
  *   dtc_data_store_set_layout() refuses any other number.
  *
  * SAFETY  : ASIL-B candidate. Fault data read by workshop and EOL testers.
@@ -79,29 +91,45 @@ extern "C" {
 #define EDS_DTC_EXTDATA_POOL_BYTES   (0U)
 #endif
 
+#if !defined(EDS_DTC_STORED_DATA_POOL_BYTES) && defined(CONFIG_EDS_DTC_STORED_DATA_POOL_BYTES)
+#define EDS_DTC_STORED_DATA_POOL_BYTES (CONFIG_EDS_DTC_STORED_DATA_POOL_BYTES)
+#endif
+/** [EDS#734] Stored-data pool in bytes (one "stored" byte + data per record).
+ *  0 = none: the layout's stored-data fields are not read, 0x05 is NRC 0x12. */
+#ifndef EDS_DTC_STORED_DATA_POOL_BYTES
+#define EDS_DTC_STORED_DATA_POOL_BYTES (0U)
+#endif
+
 #if !defined(EDS_DTC_CAPTURE_MAX_BYTES) && defined(CONFIG_EDS_DTC_CAPTURE_MAX_BYTES)
 #define EDS_DTC_CAPTURE_MAX_BYTES    (CONFIG_EDS_DTC_CAPTURE_MAX_BYTES)
 #endif
 /** Stack buffer of one capture, in the monitor's thread: the data bytes of
- *  every snapshot and application extended-data record of one DTC. A layout
+ *  every snapshot, application extended-data and stored-data record of one
+ *  DTC (a stored-data DID copied from another record still takes its bytes
+ *  here). A layout
  *  whose DTC needs more is refused. */
 #ifndef EDS_DTC_CAPTURE_MAX_BYTES
 #define EDS_DTC_CAPTURE_MAX_BYTES    (64U)
 #endif
 
-/** True when either pool exists. Without one, this module compiles to the
+/** True when any pool exists. Without one, this module compiles to the
  *  inline stubs below (no code, no RAM) and 0x19 answers as before EDS#388. */
 #define EDS_DTC_DATA_STORE_ENABLED \
-    (((EDS_DTC_SNAPSHOT_POOL_BYTES) + (EDS_DTC_EXTDATA_POOL_BYTES)) > 0)
+    (((EDS_DTC_SNAPSHOT_POOL_BYTES) + (EDS_DTC_EXTDATA_POOL_BYTES) \
+      + (EDS_DTC_STORED_DATA_POOL_BYTES)) > 0)
 
-/** Most records (snapshot + extended data) one DTC may have. */
+/** [EDS#734] True when the stored-data pool exists (0x05 is compiled in). */
+#define EDS_DTC_STORED_DATA_ENABLED  ((EDS_DTC_STORED_DATA_POOL_BYTES) > 0)
+
+/** Most records (snapshot + extended data + stored data) one DTC may have. */
 #define DTC_DATA_STORE_MAX_RECORDS_PER_DTC  (16U)
 
 /** NVM record overhead: magic(2) + version(1) + layout id(4) + length(2)
  *  + CRC-32(4). A persisted pool holds at most NVM_MAX_RECORD_BYTES minus this. */
 #define DTC_DATA_STORE_NVM_OVERHEAD         (13U)
 
-/** Wire format version of NVM_KEY_DTC_SNAPSHOTS / NVM_KEY_DTC_EXTDATA. */
+/** Wire format version of NVM_KEY_DTC_SNAPSHOTS / NVM_KEY_DTC_EXTDATA /
+ *  NVM_KEY_DTC_STORED_DATA. */
 #define DTC_DATA_STORE_FORMAT_VERSION       ((uint8_t)1U)
 
 /* --------------------------------------------------------------------------
@@ -136,6 +164,12 @@ typedef struct {
     uint16_t        length;         /**< Data bytes: the sum of the DIDs' data_length. */
 } dtc_snapshot_layout_t;
 
+/** [EDS#734] One stored-data record of one DTC: the shape of a snapshot
+ *  record. record_number is the DTCStoredDataRecordNumber, 0x01-0xFE, a
+ *  number space of its own (a snapshot 0x01 and a stored-data 0x01 of one
+ *  DTC are two records); update and dids as for a snapshot. */
+typedef dtc_snapshot_layout_t dtc_stored_data_layout_t;
+
 /** One extended-data record of one DTC. */
 typedef struct {
     uint32_t dtc_code;       /**< A registered DTC. */
@@ -150,14 +184,22 @@ typedef struct {
  *        and in ascending record-number order; offsets pack the records back
  *        to back from 0 (each takes 1 + length bytes; an aging counter takes
  *        none and has offset 0).
+ *
+ * [EDS#734] The stored-data fields are the last three, so a layout written
+ * positionally before them ({ s, n, p, e, m, q }) still compiles and has no
+ * stored data. They are read only in a build with
+ * EDS_DTC_STORED_DATA_POOL_BYTES > 0.
  */
 typedef struct {
-    const dtc_snapshot_layout_t *snapshots;
-    uint16_t                     snapshot_count;
-    bool                         snapshots_persist; /**< NVM_KEY_DTC_SNAPSHOTS; false = RAM only. */
-    const dtc_extdata_layout_t  *extdata;
-    uint16_t                     extdata_count;
-    bool                         extdata_persist;   /**< NVM_KEY_DTC_EXTDATA; false = RAM only. */
+    const dtc_snapshot_layout_t    *snapshots;
+    uint16_t                        snapshot_count;
+    bool                            snapshots_persist;   /**< NVM_KEY_DTC_SNAPSHOTS; false = RAM only. */
+    const dtc_extdata_layout_t     *extdata;
+    uint16_t                        extdata_count;
+    bool                            extdata_persist;     /**< NVM_KEY_DTC_EXTDATA; false = RAM only. */
+    const dtc_stored_data_layout_t *stored_data;         /**< [EDS#734] */
+    uint16_t                        stored_data_count;
+    bool                            stored_data_persist; /**< NVM_KEY_DTC_STORED_DATA; false = RAM only. */
 } dtc_data_store_layout_t;
 
 /**
@@ -189,7 +231,10 @@ typedef uds_status_t (*dtc_extdata_cb_t)(uint32_t dtc_code, uint8_t record_numbe
  * NVM_MAX_RECORD_BYTES - DTC_DATA_STORE_NVM_OVERHEAD; or the largest 0x19
  * response it allows (0x03, 0x04 and 0x06 per DTC, 0x16 and 0x1A
  * across DTCs) is over UDS_MAX_PAYLOAD_LEN (no NRC 0x14 at run time,
- * ISO 14229-1:2026 Table 336).
+ * ISO 14229-1:2026 Table 336). [EDS#734] With the stored-data pool, the same
+ * rules for stored-data records (number 0x01-0xFE; DIDs as for a snapshot;
+ * the records count towards the per-DTC limits) and the 0x05 response for
+ * 0xFF (every record of every DTC stored) up to UDS_MAX_PAYLOAD_LEN.
  * @param[in] layout  The layout, or NULL to remove it. Must stay valid.
  * @return UDS_STATUS_OK, UDS_STATUS_ERR_NOT_INITIALIZED (DTC database) or
  *         UDS_STATUS_ERR_INVALID_PARAM.
@@ -231,6 +276,18 @@ uds_status_t dtc_data_store_read_snapshot(uint16_t index, uint8_t *out,
 uds_status_t dtc_data_store_read_extdata(uint16_t index, uint8_t *out,
                                          uint16_t out_cap, bool *stored);
 
+#if EDS_DTC_STORED_DATA_ENABLED
+/** @brief [EDS#734] Number of stored-data records in the layout (0 without one). */
+uint16_t dtc_data_store_stored_data_count(void);
+
+/** @brief [EDS#734] Stored-data record @p index of the layout, or NULL. */
+const dtc_stored_data_layout_t *dtc_data_store_stored_data_at(uint16_t index);
+
+/** @brief [EDS#734] As dtc_data_store_read_snapshot(), for a stored-data record. */
+uds_status_t dtc_data_store_read_stored_data(uint16_t index, uint8_t *out,
+                                             uint16_t out_cap, bool *stored);
+#endif /* EDS_DTC_STORED_DATA_ENABLED */
+
 /* --------------------------------------------------------------------------
  * Persistence (config/dtc_mirror.c, with the status mirror)
  * -------------------------------------------------------------------------- */
@@ -259,13 +316,14 @@ uds_status_t dtc_data_store_load(void);
 /** @brief One DTC's capture, filled without any lock. */
 typedef struct {
     uint8_t  data[EDS_DTC_CAPTURE_MAX_BYTES];
-    uint16_t ok_mask;    /**< Bit i: the DTC's i-th snapshot/app record was read. */
+    uint16_t ok_mask;    /**< Bit i: the DTC's i-th snapshot/app/stored-data record was read. */
 } dtc_data_capture_t;
 
 /** @brief true if @p dtc_code has any record in the layout. No lock needed. */
 bool dtc_data_store_has_records(uint32_t dtc_code);
 
-/** @brief Step 2 of CAPTURE: read the DTC's DIDs and app records into @p cap.
+/** @brief Step 2 of CAPTURE: read the DTC's DIDs and app records (then its
+ *         stored-data DIDs [EDS#734]) into @p cap.
  *         No lock taken; runs the application's callbacks. */
 void dtc_data_store_capture(uint32_t dtc_code, dtc_data_capture_t *cap);
 

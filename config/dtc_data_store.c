@@ -4,7 +4,8 @@
  * =============================================================================
  * Xaloqi EDS
  * FILE: config/dtc_data_store.c
- * PURPOSE: [EDS#388] DTC snapshot and extended-data store. See
+ * PURPOSE: [EDS#388] DTC snapshot and extended-data store; [EDS#734]
+ *          stored-data records (0x19 0x05) in a third pool. See
  *          dtc_data_store.h for the shape, the capture sequence and the
  *          thread contract.
  *
@@ -36,6 +37,7 @@
 #define DDS_MAGIC_0           ((uint8_t)0x44U)  /* 'D' */
 #define DDS_MAGIC_SNAPSHOT    ((uint8_t)0x53U)  /* 'S' */
 #define DDS_MAGIC_EXTDATA     ((uint8_t)0x45U)  /* 'E' */
+#define DDS_MAGIC_STORED_DATA ((uint8_t)0x52U)  /* 'R' [EDS#734] */
 #define DDS_HEADER_BYTES      (9U)              /* magic 2, version 1, layout id 4, length 2 */
 #define DDS_CRC_BYTES         (4U)
 #define DDS_PERSIST_MAX_POOL  ((uint16_t)(NVM_MAX_RECORD_BYTES - DTC_DATA_STORE_NVM_OVERHEAD))
@@ -49,14 +51,19 @@
 #define DDS_RECORD_ALL              ((uint8_t)0xFFU)
 #define DDS_EXTDATA_MIN             ((uint8_t)0x01U)
 #define DDS_EXTDATA_MAX             ((uint8_t)0x8FU)
+#define DDS_STORED_DATA_LEGISLATED  ((uint8_t)0x00U)   /* [EDS#734] Table 318 */
 
 /* Largest 0x19 responses, for the build-time size check (A3: no NRC 0x14).
  * 0x03: 59 03 {DTC(3) rec}*            -> 2 + 4 per snapshot record
  * 0x04: 59 04 DTC(3) st {rec n {DID(2) data}*}* -> 6 + per record 2 + 2n + len
- * 0x06: 59 06 DTC(3) st {rec data}*    -> 6 + per record 1 + len */
+ * 0x06: 59 06 DTC(3) st {rec data}*    -> 6 + per record 1 + len
+ * 0x05: 59 05 {rec DTC(3) st n {DID(2) data}*}* -> 2 + per record 6 + 2n + len
+ *       [EDS#734], bounded for 0xFF with every record stored */
 #define DDS_RSP_0x03_HEADER   (2U)
 #define DDS_RSP_0x03_PER_REC  (4U)
 #define DDS_RSP_BY_DTC_HEADER (6U)
+#define DDS_RSP_0x05_HEADER   (2U)
+#define DDS_RSP_0x05_PER_REC  (6U)
 
 #if (EDS_DTC_SNAPSHOT_POOL_BYTES > 0)
 static uint8_t s_snapshot_pool[EDS_DTC_SNAPSHOT_POOL_BYTES];
@@ -70,6 +77,9 @@ static uint8_t s_extdata_pool[EDS_DTC_EXTDATA_POOL_BYTES];
 #else
 #define DDS_EXTDATA_POOL       ((uint8_t *)NULL)
 #endif
+#if EDS_DTC_STORED_DATA_ENABLED
+static uint8_t s_stored_data_pool[EDS_DTC_STORED_DATA_POOL_BYTES];   /* [EDS#734] */
+#endif
 
 /* --------------------------------------------------------------------------
  * State
@@ -81,6 +91,10 @@ static uint32_t                       s_snapshot_layout_id = 0U;
 static uint32_t                       s_extdata_layout_id = 0U;
 static uint16_t                       s_snapshot_used = 0U;   /* bytes the layout uses */
 static uint16_t                       s_extdata_used = 0U;
+#if EDS_DTC_STORED_DATA_ENABLED
+static uint32_t                       s_stored_data_layout_id = 0U;   /* [EDS#734] */
+static uint16_t                       s_stored_data_used = 0U;
+#endif
 
 /* NVM serialization buffer: one key at a time, in the thread that ticks the
  * server (dtc_mirror_flush_all()), as config/dtc_mirror.c's s_mirror_buf.
@@ -88,9 +102,14 @@ static uint16_t                       s_extdata_used = 0U;
  * persisted pool is at most DDS_PERSIST_MAX_POOL (set_layout() refuses more),
  * so RAM stays what the pools ask for. */
 #if ((EDS_DTC_SNAPSHOT_POOL_BYTES) > (EDS_DTC_EXTDATA_POOL_BYTES))
-#define DDS_LARGER_POOL  (EDS_DTC_SNAPSHOT_POOL_BYTES)
+#define DDS_LARGER_POOL_2  (EDS_DTC_SNAPSHOT_POOL_BYTES)
 #else
-#define DDS_LARGER_POOL  (EDS_DTC_EXTDATA_POOL_BYTES)
+#define DDS_LARGER_POOL_2  (EDS_DTC_EXTDATA_POOL_BYTES)
+#endif
+#if ((EDS_DTC_STORED_DATA_POOL_BYTES) > (DDS_LARGER_POOL_2))
+#define DDS_LARGER_POOL  (EDS_DTC_STORED_DATA_POOL_BYTES)   /* [EDS#734] */
+#else
+#define DDS_LARGER_POOL  (DDS_LARGER_POOL_2)
 #endif
 #if ((DDS_LARGER_POOL + DTC_DATA_STORE_NVM_OVERHEAD) < NVM_MAX_RECORD_BYTES)
 #define DDS_NVM_BUF_BYTES  ((uint32_t)(DDS_LARGER_POOL) + (uint32_t)(DTC_DATA_STORE_NVM_OVERHEAD))
@@ -255,6 +274,15 @@ static bool check_per_dtc(const dtc_data_store_layout_t *layout, uint32_t dtc_co
             rsp_06 += 1U + (uint32_t)l->length;
         }
     }
+#if EDS_DTC_STORED_DATA_ENABLED
+    for (i = 0U; i < layout->stored_data_count; i++) {   /* [EDS#734] */
+        const dtc_stored_data_layout_t *l = &layout->stored_data[i];
+        if (l->dtc_code == dtc_code) {
+            records++;
+            capture += l->length;
+        }
+    }
+#endif
     return (records <= DTC_DATA_STORE_MAX_RECORDS_PER_DTC)
         && (capture <= (uint32_t)EDS_DTC_CAPTURE_MAX_BYTES)
         && (rsp_04 <= (uint32_t)UDS_MAX_PAYLOAD_LEN)
@@ -310,6 +338,81 @@ static uint32_t layout_id_extdata(const dtc_data_store_layout_t *layout)
     return uds_transfer_crc32_finalise(crc);
 }
 
+#if EDS_DTC_STORED_DATA_ENABLED
+/* [EDS#734] check_table() for the stored-data table (its records have the
+ * snapshot shape, but their own number range 0x01-0xFE): contiguous and
+ * ascending per DTC, offsets packed from 0, registered DTCs, the pool holds
+ * the table and a persisted one fits one NVM record. Each record's DIDs and
+ * update rule are checked as a snapshot's. Returns the bytes used, or
+ * UINT32_MAX if invalid. */
+static uint32_t check_stored_data_table(const dtc_data_store_layout_t *layout)
+{
+    uint32_t next_offset = 0U;
+    uint16_t i;
+    uint16_t j;
+
+    for (i = 0U; i < layout->stored_data_count; i++) {
+        const dtc_stored_data_layout_t *l = &layout->stored_data[i];
+
+        if (i > 0U) {
+            const dtc_stored_data_layout_t *p = &layout->stored_data[i - 1U];
+            if ((p->dtc_code == l->dtc_code) && (p->record_number >= l->record_number)) {
+                return UINT32_MAX;
+            }
+            if (p->dtc_code != l->dtc_code) {
+                for (j = 0U; j < i; j++) {
+                    if (layout->stored_data[j].dtc_code == l->dtc_code) {
+                        return UINT32_MAX;
+                    }
+                }
+            }
+        }
+        if ((l->length == 0U) || ((uint32_t)l->offset != next_offset)
+                || (l->record_number == DDS_STORED_DATA_LEGISLATED)
+                || (l->record_number == DDS_RECORD_ALL)
+                || (dtc_database_find(l->dtc_code) == NULL)
+                || ((l->update != DTC_SNAPSHOT_UPDATE_LATEST)
+                    && (l->update != DTC_SNAPSHOT_UPDATE_FIRST))
+                || !check_snapshot_dids(l)) {
+            return UINT32_MAX;
+        }
+        next_offset += 1U + (uint32_t)l->length;
+    }
+    if (next_offset > (uint32_t)EDS_DTC_STORED_DATA_POOL_BYTES) {
+        return UINT32_MAX;
+    }
+    if (layout->stored_data_persist && (next_offset > (uint32_t)DDS_PERSIST_MAX_POOL)) {
+        return UINT32_MAX;
+    }
+    return next_offset;
+}
+
+/* [EDS#734] The 0x05 response for 0xFF with every record stored. */
+static bool check_stored_data_response(const dtc_data_store_layout_t *layout)
+{
+    uint32_t rsp_05 = DDS_RSP_0x05_HEADER;
+    uint16_t i;
+
+    for (i = 0U; i < layout->stored_data_count; i++) {
+        const dtc_stored_data_layout_t *l = &layout->stored_data[i];
+        rsp_05 += DDS_RSP_0x05_PER_REC + (2U * (uint32_t)l->did_count) + (uint32_t)l->length;
+    }
+    return rsp_05 <= (uint32_t)UDS_MAX_PAYLOAD_LEN;
+}
+
+/* [EDS#734] Layout id of the stored-data table: the snapshot formula over it
+ * (the NVM key and magic tell the two records apart). */
+static uint32_t layout_id_stored_data(const dtc_data_store_layout_t *layout)
+{
+    dtc_data_store_layout_t view;
+
+    (void)memset(&view, 0, sizeof(view));
+    view.snapshots      = layout->stored_data;
+    view.snapshot_count = layout->stored_data_count;
+    return layout_id_snapshots(&view);
+}
+#endif /* EDS_DTC_STORED_DATA_ENABLED */
+
 /* --------------------------------------------------------------------------
  * Set-up
  * -------------------------------------------------------------------------- */
@@ -318,6 +421,9 @@ uds_status_t dtc_data_store_set_layout(const dtc_data_store_layout_t *layout)
 {
     uint32_t snap_used;
     uint32_t ext_used;
+#if EDS_DTC_STORED_DATA_ENABLED
+    uint32_t stored_used;
+#endif
     uint16_t i;
     uint16_t dummy;
 
@@ -326,6 +432,9 @@ uds_status_t dtc_data_store_set_layout(const dtc_data_store_layout_t *layout)
         s_layout = NULL;
         s_snapshot_used = 0U;
         s_extdata_used = 0U;
+#if EDS_DTC_STORED_DATA_ENABLED
+        s_stored_data_used = 0U;
+#endif
         dtc_database_unlock();
         return UDS_STATUS_OK;
     }
@@ -351,6 +460,21 @@ uds_status_t dtc_data_store_set_layout(const dtc_data_store_layout_t *layout)
     if (!check_across_dtcs(layout)) {
         return UDS_STATUS_ERR_INVALID_PARAM;
     }
+#if EDS_DTC_STORED_DATA_ENABLED
+    /* [EDS#734] */
+    if ((layout->stored_data_count > 0U) && (layout->stored_data == NULL)) {
+        return UDS_STATUS_ERR_INVALID_PARAM;
+    }
+    stored_used = check_stored_data_table(layout);
+    if ((stored_used == UINT32_MAX) || !check_stored_data_response(layout)) {
+        return UDS_STATUS_ERR_INVALID_PARAM;
+    }
+    for (i = 0U; i < layout->stored_data_count; i++) {
+        if (!check_per_dtc(layout, layout->stored_data[i].dtc_code)) {
+            return UDS_STATUS_ERR_INVALID_PARAM;
+        }
+    }
+#endif
 
     for (i = 0U; i < layout->snapshot_count; i++) {
         const dtc_snapshot_layout_t *l = &layout->snapshots[i];
@@ -394,6 +518,11 @@ uds_status_t dtc_data_store_set_layout(const dtc_data_store_layout_t *layout)
 #if (EDS_DTC_EXTDATA_POOL_BYTES > 0)
     (void)memset(s_extdata_pool, 0, sizeof(s_extdata_pool));
 #endif
+#if EDS_DTC_STORED_DATA_ENABLED
+    s_stored_data_used      = (uint16_t)stored_used;
+    s_stored_data_layout_id = layout_id_stored_data(layout);
+    (void)memset(s_stored_data_pool, 0, sizeof(s_stored_data_pool));
+#endif
     dtc_database_unlock();
 
     return UDS_STATUS_OK;
@@ -434,6 +563,21 @@ const dtc_extdata_layout_t *dtc_data_store_extdata_at(uint16_t index)
     return &s_layout->extdata[index];
 }
 
+#if EDS_DTC_STORED_DATA_ENABLED
+uint16_t dtc_data_store_stored_data_count(void)
+{
+    return (s_layout == NULL) ? 0U : s_layout->stored_data_count;
+}
+
+const dtc_stored_data_layout_t *dtc_data_store_stored_data_at(uint16_t index)
+{
+    if ((s_layout == NULL) || (index >= s_layout->stored_data_count)) {
+        return NULL;
+    }
+    return &s_layout->stored_data[index];
+}
+#endif /* EDS_DTC_STORED_DATA_ENABLED */
+
 bool dtc_data_store_has_records(uint32_t dtc_code)
 {
     uint16_t i;
@@ -451,6 +595,13 @@ bool dtc_data_store_has_records(uint32_t dtc_code)
             return true;
         }
     }
+#if EDS_DTC_STORED_DATA_ENABLED
+    for (i = 0U; i < s_layout->stored_data_count; i++) {   /* [EDS#734] */
+        if (s_layout->stored_data[i].dtc_code == dtc_code) {
+            return true;
+        }
+    }
+#endif
     return false;
 }
 
@@ -486,6 +637,19 @@ uds_status_t dtc_data_store_read_snapshot(uint16_t index, uint8_t *out,
     }
     return read_record(DDS_SNAPSHOT_POOL, l->offset, l->length, out, out_cap, stored);
 }
+
+#if EDS_DTC_STORED_DATA_ENABLED
+uds_status_t dtc_data_store_read_stored_data(uint16_t index, uint8_t *out,
+                                             uint16_t out_cap, bool *stored)
+{
+    const dtc_stored_data_layout_t *l = dtc_data_store_stored_data_at(index);
+
+    if (l == NULL) {
+        return UDS_STATUS_ERR_INVALID_PARAM;
+    }
+    return read_record(s_stored_data_pool, l->offset, l->length, out, out_cap, stored);
+}
+#endif /* EDS_DTC_STORED_DATA_ENABLED */
 
 /* [EDS#827] The aging counter, live: dtc_database_get_aging() takes the DTC
  * lock itself. Always stored. */
@@ -558,6 +722,109 @@ static bool capture_snapshot(const dtc_snapshot_layout_t *l, uint8_t *buf)
     return pos == l->length;
 }
 
+#if EDS_DTC_STORED_DATA_ENABLED
+/* [EDS#734] Is @p did already in this capture, in a record of @p dtc_code
+ * before stored-data record @p upto (its snapshots, then its stored-data
+ * records; capture order)? If so: true, *src = its first byte in cap->data,
+ * *ok = that record was read. */
+static bool captured_did(uint32_t dtc_code, uint16_t did, uint16_t upto,
+                         const dtc_data_capture_t *cap, uint16_t *src, bool *ok)
+{
+    uint16_t i;
+    uint16_t pos = 0U;
+    uint16_t bit = 0U;
+    uint8_t  d;
+
+    for (i = 0U; i < s_layout->snapshot_count; i++) {
+        const dtc_snapshot_layout_t *l = &s_layout->snapshots[i];
+        uint16_t at = pos;
+
+        if (l->dtc_code != dtc_code) {
+            continue;
+        }
+        for (d = 0U; d < l->did_count; d++) {
+            const did_entry_t *e = did_database_find(l->dids[d]);
+            if (e == NULL) {
+                break;      /* checked at set_layout */
+            }
+            if (l->dids[d] == did) {
+                *src = at;
+                *ok  = ((cap->ok_mask & (uint16_t)(1U << bit)) != 0U);
+                return true;
+            }
+            at = (uint16_t)(at + e->data_length);
+        }
+        pos = (uint16_t)(pos + l->length);
+        bit++;
+    }
+    for (i = 0U; i < s_layout->extdata_count; i++) {
+        const dtc_extdata_layout_t *l = &s_layout->extdata[i];
+        if ((l->dtc_code == dtc_code) && (l->content == DTC_EXTDATA_APP)) {
+            pos = (uint16_t)(pos + l->length);
+            bit++;
+        }
+    }
+    for (i = 0U; i < upto; i++) {
+        const dtc_stored_data_layout_t *l = &s_layout->stored_data[i];
+        uint16_t at = pos;
+
+        if (l->dtc_code != dtc_code) {
+            continue;
+        }
+        for (d = 0U; d < l->did_count; d++) {
+            const did_entry_t *e = did_database_find(l->dids[d]);
+            if (e == NULL) {
+                break;
+            }
+            if (l->dids[d] == did) {
+                *src = at;
+                *ok  = ((cap->ok_mask & (uint16_t)(1U << bit)) != 0U);
+                return true;
+            }
+            at = (uint16_t)(at + e->data_length);
+        }
+        pos = (uint16_t)(pos + l->length);
+        bit++;
+    }
+    return false;
+}
+
+/* [EDS#734] Fill stored-data record @p index of the layout into buf
+ * (= &cap->data[pos]): each DID from an earlier record of this capture if one
+ * names it, else from its read_cb. false if any DID is not available. */
+static bool capture_stored_data(uint16_t index, dtc_data_capture_t *cap, uint16_t pos)
+{
+    const dtc_stored_data_layout_t *l = &s_layout->stored_data[index];
+    uint16_t at = 0U;
+    uint8_t  d;
+
+    for (d = 0U; d < l->did_count; d++) {
+        const did_entry_t *e = did_database_find(l->dids[d]);
+        uint16_t src = 0U;
+        bool     ok = false;
+        uint16_t got = 0U;
+
+        if ((e == NULL) || (e->read_cb == NULL)
+                || ((uint32_t)at + (uint32_t)e->data_length > (uint32_t)l->length)) {
+            return false;
+        }
+        if (captured_did(l->dtc_code, l->dids[d], index, cap, &src, &ok)) {
+            if (!ok) {
+                return false;   /* that record's read failed: no second read */
+            }
+            (void)memmove(&cap->data[pos + at], &cap->data[src], e->data_length);
+        } else if ((e->read_cb(&cap->data[pos + at], (uint16_t)(l->length - at), &got)
+                    != UDS_STATUS_OK) || (got != e->data_length)) {
+            return false;
+        } else {
+            /* read once, here */
+        }
+        at = (uint16_t)(at + e->data_length);
+    }
+    return at == l->length;
+}
+#endif /* EDS_DTC_STORED_DATA_ENABLED */
+
 void dtc_data_store_capture(uint32_t dtc_code, dtc_data_capture_t *cap)
 {
     uint16_t i;
@@ -592,6 +859,18 @@ void dtc_data_store_capture(uint32_t dtc_code, dtc_data_capture_t *cap)
         pos = (uint16_t)(pos + l->length);
         bit++;
     }
+#if EDS_DTC_STORED_DATA_ENABLED
+    for (i = 0U; i < s_layout->stored_data_count; i++) {   /* [EDS#734] */
+        if (s_layout->stored_data[i].dtc_code != dtc_code) {
+            continue;
+        }
+        if (capture_stored_data(i, cap, pos)) {
+            cap->ok_mask |= (uint16_t)(1U << bit);
+        }
+        pos = (uint16_t)(pos + s_layout->stored_data[i].length);
+        bit++;
+    }
+#endif
 }
 
 void dtc_data_store_commit_locked(uint32_t dtc_code, const dtc_data_capture_t *cap)
@@ -644,6 +923,24 @@ void dtc_data_store_commit_locked(uint32_t dtc_code, const dtc_data_capture_t *c
             bit++;
         }
     }
+#if EDS_DTC_STORED_DATA_ENABLED
+    for (i = 0U; i < s_layout->stored_data_count; i++) {   /* [EDS#734] as a snapshot */
+        const dtc_stored_data_layout_t *l = &s_layout->stored_data[i];
+        uint8_t *rec;
+
+        if (l->dtc_code != dtc_code) {
+            continue;
+        }
+        rec = &s_stored_data_pool[l->offset];
+        if (((cap->ok_mask & (uint16_t)(1U << bit)) != 0U)
+                && !((l->update == DTC_SNAPSHOT_UPDATE_FIRST) && (rec[0] == DDS_STORED))) {
+            (void)memcpy(&rec[1], &cap->data[pos], l->length);
+            rec[0] = DDS_STORED;
+        }
+        pos = (uint16_t)(pos + l->length);
+        bit++;
+    }
+#endif
 }
 
 void dtc_data_store_clear_locked(uint32_t dtc_code)
@@ -667,11 +964,19 @@ void dtc_data_store_clear_locked(uint32_t dtc_code)
             (void)memset(&DDS_EXTDATA_POOL[l->offset], 0, 1U + (size_t)l->length);
         }
     }
+#if EDS_DTC_STORED_DATA_ENABLED
+    for (i = 0U; i < s_layout->stored_data_count; i++) {   /* [EDS#734] §11.2.1 */
+        const dtc_stored_data_layout_t *l = &s_layout->stored_data[i];
+        if (l->dtc_code == dtc_code) {
+            (void)memset(&s_stored_data_pool[l->offset], 0, 1U + (size_t)l->length);
+        }
+    }
+#endif
 }
 
 /* --------------------------------------------------------------------------
  * Persistence
- *   [magic:2 'D','S'|'D','E'][version:1][layout id:4][length:2][pool][crc32:4]
+ *   [magic:2 'D','S'|'D','E'|'D','R'][version:1][layout id:4][length:2][pool][crc32:4]
  *   All big-endian. CRC-32 over [version .. last pool byte].
  * -------------------------------------------------------------------------- */
 
@@ -770,6 +1075,12 @@ uds_status_t dtc_data_store_save(void)
         rc = save_pool((uint16_t)NVM_KEY_DTC_EXTDATA, DDS_MAGIC_EXTDATA,
                        s_extdata_layout_id, DDS_EXTDATA_POOL, s_extdata_used);
     }
+#if EDS_DTC_STORED_DATA_ENABLED
+    if ((rc == UDS_STATUS_OK) && s_layout->stored_data_persist && (s_stored_data_used > 0U)) {
+        rc = save_pool((uint16_t)NVM_KEY_DTC_STORED_DATA, DDS_MAGIC_STORED_DATA,
+                       s_stored_data_layout_id, s_stored_data_pool, s_stored_data_used);
+    }
+#endif
     return rc;
 }
 
@@ -789,6 +1100,16 @@ uds_status_t dtc_data_store_load(void)
         rc2 = load_pool((uint16_t)NVM_KEY_DTC_EXTDATA, DDS_MAGIC_EXTDATA,
                         s_extdata_layout_id, DDS_EXTDATA_POOL, s_extdata_used);
     }
+#if EDS_DTC_STORED_DATA_ENABLED
+    if (s_layout->stored_data_persist && (s_stored_data_used > 0U)) {   /* [EDS#734] */
+        uds_status_t rc3 = load_pool((uint16_t)NVM_KEY_DTC_STORED_DATA, DDS_MAGIC_STORED_DATA,
+                                     s_stored_data_layout_id, s_stored_data_pool,
+                                     s_stored_data_used);
+        if (rc2 == UDS_STATUS_OK) {
+            rc2 = rc3;
+        }
+    }
+#endif
     return (rc != UDS_STATUS_OK) ? rc : rc2;
 }
 
@@ -806,6 +1127,11 @@ void dtc_data_store_test_reset(void)
 #endif
 #if (EDS_DTC_EXTDATA_POOL_BYTES > 0)
     (void)memset(s_extdata_pool, 0, sizeof(s_extdata_pool));
+#endif
+#if EDS_DTC_STORED_DATA_ENABLED
+    s_stored_data_used = 0U;
+    s_stored_data_layout_id = 0U;
+    (void)memset(s_stored_data_pool, 0, sizeof(s_stored_data_pool));
 #endif
 }
 #endif /* UNIT_TEST */

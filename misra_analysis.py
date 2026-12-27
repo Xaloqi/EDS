@@ -132,6 +132,9 @@ DEFINES: List[str] = [
     # stubs remain.
     "EDS_DTC_SNAPSHOT_POOL_BYTES=256",
     "EDS_DTC_EXTDATA_POOL_BYTES=64",
+    # [EDS#734] And the stored-data pool (0x19 0x05): without it that code
+    # compiles out; the pool-0 path is the code before EDS#734, unchanged.
+    "EDS_DTC_STORED_DATA_POOL_BYTES=64",
     # [EDS#827] Analyse operation cycles and aging too: without the switch
     # (the default) that code compiles out and only its inline stubs remain.
     # The switch-off path is the code before EDS#827, unchanged.
