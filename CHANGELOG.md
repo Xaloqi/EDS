@@ -68,6 +68,27 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   +1,816 bytes flash and +256 bytes RAM on the NUCLEO-H753ZI (124,740 to 126,556 / 58,244 to 58,500), +1,448 bytes
   flash and +256 bytes RAM on the FRDM-MCXN947 (118,000 to 119,448 / 62,976 to 63,232).
 
+- **DTC stored data, part 1: SID 0x19 sub-function 0x05 reportDTCStoredDataByRecordNumber** (Refs #734). Opt-in,
+  a third pool next to snapshots and extended data: `dtc_stored_data` (record numbers 0x01..0xFE, each a list of DIDs)
+  and a per-DTC `stored_data: [...]` in the YAML, `dtc_data_persist.stored_data`, and
+  `CONFIG_EDS_DTC_STORED_DATA_POOL_BYTES` in the build (default 0; codegen prints the size the layout needs). A
+  record is captured where snapshots are, at the testFailed 0 to 1 edge (one read per DID even when a snapshot of the
+  same DTC names it), cleared with the DTC by 0x14, and persisted under the new key `NVM_KEY_DTC_STORED_DATA`
+  (0x000C), which every backend's erase list now includes. 0x05 takes one record number: 0xFF reports all records of
+  all DTCs in layout order, a number in the layout with nothing stored answers `59 05 <recNo>`, any other number NRC
+  0x31; a build without stored-data records answers 0x12 as before. `dtc_data_store_set_layout()` and codegen refuse
+  record 0x00 (legislated) and 0xFF, a record twice on a DTC, more than 16 records on a DTC (snapshots, extended data
+  and stored data together), a persisted pool over 499 bytes, and a layout whose 0xFF response would exceed 4,095
+  bytes (ISO 14229-1:2026 has no NRC for a too-long 0x05 response). The 0x19 table now serves 19 sub-functions.
+  `--description` 1.3.0 adds `stored_data` per DTC; `--odx` leaves it out. The generated C is unchanged: part 2 adds
+  the toolchain templates and an example, and codegen refuses a template that does not emit a declared layout. Size,
+  `basic_ecu` (no layout): with the pool at 0 the images are identical to before (NUCLEO-H753ZI and FRDM-MCXN947,
+  `zephyr.bin` compared); with a 64-byte snapshot pool already on, a 64-byte stored-data pool adds 652 bytes flash
+  and 64 bytes RAM on the NUCLEO-H753ZI (117,904 to 118,556 / 65,796 to 65,860) and 500 bytes flash and 72 bytes RAM
+  on the FRDM-MCXN947 (114,640 to 115,140 / 67,160 to 67,232). Each further pool byte costs 1 byte of RAM, 2 where
+  the pool is the largest of the three (the save buffer grows with it): going from 64 to 128 bytes adds 128 bytes
+  RAM and no flash on both boards. New test module `test_dtc_stored_data_off` (81 modules).
+
 - **Two more WCET probes on the DoIP path, and a code-placement option for measurement builds** (Refs #830).
   `doip_pre` (frame received up to posted to the executor, which includes the DoIP ACK) and `doip_post` (response
   handed to the TCP stack up to `doip_handle_frame()`'s return) split `doip_forward` around `exec_path`;

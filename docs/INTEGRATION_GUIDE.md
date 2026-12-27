@@ -42,7 +42,7 @@ The following table covers every service defined in ISO 14229-1:2020. "Implement
 | 0x10 | DiagnosticSessionControl | **Implemented** | Sub-fn 0x01 Default, 0x02 Programming, 0x03 Extended, 0x04 SafetySystem (opt-in: `ecu.sessions.safety_system: true` or `uds_session_set_safety_system_enabled()`; NRC 0x12 otherwise, #494). suppressPosRspMsgIndicationBit (bit 7) honoured. P2/P2\* timing encoded per ISO §7.2 (P2\* field = ms/10). Optional strict gate (v1.7.2): `uds_session_set_strict_programming(ctx, true)` rejects Default→Programming directly (OEM toolchain compliance). |
 | 0x11 | ECUReset | **Implemented** | Sub-fn 0x01 hardReset, 0x02 keyOffOnReset, 0x03 softReset. All three map to `sys_reboot()` on Zephyr. suppressPosRspMsgIndicationBit honoured. |
 | 0x14 | ClearDiagnosticInformation | **Implemented** | groupOfDTC 0xFFFFFF (all groups) and any 3-byte DTC group code. NVM-backed status cleared via `dtc_mirror_clear_all()`. |
-| 0x19 | ReadDTCInformation | **Implemented** | Sub-fn 0x01 reportNumberOfDTCByStatusMask, 0x02 reportDTCByStatusMask, 0x03 reportDTCSnapshotIdentification, 0x04 reportDTCSnapshotRecordByDTCNumber, 0x06 reportDTCExtDataRecordByDTCNumber (records from the snapshot / extended-data store when a layout is registered, EDS#388, see §1.4; without one, no records), 0x16 reportDTCExtDataRecordByRecordNumber and 0x1A reportSupportedDTCExtDataRecord (EDS#145; served only with a layout that has extended-data records, NRC 0x12 otherwise), 0x07-0x09 severity, 0x0B-0x0E first/most recent failed or confirmed DTC, 0x0A reportSupportedDTCs, 0x14 reportDTCFaultDetectionCounter, 0x15 reportDTCWithPermanentStatus, 0x55 reportWWHOBDDTCWithPermanentStatus (when `wwh_obd.functional_group` is declared, EDS#602). All 8 DTC status bits supported (availability mask 0xFF). ISO 14229-1 DTC format (format ID 0x01), or SAE J2012-DA format 04 (0x04) once a WWH-OBD functional group is declared. 18 sub-functions served. Not served (NRC 0x12): 0x05 reportDTCStoredDataByRecordNumber (EDS keeps no stored-data records separate from its snapshot records; record 0x00 is legislated), 0x17-0x19 user-defined memory, 0x42 WWH-OBD, 0x56 readiness groups; 0x0F-0x13 are not defined in ISO 14229-1:2026. |
+| 0x19 | ReadDTCInformation | **Implemented** | Sub-fn 0x01 reportNumberOfDTCByStatusMask, 0x02 reportDTCByStatusMask, 0x03 reportDTCSnapshotIdentification, 0x04 reportDTCSnapshotRecordByDTCNumber, 0x05 reportDTCStoredDataByRecordNumber (EDS#734; stored-data records, their own number space, built with `CONFIG_EDS_DTC_STORED_DATA_POOL_BYTES` and served only with a layout that has them, NRC 0x12 otherwise; see §1.4), 0x06 reportDTCExtDataRecordByDTCNumber (records from the snapshot / extended-data store when a layout is registered, EDS#388, see §1.4; without one, no records), 0x16 reportDTCExtDataRecordByRecordNumber and 0x1A reportSupportedDTCExtDataRecord (EDS#145; served only with a layout that has extended-data records, NRC 0x12 otherwise), 0x07-0x09 severity, 0x0B-0x0E first/most recent failed or confirmed DTC, 0x0A reportSupportedDTCs, 0x14 reportDTCFaultDetectionCounter, 0x15 reportDTCWithPermanentStatus, 0x55 reportWWHOBDDTCWithPermanentStatus (when `wwh_obd.functional_group` is declared, EDS#602). All 8 DTC status bits supported (availability mask 0xFF). ISO 14229-1 DTC format (format ID 0x01), or SAE J2012-DA format 04 (0x04) once a WWH-OBD functional group is declared. 19 sub-functions served. Not served (NRC 0x12): 0x17-0x19 user-defined memory, 0x42 WWH-OBD, 0x56 readiness groups; 0x0F-0x13 are not defined in ISO 14229-1:2026. |
 | 0x22 | ReadDataByIdentifier | **Implemented** | Multi-DID requests (multiple DID pairs in one request) fully supported. ASIL-B-oriented 5-step safety wrapper enforced per DID. Max 64 DIDs configurable. |
 | 0x23 | ReadMemoryByAddress | **Implemented** | Programming session + Level 1 security required (enforced by ACL table). Parses `addressAndLengthFormatIdentifier` (1–4 byte address and size fields), validates the address range against the registered readable memory map (`uds_flash_ops_t`) before invoking `read_cb`. Request length is validated exactly against the address+size fields (no request-side data payload). An invalid `addressAndLengthFormatIdentifier` (a nibble of 0 or above 4) is answered NRC 0x31, checked before the length (0x13) and before the flash-ops check (0x22). |
 | 0x27 | SecurityAccess | **Implemented** | Odd sub-function = requestSeed, even = sendKey. Levels 1 and 2 active (0x01/0x02 and 0x03/0x04 sub-functions). AES-128-CMAC key derivation (RFC 4493). 8-byte seed with embedded sequence counter (replay protection). Lockout after configurable failed attempts: one counter and one delay for all levels. An undefined level is NRC 0x12, and a key for a level with no pending seed is 0x24. suppressPosRspMsgIndicationBit (bit 7) honoured (#486). Key injection via `uds_security_algo_set_level_key()`. |
@@ -186,6 +186,38 @@ The following table covers every service defined in ISO 14229-1:2020. "Implement
   - **Not a safety reaction.** testFailed is diagnostic status (ISO 14229-1:2026 Annex D.2); it must not drive a
     failsafe reaction, and neither must a snapshot. The capture runs after your monitor has decided; keep the failsafe
     path on its own monitor status.
+- **SID 0x19/0x05 — stored-data records (EDS#734).** Stored-data records are a number space of their own (ISO
+  14229-1:2026 §11.3.1.5 note 1, §11.3.1.6): a DTC's snapshot 0x01 and its stored-data 0x01 are two records. EDS keeps
+  them in a third pool of the same store, captured as snapshots are. Set `CONFIG_EDS_DTC_STORED_DATA_POOL_BYTES` (default
+  0: no code, no RAM, 0x05 answers NRC 0x12 and the layout's stored-data fields are not read) and fill the last three
+  fields of `dtc_data_store_layout_t` (`stored_data`, `stored_data_count`, `stored_data_persist`; a layout written
+  positionally before them has none). A record (`dtc_stored_data_layout_t`) has the shape of a snapshot record. In YAML:
+
+  ```yaml
+  dtc_stored_data:               # stored-data records, by number
+    - record_number: "0x01"      # 0x01-0xFE; 0x00 is the legislated record (EDS has none), 0xFF means all
+      update: latest             # or first: required, as for a snapshot
+      dids: ["0xDB00"]           # readable YAML DIDs; their data back to back
+  dtc_data_persist:
+    stored_data: true            # optional, default true: NVM_KEY_DTC_STORED_DATA, at most 499 bytes
+  dtcs:
+    - code: "0xD10100"
+      stored_data: ["0x01"]
+  ```
+
+  `19 05 <recNo>` answers `59 05 {recNo DTC(3) status nIds {DID data}*}*`: that record of every DTC that has it stored,
+  in layout order; `19 05 FF` answers every stored record of every DTC. A supported number with nothing stored answers
+  `59 05 <recNo>` alone; a number no DTC has, 0x00 included, is NRC 0x31. Codegen and `dtc_data_store_set_layout()`
+  refuse what the snapshot rules refuse, plus 0x00 and 0xFF, and count stored-data records and bytes in the per-DTC
+  limits (16 records of all kinds, `CONFIG_EDS_DTC_CAPTURE_MAX_BYTES`); the `19 05 FF` response with every record stored
+  must fit 4095 bytes, so there is no NRC 0x14 (Table 336). Codegen prints `CONFIG_EDS_DTC_STORED_DATA_POOL_BYTES>=N`.
+  The toolchain templates that emit the layout come with EDS#734 part 2; until then codegen refuses a YAML with
+  `dtc_stored_data` rather than build an ECU that does not keep them. `--description` lists `stored_data` per DTC
+  (schema 1.3.0); `--odx` leaves stored data out (ODX has no stored-data record).
+  - **Capture.** At the same testFailed 0 to 1 edge, in the same thread, under the same **`read_cb` thread contract**
+    as snapshots (above). Each DID is read once per capture: a DID that a snapshot of the DTC, or an earlier
+    stored-data record of it, names is copied from those bytes; if that read failed, the stored-data record keeps its
+    previous capture. Cleared by 0x14 with the DTC; persisted with the mirror.
 - **SID 0x19/0x55 — reportWWHOBDDTCWithPermanentStatus (EDS#602).** Declare the ECU's FunctionalGroupIdentifier in `diagnostics_config.yaml` with `wwh_obd: { functional_group: "0x33" }` (a byte, `0x00`-`0xFE`; the values are defined in ISO 14229-1 Annex D.5). `uds_generated_init()` passes it to `dtc_database_set_functional_group()`. `19 55 <group>` then reports the same permanent DTCs as 0x15, with the group, the availability mask and DTCFormatIdentifier 0x04; any other group is NRC 0x31. Without the key, 0x55 is NRC 0x12. A declared group also makes 0x01 and 0x07 report DTCFormatIdentifier 0x04, because a server reports one format. One group per ECU; per-DTC groups are not supported.
 
 ### 1.5 Several testers on one CAN bus
@@ -2054,7 +2086,8 @@ An encoding is a typed value with its width and every default filled in, so a re
 
 `snapshots` and `extended_data` say what `0x19 0x04` and `0x19 0x06` answer for the DTC. A snapshot is on the wire its record
 number, the DID count, then each DID's identifier and data in the order of `dids`; an extended-data record is its number
-and `length` bytes. `scripts/e2e_description_layout.py` checks this against the running `bms_ecu` on native_sim in CI.
+and `length` bytes. Since 1.3.0, `stored_data` (only for a DTC that has any, EDS#734) says what `0x19 0x05` answers: per
+record, its number, the DTC and its status, the DID count, then each DID's identifier and data. `scripts/e2e_description_layout.py` checks this against the running `bms_ecu` on native_sim in CI.
 
 ### 7b.4 Services and the stack's own DIDs (1.1.0)
 

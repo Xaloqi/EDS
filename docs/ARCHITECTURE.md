@@ -280,9 +280,10 @@ exact request length (NRC 0x13); anything else is NRC 0x12.
 |---|---|---|
 | 0x01 | reportNumberOfDTCByStatusMask | |
 | 0x02 | reportDTCByStatusMask | |
-| 0x03 | reportDTCSnapshotIdentification | Always empty: no snapshot store (EDS#388) |
-| 0x04 | reportDTCSnapshotRecordByDTCNumber | Record 0xFF only, DTC + status; other records NRC 0x31 |
-| 0x06 | reportDTCExtDataRecordByDTCNumber | Record 0xFF only, DTC + status; other records NRC 0x31 |
+| 0x03 | reportDTCSnapshotIdentification | EDS#388. Stored snapshot records; empty without a layout |
+| 0x04 | reportDTCSnapshotRecordByDTCNumber | EDS#388. Without a layout: record 0xFF only, DTC + status; other records NRC 0x31 |
+| 0x05 | reportDTCStoredDataByRecordNumber | EDS#734. Stored-data records, their own number space; with `CONFIG_EDS_DTC_STORED_DATA_POOL_BYTES` and a layout that has them, NRC 0x12 otherwise |
+| 0x06 | reportDTCExtDataRecordByDTCNumber | EDS#388. Without a layout: record 0xFF only, DTC + status; other records NRC 0x31 |
 | 0x07 | reportNumberOfDTCBySeverityMaskRecord | EDS#145 |
 | 0x08 | reportDTCBySeverityMaskRecord | EDS#145. DTCFunctionalUnit is always 0x00 |
 | 0x09 | reportSeverityInformationOfDTC | EDS#145. Unknown DTC: NRC 0x31 |
@@ -295,10 +296,11 @@ exact request length (NRC 0x13); anything else is NRC 0x12.
 | 0x15 | reportDTCWithPermanentStatus | |
 | 0x55 | reportWWHOBDDTCWithPermanentStatus | EDS#602. The 0x15 DTCs for the ECU's one functional group (`wwh_obd.functional_group`); another group: NRC 0x31; none declared: NRC 0x12. A declared group makes every DTCFormatIdentifier 0x04 |
 
-Not supported (NRC 0x12): 0x05, 0x18, 0x19 (need a snapshot/stored-data
-store, EDS#388); 0x10, 0x16 (need extended data records); 0x0F, 0x11 (mirror
-memory); 0x12, 0x13, 0x42, 0x56 (emissions OBD / WWH-OBD; umbrella #145); 0x17, 0x1A
-(user-defined memory, DTC extended data record by record number).
+Also served: 0x16 reportDTCExtDataRecordByRecordNumber and 0x1A
+reportSupportedDTCExtDataRecord (EDS#145, with extended-data records in the
+layout). Not supported (NRC 0x12): 0x17-0x19 (user-defined memory), 0x42
+(WWH-OBD), 0x56 (readiness groups); 0x0F-0x13 are not defined in ISO
+14229-1:2026.
 
 **Severity.** `severity` in `diagnostics_config.yaml` becomes the DTCSeverity
 byte (ISO 14229-1:2026 Annex D.3, Tables D.10-D.12): 0x20 `maintenance_only`, 0x40
