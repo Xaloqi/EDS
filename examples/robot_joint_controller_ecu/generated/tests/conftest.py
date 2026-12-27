@@ -4,7 +4,7 @@
 #
 # ECU       : RobotJointController
 # Version   : 1.0.0
-# Generated : 2026-12-21T16:49:53Z
+# Generated : 2026-12-27T14:58:39Z
 #
 # PURPOSE: pytest conftest — shared fixtures backed by xaloqi-tester.
 #
@@ -116,7 +116,7 @@ _LEVEL_KEYS: dict = {
 #: monitor, so a record is supported but never stored: 0x19 0x04/0x06 answer the
 #: DTCAndStatusRecord alone, 0x16 the record number alone.
 _DTC_SNAPSHOT_RECORDS: tuple = ((0xA00101, 0x01),)
-_DTC_EXTDATA_RECORDS: tuple = ((0xA00101, 0x01),)
+_DTC_EXTDATA_RECORDS: tuple = ((0xA00101, 0x01),(0xA00101, 0x02),)
 
 _SESSION_ORDINALS: dict = {0x01: 1, 0x02: 2, 0x03: 3}
 
@@ -366,6 +366,11 @@ class _InlineEcuState:
             65282: {
                 "min_session": 3,
                 "sec_level":   1,
+                "support": {"start",                },
+            },
+            65296: {
+                "min_session": 3,
+                "sec_level":   0,
                 "support": {"start",                },
             },
         }

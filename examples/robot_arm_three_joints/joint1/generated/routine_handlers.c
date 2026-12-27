@@ -1,6 +1,6 @@
 // File: generated/routine_handlers.c
 // GENERATED — do NOT edit manually.
-// ECU: RobotArmJoint1  v1.0.0  Generated: 2026-12-12T21:00:16Z
+// ECU: RobotArmJoint1  v1.0.0  Generated: 2026-12-27T14:58:40Z
 
 #include "routine_handlers.h"
 #include "routine_database.h"
@@ -10,6 +10,10 @@
  * Routine callback stubs
  * Replace each stub body with your ECU application logic.
  * ============================================================= */
+
+/* Defined by the application (source: app), not here:
+ *   RID 0xFF10 — StartOperationCycle: routine_start_startoperationcycle()
+ */
 
 /* RID 0xFF00 — HomeAxis0 : startRoutine stub */
 uds_status_t routine_start_homeaxis0(
@@ -106,6 +110,18 @@ uds_status_t routine_handlers_register_all(void)
     entry.stop_cb        = NULL;
     entry.results_cb     = NULL;
     entry.description    = "ClearFaultHistory";
+    status = routine_database_register(&entry);
+    if (status != UDS_STATUS_OK) { return status; }
+
+    /* RID 0xFF10 — StartOperationCycle */
+    entry.rid            = (uint16_t)65296U;
+    entry.support_flags  = (uint8_t)(ROUTINE_SUPPORT_START);
+    entry.min_session    = (uint8_t)UDS_SESSION_EXTENDED;
+    entry.security_level = (uint8_t)0U;
+    entry.start_cb       = routine_start_startoperationcycle;
+    entry.stop_cb        = NULL;
+    entry.results_cb     = NULL;
+    entry.description    = "StartOperationCycle";
     status = routine_database_register(&entry);
     if (status != UDS_STATUS_OK) { return status; }
 

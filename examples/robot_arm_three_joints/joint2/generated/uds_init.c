@@ -5,7 +5,7 @@
  *
  * ECU       : RobotArmJoint2
  * Version   : 1.0.0
- * Generated : 2026-12-12T21:00:17Z
+ * Generated : 2026-12-27T14:58:40Z
  *
  * PURPOSE: Generated UDS stack initialisation. Wires all sub-modules together
  *          using timing constants and database entries derived from YAML.
@@ -128,8 +128,9 @@ static const dtc_snapshot_layout_t s_dtc_snapshot_layout[1] = {
 };
 
 /* { DTC, record number, content, pool offset, data bytes } */
-static const dtc_extdata_layout_t s_dtc_extdata_layout[1] = {
+static const dtc_extdata_layout_t s_dtc_extdata_layout[2] = {
     { (uint32_t)0xA00101UL, (uint8_t)0x01U, DTC_EXTDATA_OCCURRENCE_COUNTER, (uint16_t)0U, (uint16_t)1U },
+    { (uint32_t)0xA00101UL, (uint8_t)0x02U, DTC_EXTDATA_AGING_COUNTER, (uint16_t)0U, (uint16_t)1U },
 };
 
 static const dtc_data_store_layout_t s_dtc_data_layout = {
@@ -137,9 +138,18 @@ static const dtc_data_store_layout_t s_dtc_data_layout = {
     .snapshot_count    = (uint16_t)1U,
     .snapshots_persist = true,
     .extdata           = s_dtc_extdata_layout,
-    .extdata_count     = (uint16_t)1U,
+    .extdata_count     = (uint16_t)2U,
     .extdata_persist   = true,
 };
+/* ── [Xaloqi/EDS#827] Operation cycles and aging ────────────────────────────
+ *
+ * diagnostics_config.yaml sets dtc_settings.operation_cycle: true, so core
+ * must own status bits 1, 4, 5 and 6 and count the cycles (Step 5.3 below).
+ * The switch is a build option (dtc_database.h); without it this file stops
+ * the build rather than run with thresholds core would refuse. */
+#if !EDS_DTC_OPERATION_CYCLE
+#error "set CONFIG_EDS_DTC_OPERATION_CYCLE=y (EDS#827)"
+#endif
 
 /* =============================================================================
  * Public API
@@ -340,6 +350,18 @@ uds_status_t uds_generated_init(
             return status;
         }
 
+    }
+
+    /* ── Step 5.3: DTC aging thresholds [Xaloqi/EDS#827] ─────────────────────
+     *
+     * After the DTCs are registered (Step 5) and before Step 5.5: the mirror
+     * load restores the aging counters, and dtc_database_restore_aging()
+     * ignores a DTC that has no threshold yet, so this order matters.
+     * Thresholds in operation cycles, from aging_threshold in the YAML.
+     */
+    status = dtc_database_set_aging_threshold((uint32_t)0xA00101UL, (uint8_t)3U);
+    if (status != UDS_STATUS_OK) {
+        return status;
     }
 
     /* ── Step 5.4: DTC snapshot / extended-data layout [Xaloqi/EDS#388] ──────

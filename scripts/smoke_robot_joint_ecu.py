@@ -152,7 +152,10 @@ def snapshot(sock, desc):
     """0x19 0x04 for DTC 0xA00101, record 0x01, parsed with the description's layout."""
     dtc_d = next(d for d in desc["dtcs"] if int(str(d["code"]), 0) == DTC)
     dids = {int(str(d["id"]), 0): d for d in desc["dids"]}
-    assert len(dtc_d["snapshots"]) == 1 and len(dtc_d["extended_data"]) == 1, dtc_d
+    # Extended data: 0x01 occurrence counter, 0x02 aging counter (EDS#827).
+    assert len(dtc_d["snapshots"]) == 1, dtc_d
+    assert [(e["record_number"], e["content"]) for e in dtc_d["extended_data"]] == \
+        [("0x01", "occurrence_counter"), ("0x02", "aging_counter")], dtc_d
     rec = dtc_d["snapshots"][0]
     rn = int(str(rec["record_number"]), 0)
     r = uds(sock, [0x19, 0x04, 0xA0, 0x01, 0x01, rn])

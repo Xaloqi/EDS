@@ -5,7 +5,7 @@
  *
  * ECU       : RobotJointController
  * Version   : 1.0.0
- * Generated : 2026-12-19T14:41:03Z
+ * Generated : 2026-12-27T14:58:39Z
  *
  * PURPOSE: Per-example DTC table, exposed as an X-macro list so any
  *          translation unit that already links against this example's
@@ -86,8 +86,9 @@ static const dtc_snapshot_layout_t s_dtc_snapshot_layout[1] = {
 };
 
 /* { DTC, record number, content, pool offset, data bytes } */
-static const dtc_extdata_layout_t s_dtc_extdata_layout[1] = {
+static const dtc_extdata_layout_t s_dtc_extdata_layout[2] = {
     { (uint32_t)0xA00101UL, (uint8_t)0x01U, DTC_EXTDATA_OCCURRENCE_COUNTER, (uint16_t)0U, (uint16_t)1U },
+    { (uint32_t)0xA00101UL, (uint8_t)0x02U, DTC_EXTDATA_AGING_COUNTER, (uint16_t)0U, (uint16_t)1U },
 };
 
 static const dtc_data_store_layout_t s_dtc_data_layout = {
@@ -95,7 +96,7 @@ static const dtc_data_store_layout_t s_dtc_data_layout = {
     .snapshot_count    = (uint16_t)1U,
     .snapshots_persist = true,
     .extdata           = s_dtc_extdata_layout,
-    .extdata_count     = (uint16_t)1U,
+    .extdata_count     = (uint16_t)2U,
     .extdata_persist   = true,
 };
 #endif /* DTC_CONFIG_H */

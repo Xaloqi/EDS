@@ -41,6 +41,13 @@
  *   main()        → init + start diag_task → returns
  *   diag_task     → 1 ms poll loop (ISO-TP + UDS dispatch)
  *
+ * OPERATION CYCLES [EDS#827] (CONFIG_EDS_DTC_OPERATION_CYCLE, prj.conf):
+ *   one dtc_database_operation_cycle_start() after uds_generated_init() (a
+ *   power-up cycle: it also settles the cycle that ran before a reset or a
+ *   power cut), and routine 0xFF10 StartOperationCycle for the next one (a
+ *   robot's cycle is a mission). Both run before or in diag_task, the thread
+ *   of the DTC monitor (joint_sim_step()).
+ *
  * SPDX-License-Identifier: Apache-2.0
  * =============================================================================
  */
@@ -60,6 +67,8 @@
 #include "nvm_store_append.h"
 #endif
 #include "uds_init.h"
+#include "routine_handlers.h"
+#include "dtc_database.h"
 #include "uds_security_algo.h"
 #include "generated_config.h"
 #include "joint_sim.h"
@@ -146,6 +155,30 @@ static void security_init(void)
      * manufacturing time before deploying to production hardware.
      */
     LOG_WRN("Placeholder AES keys active — inject real keys before production.");
+}
+
+/* ---------------------------------------------------------------------------
+ * RID 0xFF10 StartOperationCycle [EDS#827] (diagnostics_config.yaml, source: app)
+ * ---------------------------------------------------------------------------*/
+
+/* startRoutine: settle the cycle that ends and open the next. Refused with
+ * NRC 0x22 (conditionsNotCorrect) when core refuses, which is while
+ * ControlDTCSetting is off: no status changes then, and the ended cycle's
+ * results carry into the next one. No routine status record. */
+uds_status_t routine_start_startoperationcycle(
+    const uint8_t *opt_buf, uint8_t opt_len,
+    uint8_t *result_buf, uint8_t result_buf_len, uint8_t *result_len)
+{
+    (void)opt_buf; (void)opt_len; (void)result_buf; (void)result_buf_len;
+
+    if (result_len == NULL) {
+        return UDS_STATUS_ERR_NULL_PTR;
+    }
+    *result_len = 0U;
+    if (dtc_database_operation_cycle_start() != UDS_STATUS_OK) {
+        return UDS_STATUS_ERR_CONDITIONS_NOT_MET;
+    }
+    return UDS_STATUS_OK;
 }
 
 /* ---------------------------------------------------------------------------
@@ -406,6 +439,14 @@ static int example_start(void)
     rc = uds_generated_init(can, DIAG_RX_CAN_ID, DIAG_TX_CAN_ID);
     if (rc != UDS_STATUS_OK) {
         LOG_ERR("UDS init failed: 0x%02X", (unsigned)rc); return -1;
+    }
+
+    /* [EDS#827] The power-up operation cycle: after the mirror load in
+     * uds_generated_init() (an earlier call is refused), before the monitor
+     * runs. It settles the cycle that was running at the last reset. */
+    rc = dtc_database_operation_cycle_start();
+    if (rc != UDS_STATUS_OK) {
+        LOG_WRN("Operation cycle start refused: 0x%02X", (unsigned)rc);
     }
 
     srv = uds_generated_get_server();
