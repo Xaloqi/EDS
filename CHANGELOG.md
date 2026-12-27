@@ -33,6 +33,24 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **DTC operation cycles and aging, part 1: core and YAML** (Refs #827). Opt-in: `dtc_settings.operation_cycle: true`
+  in the YAML, `CONFIG_EDS_DTC_OPERATION_CYCLE=y` in the build (codegen prints it). With it on, core derives status
+  bits 1, 4, 5 and 6 from each report (bit 1 stays set until the next cycle start, Table D.3), and the application
+  starts cycles with `dtc_database_operation_cycle_start()`: pendingDTC clears after a tested cycle without a
+  failure, and a DTC with an `aging_threshold` (1..254, per DTC or a default) loses confirmedDTC after that many
+  tested cycles without a failure; it keeps testFailedSinceLastClear and its first/most recent, snapshot and extended
+  data records. Refused before `dtc_mirror_load()` and while ControlDTCSetting is off. New
+  `dtc_database_update_status(code, set, clear)`, an atomic read-modify-write that replaces the get + set pattern.
+  The counters persist under the new key `NVM_KEY_DTC_AGING` (0x000B, at most 125 DTCs), and 0x14 zeroes them. A rise
+  of bit 1 is a mirror write trigger; losing it to a power cut in the flush window can age a DTC one cycle early
+  (`config/dtc_mirror.h`, WHAT IS GUARANTEED). `--description` 1.3.0 adds `aging_threshold` per DTC. Aging is the
+  manufacturer's choice; EDS offers one, and the bits follow ISO 14229-1:2026 Annex D. Size, `basic_ecu`: with the
+  switch off the images are identical to before (NUCLEO-H753ZI and FRDM-MCXN947, `zephyr.bin` compared); with it on,
+  +780 bytes flash and +256 bytes RAM on the NUCLEO-H753ZI (115,512 to 116,292 / 65,668 to 65,924), +648 bytes flash
+  and +256 bytes RAM on the FRDM-MCXN947. No example uses it yet: part 2 (the robot example, routine 0xFF10, the
+  `aging_counter` extended-data record, the toolchain templates and simulator) follows. New test module
+  `test_dtc_operation_cycle` (80 modules).
+
 - **Two more WCET probes on the DoIP path, and a code-placement option for measurement builds** (Refs #830).
   `doip_pre` (frame received up to posted to the executor, which includes the DoIP ACK) and `doip_post` (response
   handed to the TCP stack up to `doip_handle_frame()`'s return) split `doip_forward` around `exec_path`;

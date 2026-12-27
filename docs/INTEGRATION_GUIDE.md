@@ -169,7 +169,7 @@ The following table covers every service defined in ISO 14229-1:2020. "Implement
   permanent DTC keeps them, as it keeps its status), and persisted with the DTC mirror (`NVM_KEY_DTC_SNAPSHOTS`,
   `NVM_KEY_DTC_EXTDATA`, at most 499 bytes each; `snapshots_persist = false` keeps a pool in RAM). Record numbers:
   snapshot 0x01-0xEF and 0xF1-0xFE, extended data 0x01-0x8F. A supported record not yet captured answers the
-  DTCAndStatusRecord alone; any other number is NRC 0x31. No aging counter: EDS has no operation cycle.
+  DTCAndStatusRecord alone; any other number is NRC 0x31. An aging-counter record (`content: aging_counter`) comes with EDS#827 part 2; see [Operation cycles and aging](#operation-cycles-and-aging).
   - **Snapshot `read_cb` thread contract.** The capture runs in **the thread that calls `dtc_database_set_status()`**
     (your monitor), not in the UDS thread: the DIDs a snapshot names are read through their `read_cb`, and the
     extended-data callback (`dtc_data_store_set_extdata_cb()`) is called, in that thread, before the DTC lock is
@@ -822,6 +822,90 @@ zephyr_flash_ops_init();
 ```
 
 Without flash ops registered (and without `safeboot.enabled: true`), any `0x34 RequestDownload` is rejected with NRC 0x22 — this is intentional and safe.
+
+<a id="operation-cycles-and-aging"></a>
+### Operation cycles and aging (optional, EDS#827)
+
+By default the application writes the whole DTC status byte with `dtc_database_set_status()`, and core never
+changes a bit on its own: bits 1 and 6 never restart, and only 0x14 clears confirmedDTC. Operation cycles change
+that. Aging is the manufacturer's choice (ISO 14229-1:2026 D.2.1 and D.7 give the bit meanings and an aging-counter
+example, not a required algorithm); EDS offers one, and the status bits follow Annex D.
+
+**Switch it on.**
+
+```yaml
+dtc_settings:
+  operation_cycle: true    # default false: the build is as before
+  aging_threshold: 40      # optional default for every DTC; absent or 0 = never ages
+dtcs:
+  - code: "0xA00101"
+    description: "Joint over-temperature"
+    aging_threshold: 3     # 1..254 operation cycles; 0 = never; overrides the default
+```
+
+Codegen prints `CONFIG_EDS_DTC_OPERATION_CYCLE=y`: add it to `prj.conf` (or define `EDS_DTC_OPERATION_CYCLE=1`
+without Kconfig). It refuses an `aging_threshold` without `operation_cycle: true`, and more than 125 DTCs that age
+(their counters are one NVM record). The generated `uds_init.c` calls `dtc_database_set_aging_threshold()` for each
+DTC that ages, before `dtc_mirror_load()` (toolchain templates from EDS#827 part 2: codegen refuses a template that
+does not, rather than build an ECU that never ages). Without codegen, make the same calls yourself. Cost with the switch on: 2 bytes of RAM per DTC slot
+(`UDS_MAX_DTC_COUNT`), the code (CHANGELOG has the measured sizes) and one more NVM record; with it off the build is
+unchanged.
+
+**When to call it.** The application decides what a cycle is: power-up to power-down, ignition on to off, one robot
+mission. Call `dtc_database_operation_cycle_start()` when one starts. For a power-up cycle, call it once after
+`uds_stack_init()` (`uds_generated_init()`). There is no end call: the start of a cycle also ends the previous one,
+so a cycle cut short by a power loss is still evaluated, at the next start. The call returns:
+
+- `UDS_STATUS_ERR_NOT_INITIALIZED` before `dtc_mirror_load()` has run (the restored counters would be stepped over);
+- `UDS_STATUS_ERR_CONDITIONS_NOT_MET` while ControlDTCSetting is off (Annex D.2.1: no status transition then). Nothing
+  changes; the cycle's results carry into the next one, so a failure in either stops the aging step.
+
+**Who owns which bit** (with the switch on):
+
+| Bit | Name | Owner | Rule |
+|---|---|---|---|
+| 0 | testFailed | application | the latest result; carries over a cycle start |
+| 1 | testFailedThisOperationCycle | core | set by a report with bit 0 = 1; stays set until the next cycle start, even if the application writes 0 (Table D.3) |
+| 2 | pendingDTC | application sets it | core clears it at a cycle start after a cycle in which the test ran and did not fail (Table D.4) |
+| 3 | confirmedDTC | application sets it | your confirmation rule; core clears it when the aging threshold is reached |
+| 4 | testNotCompletedSinceLastClear | core | cleared by any report; set again only by 0x14 |
+| 5 | testFailedSinceLastClear | core | set by a report with bit 0 = 1; cleared only by 0x14, not by aging |
+| 6 | testNotCompletedThisOperationCycle | core | cleared by any report; set at each cycle start |
+| 7 | warningIndicatorRequested | application | not touched |
+
+Whatever the application writes into bits 1, 4, 5 and 6 is ignored. A DTC that has aged reads bit 5 set and bits 0, 2
+and 3 clear: failed once, healed since.
+
+**At a cycle start**, for each DTC: pendingDTC as above; then, for a DTC with a threshold, a failure in the cycle that
+ended (bit 1, or bit 0 still set) resets the aging counter to 0; otherwise, while confirmedDTC is set, a cycle in
+which the test ran steps it by 1, and at the threshold confirmedDTC clears and the counter holds there until the next
+failure or a 0x14. A cycle in which the test did not run leaves the counter. Then bit 1 clears and bit 6 sets. The
+first/most recent confirmed DTC records (0x19 0x0C/0x0E) keep naming an aged DTC until 0x14 (§11.3.1.13), and so do
+its snapshot and extended data. 0x14 sets the counters of the DTCs it clears to 0.
+
+**Use `dtc_database_update_status(code, set_mask, clear_mask)`**, not `dtc_database_get_entry()` followed by
+`dtc_database_set_status()`, to change one bit, for example "test passed again":
+
+```c
+(void)dtc_database_update_status(DTC_JOINT_OVERTEMP, 0U, DTC_STATUS_TEST_FAILED);
+```
+
+It reads and writes the byte in one critical section. With the two-call pattern, a cycle start between the read and
+the write is undone by the stale byte, and an aged confirmedDTC comes back. `dtc_database_set_status(code, b)` is
+`update_status(code, b, 0xFF)`; both are refused while ControlDTCSetting is off.
+
+**Persistence and the flush window.** The counters persist under `NVM_KEY_DTC_AGING`, written with the DTC mirror
+(`config/dtc_mirror.h`, WHAT IS GUARANTEED). A rise of bit 1 (a failure in the cycle) is a write trigger, as a change
+of bit 3 or 5 is; so is a cycle start that changes bit 1, bit 3 or a counter. Each is written at most
+`DTC_MIRROR_FLUSH_INTERVAL_MS` later. A power loss inside that window loses the change. Losing a counter step only
+delays aging by one cycle. Losing a bit-1 rise can age the DTC one cycle early, because the next cycle start then sees
+a cycle without a failure: the same window confirmedDTC already has. A missing or corrupt aging record loads as all
+counters 0 (aging starts again; the DTC stays confirmed longer). Per confirmed fault, aging writes at most
+threshold + 1 times.
+
+**The fault detection counter stays yours.** Core does not reset the FDC at a cycle start. Figure D.10 shows it at 0
+when a new cycle starts; that is an example, and resetting it is the manufacturer's choice
+(`dtc_database_set_fault_counter()`).
 
 ---
 
@@ -1913,7 +1997,7 @@ template), with no timestamp: two runs over one config and one codegen version a
 | `timing` | P2, P2\*, S3 in ms |
 | `sessions`, `security_levels`, `authentication` | The sessions on offer; the 0x27 levels the config uses, with their seed and key sub-functions; the SID 0x29 roles |
 | `dids` | Id, name, length, access, session, security levels, `category` (since 1.2.0), `io_control`, `write_range`, and `encoding` when the YAML has one. Since 1.1.0 also the DIDs the stack serves itself, marked `served_by: "stack"` (§7b.4) |
-| `dtcs` | Code, `text`, description, severity name and byte, the `snapshots` and `extended_data` the DTC stores, by record number, and `aging_threshold` for a DTC that ages (since 1.3.0, §"Operation cycles and aging") |
+| `dtcs` | Code, `text`, description, severity name and byte, the `snapshots` and `extended_data` the DTC stores, by record number, and `aging_threshold` for a DTC that ages (since 1.3.0, [Operation cycles and aging](#operation-cycles-and-aging)) |
 | `routines` | Id, name, session, level, sub-functions, typed `parameters` and `results` |
 | `services` | Since 1.1.0: each service the ECU serves, with its sessions and level (§7b.4) |
 
