@@ -4,9 +4,9 @@
 #
 # Module-level Kconfig definitions: ISO-TP transport timing and padding,
 # diagnostics task, watchdog window, key and ACL policy. Every symbol here is
-# read by the code (build_tests.sh checks it, EDS#455). UDS session timing and
-# the SecurityAccess lockout are configured in diagnostics_config.yaml, not
-# here.
+# read by the code (build_tests.sh checks it, EDS#455). The UDS S3 timeout is
+# set in diagnostics_config.yaml; the SecurityAccess attempt limit and lockout
+# are constants in the generated safety_config.h. None of them is set here.
 #
 # USAGE: Override in prj.conf:
 #   CONFIG_ISOTP_TIMEOUT_CR_MS=1000
@@ -184,8 +184,12 @@ config EDS_CAN_RX_QUEUE_DEPTH
 
 # ---------------------------------------------------------------------------
 # UDS session timing and SecurityAccess lockout are NOT Kconfig parameters.
-# They come from diagnostics_config.yaml via codegen (GEN_S3_SERVER_TIMEOUT_MS,
-# GEN_SAFETY_MAX_SA_ATTEMPTS, GEN_SAFETY_SA_LOCKOUT_MS). [EDS#455] The
+# The S3 server timeout comes from diagnostics_config.yaml via codegen
+# (GEN_S3_SERVER_TIMEOUT_MS). The SecurityAccess attempt limit (3) and lockout
+# (10 s) are NOT set from the YAML: GEN_SAFETY_MAX_SA_ATTEMPTS and
+# GEN_SAFETY_SA_LOCKOUT_MS are constants in the generated safety_config.h
+# (EDS-toolchain tools/templates/safety_config.h.j2); to change them, edit that
+# template or the generated file. [EDS#455, EDS#844] The
 # CONFIG_UDS_SESSION_S3_TIMEOUT_MS / _SECURITY_MAX_ATTEMPTS / _SECURITY_LOCKOUT_MS
 # symbols that used to be here were never read; they are removed so a prj.conf
 # that still sets them now gets a Kconfig warning naming the symbol ("attempt
