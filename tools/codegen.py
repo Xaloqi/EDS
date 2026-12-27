@@ -369,6 +369,11 @@ DTC_DATA_CAPTURE_MAX_BYTES = 1024
 #: UDS_MAX_PAYLOAD_LEN (core/uds_types.h): the largest response. ISO 14229-1:2026
 #: Table 336 has no NRC 0x14 for 0x19, so records are sized at build time.
 UDS_MAX_PAYLOAD_LEN = 4095
+#: [EDS#827] DTC_AGING_THRESHOLD_MAX and DTC_AGING_MAX_DTCS (config/dtc_database.h):
+#: the largest aging threshold, and the most DTCs with one (NVM_KEY_DTC_AGING
+#: holds 9 + 4 x 125 = 509 bytes).
+DTC_AGING_THRESHOLD_MAX = 254
+DTC_AGING_MAX_DTCS = 125
 _RID_PATTERN = re.compile(r"^0[xX][0-9A-Fa-f]{4}$")  # RID is 16-bit like DID
 _CAN_ID_PATTERN = re.compile(r"^0[xX][0-9A-Fa-f]{1,8}$")
 
@@ -1534,6 +1539,9 @@ def validate_config(cfg: Dict[str, Any]) -> None:
     # ── dtc_snapshots / dtc_extended_data (optional) — 0x19 records [EDS#388] ──
     _dtc_data_layout(cfg, warn=True)
 
+    # ── dtc_settings / aging_threshold (optional) — operation cycles [EDS#827] ──
+    _dtc_aging(cfg)
+
     # ── programming.fingerprint (optional) — 0x2E latch, F184 [EDS#651] ──
     _programming_fingerprint(cfg)
 
@@ -1933,7 +1941,7 @@ def render_sovd_cda(cfg, output_dir):
 
 #: Semver of the eds_description.json FORMAT (not of EDS). A new optional key
 #: is a minor bump, a removed or re-typed key a major bump.
-DESCRIPTION_VERSION = "1.2.0"
+DESCRIPTION_VERSION = "1.3.0"
 DESCRIPTION_FILENAME = "eds_description.json"
 #: The JSON Schema of the format, relative to the repository root.
 DESCRIPTION_SCHEMA_PATH = "schema/eds_description.schema.json"
@@ -2155,6 +2163,7 @@ def build_description(cfg: Dict[str, Any]) -> Dict[str, Any]:
     1.1.0 adds `services` (the default access table) and the DIDs the stack
     serves itself (`served_by: "stack"`), both from tools/uds_services.yaml.
     1.2.0 adds each DID's `category` (did_category()).
+    1.3.0 adds each DTC's `aging_threshold`, when it ages (EDS#827).
 
     Every string is the raw config value; json.dumps owns the escaping (the
     build_sovd_cda() lesson, tests/test_codegen_structured_output_fidelity.py).
@@ -2229,6 +2238,9 @@ def build_description(cfg: Dict[str, Any]) -> Dict[str, Any]:
     did_entries.extend(_description_stack_dids(cfg, services_data))
 
     records = _description_dtc_records(cfg)
+    aging = _dtc_aging(cfg)
+    aging_thresholds = {t["code"]: t["threshold"]
+                        for t in (aging["thresholds"] if aging else [])}
     dtc_entries = []
     for dtc in cfg.get("dtcs", []) or []:
         code = _normalise_hex(dtc["code"])
@@ -2244,6 +2256,8 @@ def build_description(cfg: Dict[str, Any]) -> Dict[str, Any]:
         }
         if "text" in dtc:
             entry["text"] = dtc["text"]
+        if code in aging_thresholds:   # [EDS#827] description 1.3.0
+            entry["aging_threshold"] = aging_thresholds[code]
         dtc_entries.append(entry)
 
     routine_entries = []
@@ -2563,10 +2577,14 @@ def _dtc_data_layout(cfg: Dict[str, Any], warn: bool = False) -> Optional[Dict[s
             _fatal(f"VALIDATION: {where}: record number 0x{rec:02X} is already "
                    f"declared by dtc_extended_data[{ext_defs[rec]['idx']}].")
         content = ext.get("content")
+        if content == "aging_counter":
+            # [EDS#827] The YAML name is reserved; the record is built in part 2.
+            _fatal(f"VALIDATION: {where}: content 'aging_counter' is not supported "
+                   "yet: it comes with EDS#827 part 2. Read the counter with "
+                   "dtc_database_get_aging() until then.")
         if content not in _DTC_EXTDATA_CONTENTS:
             _fatal(f"VALIDATION: {where}: 'content' must be one of "
-                   f"{sorted(_DTC_EXTDATA_CONTENTS)}, got: {content!r}. "
-                   "(EDS keeps no aging counter: it has no operation cycle.)")
+                   f"{sorted(_DTC_EXTDATA_CONTENTS)}, got: {content!r}.")
         if content == "occurrence_counter":
             if ext.get("length", 1) != 1:
                 _fatal(f"VALIDATION: {where}: an occurrence_counter is 1 byte; "
@@ -2760,6 +2778,98 @@ def _programming_fingerprint(cfg: Dict[str, Any]) -> Optional[Dict[str, int]]:
         _fatal(f"{where}.security_level must be 0 or 1, got: {level!r}. WriteDataByIdentifier "
                "(0x2E) is accepted only at SecurityAccess level 1 (core/uds_access_table.c).")
     return {"write_did": did, "length": length, "security_level": level}
+
+
+def _dtc_aging_check(cfg: Dict[str, Any]) -> Tuple[Optional[Dict[str, Any]], List[str]]:
+    """Operation cycles and aging [EDS#827]: (context or None, problems).
+
+    YAML:
+      dtc_settings:
+        operation_cycle: true    # default false: the build is as before
+        aging_threshold: 40      # optional default for every DTC; 0 = never
+      dtcs[].aging_threshold: 3  # 0..254; overrides the default
+
+    With operation_cycle the build needs CONFIG_EDS_DTC_OPERATION_CYCLE=y; core
+    then derives status bits 1, 4, 5, 6 and the application starts cycles with
+    dtc_database_operation_cycle_start(). The context is {"thresholds":
+    [{"code": "0x..", "threshold": n}]} for the DTCs that age, in YAML order:
+    uds_init.c calls dtc_database_set_aging_threshold() for each, before
+    dtc_mirror_load(). None when operation_cycle is not true.
+
+    Refused: an aging_threshold without operation_cycle: true (nothing would
+    count the cycles), and more than DTC_AGING_MAX_DTCS DTCs that age (their
+    counters are one NVM record). Messages carry no "VALIDATION:" prefix.
+    """
+    errors: List[str] = []
+    settings = cfg.get("dtc_settings")
+    if settings is None:
+        settings = {}
+    if not isinstance(settings, dict):
+        return None, ["'dtc_settings' must be a mapping, e.g. "
+                      "'dtc_settings: {operation_cycle: true, aging_threshold: 40}'."]
+    unknown = set(settings) - {"operation_cycle", "aging_threshold"}
+    if unknown:
+        errors.append(f"dtc_settings: unknown key(s) {sorted(unknown)}. "
+                      "Keys: operation_cycle, aging_threshold.")
+    enabled = settings.get("operation_cycle", False)
+    if not isinstance(enabled, bool):
+        errors.append(f"dtc_settings.operation_cycle must be true or false, "
+                      f"got: {enabled!r}")
+        enabled = False
+
+    def threshold(raw: Any, where: str) -> int:
+        if not isinstance(raw, int) or isinstance(raw, bool) \
+                or not 0 <= raw <= DTC_AGING_THRESHOLD_MAX:
+            errors.append(f"{where}: 'aging_threshold' must be an integer 1 to "
+                          f"{DTC_AGING_THRESHOLD_MAX} (operation cycles), or 0 for "
+                          f"never, got: {raw!r}")
+            return 0
+        return raw
+
+    default = 0
+    declared: List[str] = []
+    if "aging_threshold" in settings:
+        default = threshold(settings["aging_threshold"], "dtc_settings")
+        declared.append("dtc_settings")
+    thresholds: List[Dict[str, Any]] = []
+    for idx, dtc in enumerate(cfg.get("dtcs") or []):
+        if not isinstance(dtc, dict):
+            continue
+        where = f"dtcs[{idx}] ({dtc.get('code')})"
+        value = default
+        if "aging_threshold" in dtc:
+            value = threshold(dtc["aging_threshold"], where)
+            declared.append(where)
+        if value > 0 and isinstance(dtc.get("code"), str):
+            thresholds.append({"code": _normalise_hex(dtc["code"]), "threshold": value})
+
+    if declared and not enabled:
+        errors.append(f"{', '.join(declared)} set 'aging_threshold', but "
+                      "dtc_settings.operation_cycle is not true: without operation "
+                      "cycles nothing counts the cycles, so the DTC would never age. "
+                      "FIX: set 'dtc_settings: {operation_cycle: true}' (EDS#827), or "
+                      "drop the thresholds.")
+    if len(thresholds) > DTC_AGING_MAX_DTCS:
+        errors.append(f"{len(thresholds)} DTCs have an aging threshold; at most "
+                      f"{DTC_AGING_MAX_DTCS} can (their counters are one NVM record, "
+                      "NVM_KEY_DTC_AGING). Set aging_threshold: 0 on the others.")
+    if errors or not enabled:
+        return None, errors
+    return {"thresholds": thresholds}, errors
+
+
+def dtc_aging_errors(cfg: Dict[str, Any]) -> List[str]:
+    """Every problem with dtc_settings / aging_threshold [EDS#827], for
+    config_parser.py. An empty list means valid."""
+    return _dtc_aging_check(cfg)[1]
+
+
+def _dtc_aging(cfg: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """_dtc_aging_check()'s context; exits on the first problem."""
+    context, errors = _dtc_aging_check(cfg)
+    if errors:
+        _fatal("VALIDATION: " + "\n       VALIDATION: ".join(errors))
+    return context
 
 
 def _wwh_obd_functional_group(cfg: Dict[str, Any]) -> Optional[int]:
@@ -3092,6 +3202,8 @@ def build_uds_init_context(cfg: Dict[str, Any]) -> Dict[str, Any]:
         "wwh_obd_functional_group": _wwh_obd_functional_group(cfg),
         # [EDS#388] None unless a DTC references a snapshot or extended-data record.
         "dtc_data":              _dtc_data_layout(cfg),
+        # [EDS#827] None unless dtc_settings.operation_cycle is true.
+        "dtc_aging":             _dtc_aging(cfg),
         # [EDS#651] None unless the YAML declares programming.fingerprint.
         "fingerprint":           _programming_fingerprint(cfg),
         # [EDS#52 A4] None unless the YAML enables 'authentication:' (SID 0x29).
@@ -3406,6 +3518,15 @@ def render_and_write(
                 "is not present in the context. Check the context builder function.",
                 code=3
             )
+
+        # [EDS#827] Templates older than the aging thresholds render without
+        # them, and the ECU would never age: refuse instead.
+        aging = context.get("dtc_aging") if isinstance(context, dict) else None
+        if output_name == "uds_init.c" and aging and aging["thresholds"] \
+                and "dtc_database_set_aging_threshold" not in rendered:
+            _fatal("VALIDATION: the YAML sets aging thresholds, but the uds_init.c "
+                   f"template in {template_dir} does not set them (it predates "
+                   "EDS#827). Update the toolchain templates.")
 
         out_path = output_dir / output_name
         out_path.write_text(rendered, encoding="utf-8")
@@ -4735,6 +4856,12 @@ def main() -> None:
               f"CONFIG_EDS_DTC_SNAPSHOT_POOL_BYTES>={dtc_data['snapshot_pool_bytes']}, "
               f"CONFIG_EDS_DTC_EXTDATA_POOL_BYTES>={dtc_data['extdata_pool_bytes']}, "
               f"CONFIG_EDS_DTC_CAPTURE_MAX_BYTES>={dtc_data['capture_bytes']}.")
+    dtc_aging = _dtc_aging(cfg)
+    if dtc_aging is not None:
+        # [EDS#827] Core owns status bits 1, 4, 5, 6 only in that build.
+        print(f"[2/5] DTC operation cycles: {len(dtc_aging['thresholds'])} DTC(s) "
+              "with an aging threshold. The build needs "
+              "CONFIG_EDS_DTC_OPERATION_CYCLE=y.")
 
     # ── Step 2B: Safety validation (Phase 3) ─────────────────────────────────
     if safety_wrappers:

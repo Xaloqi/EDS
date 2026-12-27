@@ -1907,13 +1907,13 @@ template), with no timestamp: two runs over one config and one codegen version a
 
 | Key | Holds |
 |---|---|
-| `description_version` | Semver of the format: `1.0.0` to start, `1.1.0` adds `services` and the stack's own DIDs, `1.2.0` each DID's `category`. A minor version adds optional keys, a major version removes or re-types one. Readers of a 1.x file ignore keys they do not know. It is not the EDS version |
+| `description_version` | Semver of the format: `1.0.0` to start, `1.1.0` adds `services` and the stack's own DIDs, `1.2.0` each DID's `category`, `1.3.0` each aging DTC's `aging_threshold`. A minor version adds optional keys, a major version removes or re-types one. Readers of a 1.x file ignore keys they do not know. It is not the EDS version |
 | `generator`, `ecu` | Codegen version; `metadata` of the YAML |
 | `transport` | `kind` (`can`, `doip`, `both`); `can`: request, response, functional and periodic IDs, 29-bit flags (always false: codegen refuses a 29-bit ID, §1.2), CAN FD; `doip`: logical and source address, port, discovery |
 | `timing` | P2, P2\*, S3 in ms |
 | `sessions`, `security_levels`, `authentication` | The sessions on offer; the 0x27 levels the config uses, with their seed and key sub-functions; the SID 0x29 roles |
 | `dids` | Id, name, length, access, session, security levels, `category` (since 1.2.0), `io_control`, `write_range`, and `encoding` when the YAML has one. Since 1.1.0 also the DIDs the stack serves itself, marked `served_by: "stack"` (§7b.4) |
-| `dtcs` | Code, `text`, description, severity name and byte, and the `snapshots` and `extended_data` the DTC stores, by record number |
+| `dtcs` | Code, `text`, description, severity name and byte, the `snapshots` and `extended_data` the DTC stores, by record number, and `aging_threshold` for a DTC that ages (since 1.3.0, §"Operation cycles and aging") |
 | `routines` | Id, name, session, level, sub-functions, typed `parameters` and `results` |
 | `services` | Since 1.1.0: each service the ECU serves, with its sessions and level (§7b.4) |
 
