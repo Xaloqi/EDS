@@ -279,7 +279,9 @@ CFLAGS=(
 # translation unit (config/dtc_data_store.c included). A layout in dtc_config.h
 # needs them at least as large as the generated uds_init.c asks for; without a
 # layout the macros are absent and the store stays disabled, as before.
-for pool in SNAPSHOT EXTDATA; do
+# [EDS#734] STORED_DATA: the stored-data pool (0x19 0x05), present only when
+# the YAML declares dtc_stored_data records.
+for pool in SNAPSHOT EXTDATA STORED_DATA; do
     bytes=$(sed -n "s/^#define GEN_DTC_${pool}_POOL_BYTES  *\\([0-9][0-9]*\\)U*\$/\\1/p" \
             "${EXAMPLE_GENERATED}/dtc_config.h")
     if [[ -n "${bytes}" ]]; then
