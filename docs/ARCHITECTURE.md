@@ -246,7 +246,7 @@ Python test layout and how to run them.
 The central entry point for all UDS requests. Receives a parsed UDS PDU from the ISO-TP layer,
 looks up the SID in the dispatch table, and calls the corresponding service handler.
 
-**19 implemented service handlers:**
+**20 implemented service handlers** (0x29 only with `CONFIG_EDS_AUTH`):
 
 | SID  | Service |
 |------|---------|
@@ -258,6 +258,7 @@ looks up the SID in the dispatch table, and calls the corresponding service hand
 | 0x23 | ReadMemoryByAddress |
 | 0x27 | SecurityAccess |
 | 0x28 | CommunicationControl |
+| 0x29 | Authentication (opt-in, `CONFIG_EDS_AUTH`) |
 | 0x2A | ReadDataByPeriodicIdentifier |
 | 0x2E | WriteDataByIdentifier |
 | 0x2F | InputOutputControlByIdentifier |

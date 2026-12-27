@@ -56,7 +56,7 @@ COUNT_DOCS = (
     "docs/llms.txt",
 )
 COUNT_RE = re.compile(
-    r"\b(\d+) (?:UDS )?service handlers\b"
+    r"\b(\d+) (?:implemented )?(?:UDS )?service handlers\b"
     r"|dispatcher — (\d+) SIDs"
     r"|\bof the (\d+) (?:implemented )?(?:UDS )?services\b"
     r"|\ball (\d+) services ×"
