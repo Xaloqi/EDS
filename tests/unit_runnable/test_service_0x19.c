@@ -62,15 +62,23 @@
  *   TC-0x19-067  0x06 0xFE (no OBD records) and an unsupported number → 0x31
  *   TC-0x19-068  0x14 clears records: 0x03 empty, 0x04/0x06 status only
  *   TC-0x19-069  0x14 of one DTC: the other DTC keeps its records
- *   [EDS#145] 0x16, 0x1A (with the same layout); 0x05 not served
- *   TC-0x19-072  0x05 with a layout is still NRC 0x12 (no stored-data records)
+ *   [EDS#145] 0x16, 0x1A (with the same layout)
+ *   TC-0x19-072  0x05 with a layout without stored-data records: NRC 0x12
+ *   [EDS#734] 0x05 with stored-data records (built with the stored-data pool)
+ *   TC-0x19-076  19 05 recNo: that record of every DTC that has it stored
+ *   TC-0x19-077  19 05 FF: every stored record of every DTC, in layout order
+ *   TC-0x19-078  a supported number with nothing stored: 59 05 recNo
+ *   TC-0x19-079  an unsupported number, 0x00 included: NRC 0x31
+ *   TC-0x19-080  request length other than 3: NRC 0x13; suppress bit
+ *   TC-0x19-081  0x14 all / one empties the records
+ *   TC-0x19-082  a snapshot and a stored-data record with one number stay apart
  *   TC-0x19-073  0x16 one record number across DTCs; 0x31 outside 0x00-0xEF
  *                and for a number no DTC has; nothing stored → number alone
  *   TC-0x19-074  0x1A DTCs supporting a record, stored or not; none → mask
  *                alone; 0x00/0xFE/0xFF → NRC 0x31
  *   TC-0x19-075  0x16/0x1A exact request length (NRC 0x13)
  *   General
- *   TC-0x19-022  0x05 → NRC 0x12 (not served)
+ *   TC-0x19-022  0x05 without stored-data records → NRC 0x12
  *   TC-0x19-023  suppressPosRspMsgIndicationBit (bit 7) stripped correctly
  *   TC-0x19-024  Request length 1 (SID only) → ERR_INVALID_PARAM (NRC 0x13)
  *   TC-0x19-025  NULL req  → ERR_NULL_PTR
@@ -698,8 +706,8 @@ ZTEST(test_service_0x19, tc021_supported_dtcs_empty_database)
 /* ---- General ---------------------------------------------------------- */
 
 /**
- * TC-0x19-022: 0x05 is not served (NRC 0x12): EDS keeps no stored-data
- * records separate from its snapshot records. TC-0x19-072: also with a layout.
+ * TC-0x19-022: 0x05 without stored-data records is NRC 0x12 (as before
+ * EDS#734). TC-0x19-072: also with a snapshot layout; TC-0x19-076..082 serve it.
  */
 ZTEST(test_service_0x19, tc022_unsupported_subfunction)
 {
@@ -1192,8 +1200,8 @@ ZTEST(test_service_0x19, tc041_new_subfns_exact_length)
 }
 
 /** TC-0x19-042: what stays unsupported is still NRC 0x12. 0x16 and 0x1A are
- *  served only with a store layout (TC-0x19-073..075); without one they are
- *  0x12 as before. 0x05 is never served. */
+ *  served only with a store layout (TC-0x19-073..075), and 0x05 only with
+ *  stored-data records (TC-0x19-076..082); without them they are 0x12. */
 ZTEST(test_service_0x19, tc042_remaining_subfns_unsupported)
 {
     static const uint8_t unsupported[] = {
@@ -1540,7 +1548,7 @@ ZTEST(test_service_0x19, tc072_stored_data_not_served)
     uds_msg_buf_t resp;
     uint32_t i;
 
-    setup_records();   /* a layout with snapshot records: still not 0x05 data */
+    setup_records();   /* snapshot records, no stored data: never 0x05 data */
     for (i = 0U; i < sizeof(recs); i++) {
         zassert_equal(UDS_STATUS_ERR_SUBFUNCTION_NOT_SUP, ask_rec(0x05U, recs[i], &resp), "");
     }
@@ -1604,6 +1612,171 @@ ZTEST(test_service_0x19, tc075_new_subfns_exact_length)
         zassert_equal(UDS_STATUS_ERR_INVALID_PARAM, uds_service_0x19_handler(&g_srv, &s2, &resp), "");
         zassert_equal(UDS_STATUS_ERR_INVALID_PARAM, uds_service_0x19_handler(&g_srv, &s4, &resp), "");
     }
+}
+
+/* ---- [EDS#734] 0x05 reportDTCStoredDataByRecordNumber ----------------- */
+
+/* k_layout plus stored data, its own number space:
+ * DTC_A: 0x01 latest {speed} (snapshot 0x01 is {speed, temp}), 0x30 first {temp, speed};
+ * DTC_B: 0x01 latest {temp}. DTC_C: none. */
+static const uint16_t k_temp_speed[] = { DID_TEMP, DID_SPEED };
+static const uint16_t k_speed[]      = { DID_SPEED };
+static const dtc_stored_data_layout_t k_sd[] = {
+    { DTC_A, 0x01U, DTC_SNAPSHOT_UPDATE_LATEST, 1U, k_speed,      0U, 2U },
+    { DTC_A, 0x30U, DTC_SNAPSHOT_UPDATE_FIRST,  2U, k_temp_speed, 3U, 3U },
+    { DTC_B, 0x01U, DTC_SNAPSHOT_UPDATE_LATEST, 1U, k_temp,       7U, 1U },
+};
+static const dtc_data_store_layout_t k_sd_layout = {
+    k_snaps, 3U, false, k_ext, 3U, false, k_sd, 3U, false
+};
+
+/* setup_records() with the stored-data layout: DTC_A captured (0x09),
+ * DTC_B pending (0x04), nothing stored for it. */
+static void setup_stored(void)
+{
+    setup_records();
+    zassert_equal(UDS_STATUS_OK, dtc_data_store_set_layout(&k_sd_layout), "layout");
+    (void)dtc_database_set_status(DTC_A, 0x08U);
+    (void)dtc_database_set_status(DTC_A, 0x09U);
+}
+
+static const uint8_t k_a01[] = { 0x01, 0xC0, 0x01, 0x00, 0x09, 0x01, 0x01, 0x00, 0x12, 0x34 };
+static const uint8_t k_a30[] = { 0x30, 0xC0, 0x01, 0x00, 0x09, 0x02,
+                                 0x01, 0x01, 0x56, 0x01, 0x00, 0x12, 0x34 };
+static const uint8_t k_b01[] = { 0x01, 0xC0, 0x02, 0x00, 0x05, 0x01, 0x01, 0x01, 0x56 };
+
+/* Expect 59 05 followed by the given entries, back to back. */
+static void expect_05(const uds_msg_buf_t *resp, const uint8_t *const *entries,
+                      const uint16_t *lens, uint32_t n)
+{
+    uint8_t  exp[64];
+    uint16_t pos = 2U;
+    uint32_t i;
+
+    exp[0] = 0x59U; exp[1] = 0x05U;
+    for (i = 0U; i < n; i++) {
+        (void)memcpy(&exp[pos], entries[i], lens[i]);
+        pos = (uint16_t)(pos + lens[i]);
+    }
+    expect_bytes(resp, exp, pos);
+}
+
+/** TC-0x19-076 */
+ZTEST(test_service_0x19, tc076_stored_data_by_record)
+{
+    const uint8_t *const one[] = { k_a01 };
+    const uint16_t       one_n[] = { sizeof(k_a01) };
+    const uint8_t *const two[] = { k_a01, k_b01 };
+    const uint16_t       two_n[] = { sizeof(k_a01), sizeof(k_b01) };
+    uds_msg_buf_t resp;
+
+    setup_stored();
+    zassert_equal(UDS_STATUS_OK, ask_rec(0x05U, 0x01U, &resp), "");
+    expect_05(&resp, one, one_n, 1U);   /* DTC_B has 0x01, nothing stored yet */
+    (void)dtc_database_set_status(DTC_B, 0x05U);   /* B fails: captured */
+    zassert_equal(UDS_STATUS_OK, ask_rec(0x05U, 0x01U, &resp), "");
+    expect_05(&resp, two, two_n, 2U);
+}
+
+/** TC-0x19-077 */
+ZTEST(test_service_0x19, tc077_stored_data_all_records)
+{
+    const uint8_t *const a[] = { k_a01, k_a30 };
+    const uint16_t       a_n[] = { sizeof(k_a01), sizeof(k_a30) };
+    const uint8_t *const all[] = { k_a01, k_a30, k_b01 };
+    const uint16_t       all_n[] = { sizeof(k_a01), sizeof(k_a30), sizeof(k_b01) };
+    uds_msg_buf_t resp;
+
+    setup_stored();
+    zassert_equal(UDS_STATUS_OK, ask_rec(0x05U, 0xFFU, &resp), "");
+    expect_05(&resp, a, a_n, 2U);
+    (void)dtc_database_set_status(DTC_B, 0x05U);
+    zassert_equal(UDS_STATUS_OK, ask_rec(0x05U, 0xFFU, &resp), "");
+    expect_05(&resp, all, all_n, 3U);   /* across DTCs, in layout order */
+}
+
+/** TC-0x19-078 */
+ZTEST(test_service_0x19, tc078_stored_data_nothing_stored)
+{
+    static const uint8_t exp30[] = { 0x59, 0x05, 0x30 };
+    static const uint8_t expff[] = { 0x59, 0x05, 0xFF };
+    uds_msg_buf_t resp;
+
+    setup_records();
+    zassert_equal(UDS_STATUS_OK, dtc_data_store_set_layout(&k_sd_layout), "");   /* empty */
+    zassert_equal(UDS_STATUS_OK, ask_rec(0x05U, 0x30U, &resp), "");
+    expect_bytes(&resp, exp30, sizeof(exp30));
+    zassert_equal(UDS_STATUS_OK, ask_rec(0x05U, 0xFFU, &resp), "");
+    expect_bytes(&resp, expff, sizeof(expff));
+}
+
+/** TC-0x19-079 */
+ZTEST(test_service_0x19, tc079_stored_data_unsupported_record)
+{
+    static const uint8_t recs[] = { 0x00U, 0x02U, 0x31U, 0xFEU };
+    uds_msg_buf_t resp;
+    uint32_t i;
+
+    setup_stored();
+    for (i = 0U; i < sizeof(recs); i++) {
+        zassert_equal(UDS_STATUS_ERR_REQUEST_OUT_OF_RANGE, ask_rec(0x05U, recs[i], &resp),
+                      "record 0x%02X", recs[i]);
+        zassert_equal(0U, resp.length, "no positive bytes left behind");
+    }
+}
+
+/** TC-0x19-080 */
+ZTEST(test_service_0x19, tc080_stored_data_length_and_suppress)
+{
+    uds_msg_buf_t resp = { 0 };
+    uds_msg_buf_t req;
+
+    setup_stored();
+    req = make_req_1(0x05U);
+    zassert_equal(UDS_STATUS_ERR_INVALID_PARAM, uds_service_0x19_handler(&g_srv, &req, &resp),
+                  "19 05: NRC 0x13");
+    req = make_req_3(0x05U, 0x01U, 0x00U);
+    zassert_equal(UDS_STATUS_ERR_INVALID_PARAM, uds_service_0x19_handler(&g_srv, &req, &resp),
+                  "19 05 01 00: NRC 0x13");
+    req = make_req_2(0x85U, 0x01U);
+    zassert_equal(UDS_STATUS_OK, uds_service_0x19_handler(&g_srv, &req, &resp), "");
+    zassert_equal(0x05U, resp.data[1], "0x85 handled as 0x05");
+}
+
+/** TC-0x19-081 */
+ZTEST(test_service_0x19, tc081_stored_data_cleared)
+{
+    const uint8_t *const b[] = { k_b01 };
+    const uint16_t       b_n[] = { sizeof(k_b01) };
+    static const uint8_t empty[] = { 0x59, 0x05, 0xFF };
+    uds_msg_buf_t resp;
+
+    setup_stored();
+    (void)dtc_database_set_status(DTC_B, 0x05U);
+    zassert_equal(UDS_STATUS_OK, clear_dtc(DTC_A), "");
+    zassert_equal(UDS_STATUS_OK, ask_rec(0x05U, 0xFFU, &resp), "");
+    expect_05(&resp, b, b_n, 1U);   /* A cleared, B kept */
+    zassert_equal(UDS_STATUS_OK, clear_dtc(0xFFFFFFUL), "");
+    zassert_equal(UDS_STATUS_OK, ask_rec(0x05U, 0xFFU, &resp), "");
+    expect_bytes(&resp, empty, sizeof(empty));
+}
+
+/** TC-0x19-082 */
+ZTEST(test_service_0x19, tc082_snapshot_and_stored_data_numbers_apart)
+{
+    static const uint8_t snap[] = { 0x59, 0x04, 0xC0, 0x01, 0x00, 0x09,
+                                    0x01, 0x02, 0x01, 0x00, 0x12, 0x34, 0x01, 0x01, 0x56 };
+    const uint8_t *const one[] = { k_a01 };
+    const uint16_t       one_n[] = { sizeof(k_a01) };
+    uds_msg_buf_t resp;
+
+    setup_stored();
+    zassert_equal(UDS_STATUS_OK, ask(0x04U, DTC_A, 0x01U, &resp), "");
+    expect_bytes(&resp, snap, sizeof(snap));   /* snapshot 0x01: {speed, temp} */
+    zassert_equal(UDS_STATUS_OK, ask_rec(0x05U, 0x01U, &resp), "");
+    expect_05(&resp, one, one_n, 1U);          /* stored data 0x01: {speed} */
+    zassert_equal(UDS_STATUS_ERR_REQUEST_OUT_OF_RANGE, ask(0x04U, DTC_A, 0x30U, &resp),
+                  "stored-data 0x30 is no snapshot record");
 }
 
 /* =========================================================================
@@ -1805,6 +1978,13 @@ void run_all_tests(void)
     RUN_TEST(test_service_0x19__tc073_ext_data_by_record);
     RUN_TEST(test_service_0x19__tc074_supported_ext_data_record);
     RUN_TEST(test_service_0x19__tc075_new_subfns_exact_length);
+    RUN_TEST(test_service_0x19__tc076_stored_data_by_record);
+    RUN_TEST(test_service_0x19__tc077_stored_data_all_records);
+    RUN_TEST(test_service_0x19__tc078_stored_data_nothing_stored);
+    RUN_TEST(test_service_0x19__tc079_stored_data_unsupported_record);
+    RUN_TEST(test_service_0x19__tc080_stored_data_length_and_suppress);
+    RUN_TEST(test_service_0x19__tc081_stored_data_cleared);
+    RUN_TEST(test_service_0x19__tc082_snapshot_and_stored_data_numbers_apart);
     RUN_TEST(test_service_0x19__tc001_count_by_mask_09);
     RUN_TEST(test_service_0x19__tc002_count_by_mask_ff_all_match);
     RUN_TEST(test_service_0x19__tc003_count_by_mask_01_one_match);

@@ -236,6 +236,9 @@ SHIM_INCLUDE="-include ${ROOT}/tests/runner/ztest_shim.h"
 # [EDS#388] Pools for the store tests: the snapshot pool is above one NVM
 # record (499 B) so the persistence budget can be checked against it.
 EDS_DTC_STORE_TEST_FLAGS="-DEDS_DTC_SNAPSHOT_POOL_BYTES=600 -DEDS_DTC_EXTDATA_POOL_BYTES=64"
+# [EDS#734] With the stored-data pool (0x19 0x05) too: above one NVM record,
+# and big enough for the 0x05 response bound (4095 B) to bite first.
+EDS_DTC_STORED_TEST_FLAGS="${EDS_DTC_STORE_TEST_FLAGS} -DEDS_DTC_STORED_DATA_POOL_BYTES=1400"
 
 extra_flags_for_test() {
     case "$1" in
@@ -255,10 +258,16 @@ extra_flags_for_test() {
             # host build. Same mechanism as test_trng_fail_closed above.
             echo "-DCONFIG_DIAG_PLACEHOLDER_KEYS_ONLY=0"
             ;;
-        test_dtc_data_store|test_dtc_data_store_power|test_service_0x19)
+        test_dtc_data_store|test_service_0x19)
             # [EDS#388] The snapshot / extended-data store compiles out with
             # no pool (the default, proven by every other module here and by
-            # the example builds); these two modules exercise it with pools.
+            # the example builds); these modules exercise it with pools,
+            # [EDS#734] the stored-data pool included.
+            echo "${EDS_DTC_STORED_TEST_FLAGS}"
+            ;;
+        test_dtc_data_store_power|test_dtc_stored_data_off)
+            # [EDS#388] The pools without stored data: [EDS#734] 0x05 stays
+            # NRC 0x12 and the layout's stored-data fields are not read.
             echo "${EDS_DTC_STORE_TEST_FLAGS}"
             ;;
         test_dtc_operation_cycle)
@@ -426,6 +435,8 @@ TESTS=(
     # extra_flags_for_test()); its power-cut cases link the append backend.
     test_dtc_data_store
     test_dtc_data_store_power
+    # [EDS#734] The same pools without stored data: 0x05 stays NRC 0x12.
+    test_dtc_stored_data_off
     # [EDS#827] Operation cycles and aging, built with the switch on (see
     # extra_flags_for_test()); every other module proves the switch off.
     test_dtc_operation_cycle

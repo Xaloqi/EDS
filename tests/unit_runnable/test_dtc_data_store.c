@@ -34,6 +34,25 @@
  *   TC-DDS-019  layout refusals: NVM budget (499 B), pool, capture buffer
  *   TC-DDS-020  a 0x14 with the store: records cleared in NVM too
  *   TC-DDS-021  a record for a larger pool (read truncated) is ignored, OK
+ *
+ * [EDS#734] Stored-data records (0x19 0x05), built with
+ * EDS_DTC_STORED_DATA_POOL_BYTES too:
+ *   TC-DDS-022  capture on testFailed 0 -> 1 only; latest vs first
+ *   TC-DDS-023  one read per DID: a DID a snapshot (or an earlier stored-data
+ *               record) names is copied; a failed source stores nothing and
+ *               is not read again; a DID of its own is read once
+ *   TC-DDS-024  a stored-data record and a snapshot with the same number on
+ *               one DTC are two records (separate number spaces)
+ *   TC-DDS-025  0x14 of one DTC / of all clears its stored data
+ *   TC-DDS-026  NVM round trip under NVM_KEY_DTC_STORED_DATA; persist false
+ *               writes no key
+ *   TC-DDS-027  a corrupt stored-data record applies nothing, reports it
+ *   TC-DDS-028  no callback under the DTC lock, stored data included
+ *   TC-DDS-029  layout refusals: record numbers 0x00 / 0xFF, structure
+ *   TC-DDS-030  layout refusals: records per DTC (all kinds), capture
+ *   TC-DDS-031  layout refusals: NVM budget (499 B), pool
+ *   TC-DDS-032  layout refusal: the 0x05 0xFF response over 4095 bytes
+ *   TC-DDS-033  16 records on one DTC: every one captured (ok_mask bit 15)
  * =============================================================================
  */
 
@@ -48,6 +67,10 @@
 #include "nvm_store.h"
 #include "uds_comm_control.h"
 #include "uds_types.h"
+
+#if !EDS_DTC_STORED_DATA_ENABLED
+#error "test_dtc_data_store is built with EDS_DTC_STORED_DATA_POOL_BYTES (build_tests.sh)"
+#endif
 
 extern void nvm_mock_reset(void);
 extern void nvm_mock_deinit(void);
@@ -715,6 +738,411 @@ ZTEST(dtc_data_store, test_larger_record_ignored)
     zassert_false(ext(DTC_1, 0x01U, b), "nothing applied");
 }
 
+/* ==========================================================================
+ * [EDS#734] Stored-data records
+ * ========================================================================== */
+
+static const uint16_t k_speed_dids[] = { DID_SPEED };
+
+/* As k_layout, plus stored data (a number space of its own):
+ * DTC_1: 0x01 latest {speed} (a DID snapshot 0x01 also reads), 0x02 first {temp};
+ * DTC_2: 0x03 latest {broken} (snapshot 0x05 reads it, and fails),
+ *        0x04 latest {temp} (snapshot 0x01 reads it: stored);
+ * DTC_3: 0x05 latest {speed} (no other record: read for itself). */
+static const dtc_stored_data_layout_t k_sd[] = {
+    { DTC_1, 0x01U, DTC_SNAPSHOT_UPDATE_LATEST, 1U, k_speed_dids,  0U, 2U },
+    { DTC_1, 0x02U, DTC_SNAPSHOT_UPDATE_FIRST,  1U, k_temp_dids,   3U, 1U },
+    { DTC_2, 0x03U, DTC_SNAPSHOT_UPDATE_LATEST, 1U, k_broken_dids, 5U, 1U },
+    { DTC_2, 0x04U, DTC_SNAPSHOT_UPDATE_LATEST, 1U, k_temp_dids,   7U, 1U },
+    { DTC_3, 0x05U, DTC_SNAPSHOT_UPDATE_LATEST, 1U, k_speed_dids,  9U, 2U },
+};
+static const dtc_data_store_layout_t k_sd_layout = {
+    k_snaps, 4U, true, k_ext, 3U, true, k_sd, 5U, true
+};
+
+static int sd_index(uint32_t dtc, uint8_t rec)
+{
+    uint16_t i;
+    for (i = 0U; i < dtc_data_store_stored_data_count(); i++) {
+        const dtc_stored_data_layout_t *l = dtc_data_store_stored_data_at(i);
+        if ((l->dtc_code == dtc) && (l->record_number == rec)) {
+            return (int)i;
+        }
+    }
+    return -1;
+}
+
+static bool sd(uint32_t dtc, uint8_t rec, uint8_t *out)
+{
+    bool stored = false;
+    int  i = sd_index(dtc, rec);
+    if ((i < 0) || (dtc_data_store_read_stored_data((uint16_t)i, out, 8U, &stored)
+                    != UDS_STATUS_OK)) {
+        TEST_FAIL_MESSAGE("stored-data record missing from the layout");
+    }
+    return stored;
+}
+
+static void sd_setup(void)
+{
+    zassert_equal(UDS_STATUS_OK, dtc_data_store_set_layout(&k_sd_layout), "stored-data layout");
+}
+
+/* TC-DDS-022 */
+ZTEST(dtc_data_store, test_stored_data_capture_on_rising_edge)
+{
+    uint8_t b[8] = { 0 };
+
+    /* setUp() registered k_layout, written positionally with six fields. */
+    zassert_equal(0U, dtc_data_store_stored_data_count(),
+                  "a layout written before EDS#734 has no stored data");
+    sd_setup();
+    zassert_false(sd(DTC_1, 0x01U, b), "nothing before a failure");
+    fail(DTC_1);
+    zassert_true(sd(DTC_1, 0x01U, b), "captured at 0 -> 1");
+    zassert_equal(0x12U, b[0], ""); zassert_equal(0x34U, b[1], "");
+    zassert_true(sd(DTC_1, 0x02U, b), "");
+    zassert_equal(0x56U, b[0], "");
+
+    s_speed = 0x9999U;
+    s_temp  = 0x77U;
+    fail(DTC_1);   /* testFailed stays 1: no capture */
+    (void)sd(DTC_1, 0x01U, b);
+    zassert_equal(0x12U, b[0], "unchanged while testFailed stays 1");
+
+    pass(DTC_1);
+    fail(DTC_1);   /* a new edge */
+    (void)sd(DTC_1, 0x01U, b);
+    zassert_equal(0x99U, b[0], "latest overwrites");
+    (void)sd(DTC_1, 0x02U, b);
+    zassert_equal(0x56U, b[0], "first keeps the first capture");
+    zassert_false(sd(DTC_2, 0x03U, b), "another DTC: nothing");
+}
+
+/* TC-DDS-023 */
+ZTEST(dtc_data_store, test_stored_data_reads_each_did_once)
+{
+    uint8_t b[8] = { 0 };
+
+    sd_setup();
+    fail(DTC_1);
+    /* snapshot 0x01 speed + temp, snapshot 0x02 temp (as without stored
+     * data); stored 0x01 speed and 0x02 temp are copied, not read. */
+    zassert_equal(3U, s_read_calls, "no extra read for DIDs a snapshot already read");
+    zassert_true(sd(DTC_1, 0x01U, b), "copied from snapshot 0x01");
+    zassert_equal(0x12U, b[0], ""); zassert_equal(0x34U, b[1], "");
+
+    s_read_calls = 0U;
+    fail(DTC_2);
+    /* snapshot 0x01 temp, snapshot 0x05 broken (fails); stored 0x03 names
+     * broken: taken from the failed snapshot, so not stored, not re-read. */
+    zassert_equal(2U, s_read_calls, "the failed DID is not read a second time");
+    zassert_false(sd(DTC_2, 0x03U, b), "its source failed: nothing stored");
+    zassert_true(sd(DTC_2, 0x04U, b), "the DTC's next stored-data record is kept");
+    zassert_equal(0x56U, b[0], "");
+
+    s_read_calls = 0U;
+    fail(DTC_3);
+    zassert_equal(1U, s_read_calls, "a DID only stored data names is read once");
+    zassert_true(sd(DTC_3, 0x05U, b), "");
+    zassert_equal(0x12U, b[0], ""); zassert_equal(0x34U, b[1], "");
+}
+
+/* TC-DDS-024 */
+ZTEST(dtc_data_store, test_stored_data_and_snapshot_numbers_are_separate)
+{
+    uint8_t b[8] = { 0 };
+
+    sd_setup();
+    fail(DTC_1);
+    zassert_true(snap(DTC_1, 0x01U, b), "snapshot 0x01");
+    zassert_equal(0x56U, b[2], "snapshot 0x01 is {speed, temp}");
+    zassert_equal(2U, dtc_data_store_snapshot_at((uint16_t)snap_index(DTC_1, 0x01U))->did_count, "");
+    (void)memset(b, 0, sizeof(b));
+    zassert_true(sd(DTC_1, 0x01U, b), "stored data 0x01");
+    zassert_equal(0x12U, b[0], ""); zassert_equal(0x34U, b[1], "");
+    zassert_equal(0x00U, b[2], "stored data 0x01 is {speed} only: 2 bytes copied");
+    zassert_equal(1U, dtc_data_store_stored_data_at((uint16_t)sd_index(DTC_1, 0x01U))->did_count, "");
+    zassert_equal(4U, dtc_data_store_snapshot_count(), "the snapshot table is unchanged");
+}
+
+/* TC-DDS-025 */
+ZTEST(dtc_data_store, test_stored_data_cleared_with_the_dtc)
+{
+    uint8_t b[8] = { 0 };
+
+    sd_setup();
+    fail(DTC_1);
+    fail(DTC_3);
+    zassert_equal(UDS_STATUS_OK, dtc_database_clear_one(DTC_1), "");
+    zassert_false(sd(DTC_1, 0x01U, b), "");
+    zassert_false(sd(DTC_1, 0x02U, b), "");
+    zassert_true(sd(DTC_3, 0x05U, b), "another DTC keeps its stored data");
+    fail(DTC_1);
+    zassert_true(sd(DTC_1, 0x02U, b), "update: first records again after a clear");
+
+    zassert_equal(UDS_STATUS_OK, dtc_database_clear_non_permanent(), "");
+    zassert_false(sd(DTC_1, 0x01U, b), "0x14 all");
+    zassert_false(sd(DTC_3, 0x05U, b), "0x14 all");
+}
+
+/* TC-DDS-026 */
+ZTEST(dtc_data_store, test_stored_data_nvm_round_trip)
+{
+    static const dtc_data_store_layout_t ram = {
+        k_snaps, 4U, true, k_ext, 3U, true, k_sd, 5U, false
+    };
+    uint8_t raw[NVM_MAX_RECORD_BYTES];
+    size_t  len = 0U;
+    uint8_t b[8] = { 0 };
+
+    sd_setup();
+    fail(DTC_1);
+    zassert_equal(UDS_STATUS_OK, dtc_mirror_flush_all(), "");
+    zassert_equal(UDS_STATUS_OK,
+                  nvm_store_read(NVM_KEY_DTC_STORED_DATA, raw, sizeof(raw), &len), "");
+    zassert_equal(0x44U, raw[0], "'D'");
+    zassert_equal(0x52U, raw[1], "'R'");
+    zassert_equal(9U + 12U + 4U, len, "header + the 12-byte pool + CRC");
+
+    boot(false);   /* power cycle */
+    sd_setup();
+    zassert_false(sd(DTC_1, 0x01U, b), "empty before the load");
+    zassert_equal(UDS_STATUS_OK, dtc_mirror_load(), "");
+    zassert_true(sd(DTC_1, 0x01U, b), "restored");
+    zassert_equal(0x12U, b[0], ""); zassert_equal(0x34U, b[1], "");
+    zassert_true(sd(DTC_1, 0x02U, b), "");
+    zassert_false(sd(DTC_3, 0x05U, b), "not stored before: still not");
+
+    boot(true);
+    zassert_equal(UDS_STATUS_OK, dtc_data_store_set_layout(&ram), "");
+    fail(DTC_1);
+    zassert_equal(UDS_STATUS_OK, dtc_mirror_flush_all(), "");
+    zassert_equal(UDS_STATUS_ERR_DID_NOT_FOUND,
+                  nvm_store_read(NVM_KEY_DTC_STORED_DATA, raw, sizeof(raw), &len),
+                  "stored_data_persist false writes no key");
+}
+
+/* TC-DDS-027 */
+ZTEST(dtc_data_store, test_stored_data_corrupt_record_is_empty)
+{
+    uint8_t raw[NVM_MAX_RECORD_BYTES];
+    size_t  len = 0U;
+    uint8_t b[8] = { 0 };
+
+    sd_setup();
+    fail(DTC_1);
+    zassert_equal(UDS_STATUS_OK, dtc_mirror_flush_all(), "");
+    zassert_equal(UDS_STATUS_OK,
+                  nvm_store_read(NVM_KEY_DTC_STORED_DATA, raw, sizeof(raw), &len), "");
+    raw[10] ^= 0x01U;   /* a pool byte */
+    zassert_equal(UDS_STATUS_OK, nvm_store_write(NVM_KEY_DTC_STORED_DATA, raw, len), "");
+
+    boot(false);
+    sd_setup();
+    zassert_equal(UDS_STATUS_ERR_NVM_DATA_CORRUPT, dtc_mirror_load(), "");
+    zassert_false(sd(DTC_1, 0x01U, b), "nothing of a corrupt record applied");
+    zassert_true(snap(DTC_1, 0x01U, b), "the snapshot key still loads");
+}
+
+/* TC-DDS-028 */
+ZTEST(dtc_data_store, test_stored_data_no_callback_under_lock)
+{
+    sd_setup();
+    dtc_database_set_lock_callbacks(t_lock, t_unlock);
+    fail(DTC_3);   /* only a stored-data record reads here */
+    dtc_database_set_lock_callbacks(NULL, NULL);
+    zassert_equal(1U, s_read_calls, "");
+    zassert_false(s_cb_under_lock, "a stored-data read_cb ran under the DTC lock");
+}
+
+/* Only for set_layout's verdict: the layout lives on this stack frame. */
+static uds_status_t try_sd(const dtc_stored_data_layout_t *sdl, uint16_t n, bool persist)
+{
+    dtc_data_store_layout_t l = { NULL, 0U, false, NULL, 0U, false, sdl, n, persist };
+    return dtc_data_store_set_layout(&l);
+}
+
+/* TC-DDS-029 */
+ZTEST(dtc_data_store, test_stored_data_layout_refusals)
+{
+    static const uint8_t bad_rec[]  = { 0x00U, 0xFFU };
+    static const uint8_t good_rec[] = { 0x01U, 0xF0U, 0xFEU };
+    static const uint16_t unknown[] = { 0x7777U };
+    const dtc_stored_data_layout_t bad[][2] = {
+        /* unregistered DTC */
+        { { 0xC0FF00UL, 0x01U, 0U, 1U, k_temp_dids, 0U, 1U }, { 0 } },
+        /* unknown DID */
+        { { DTC_1, 0x01U, 0U, 1U, unknown, 0U, 1U }, { 0 } },
+        /* length is not the DIDs' sum */
+        { { DTC_1, 0x01U, 0U, 2U, k_env_dids, 0U, 2U }, { 0 } },
+        /* a record twice on one DTC */
+        { { DTC_1, 0x01U, 0U, 1U, k_temp_dids, 0U, 1U }, { DTC_1, 0x01U, 0U, 1U, k_temp_dids, 2U, 1U } },
+        /* descending */
+        { { DTC_1, 0x02U, 0U, 1U, k_temp_dids, 0U, 1U }, { DTC_1, 0x01U, 0U, 1U, k_temp_dids, 2U, 1U } },
+        /* not packed */
+        { { DTC_1, 0x01U, 0U, 1U, k_temp_dids, 0U, 1U }, { DTC_1, 0x02U, 0U, 1U, k_temp_dids, 3U, 1U } },
+        /* unknown update rule */
+        { { DTC_1, 0x01U, 7U, 1U, k_temp_dids, 0U, 1U }, { 0 } },
+        /* no DIDs */
+        { { DTC_1, 0x01U, 0U, 0U, k_temp_dids, 0U, 1U }, { 0 } },
+    };
+    static const uint8_t n[] = { 1U, 1U, 1U, 2U, 2U, 2U, 1U, 1U };
+    uint32_t i;
+
+    for (i = 0U; i < sizeof(bad_rec); i++) {
+        dtc_stored_data_layout_t r = { DTC_1, bad_rec[i], 0U, 1U, k_temp_dids, 0U, 1U };
+        zassert_equal(UDS_STATUS_ERR_INVALID_PARAM, try_sd(&r, 1U, false), "number 0x%02X", bad_rec[i]);
+    }
+    for (i = 0U; i < sizeof(good_rec); i++) {
+        dtc_stored_data_layout_t r = { DTC_1, good_rec[i], 0U, 1U, k_temp_dids, 0U, 1U };
+        zassert_equal(UDS_STATUS_OK, try_sd(&r, 1U, false), "number 0x%02X", good_rec[i]);
+    }
+    for (i = 0U; i < (sizeof(n) / sizeof(n[0])); i++) {
+        zassert_equal(UDS_STATUS_ERR_INVALID_PARAM, try_sd(bad[i], n[i], false), "case %u", i);
+    }
+    {
+        /* records of one DTC not contiguous */
+        static const dtc_stored_data_layout_t r[] = {
+            { DTC_1, 0x01U, 0U, 1U, k_temp_dids, 0U, 1U },
+            { DTC_2, 0x01U, 0U, 1U, k_temp_dids, 2U, 1U },
+            { DTC_1, 0x02U, 0U, 1U, k_temp_dids, 4U, 1U },
+        };
+        zassert_equal(UDS_STATUS_ERR_INVALID_PARAM, try_sd(r, 3U, false), "split DTC");
+    }
+    zassert_equal(UDS_STATUS_ERR_INVALID_PARAM, try_sd(NULL, 1U, false), "NULL table");
+    /* a refused layout leaves the previous one */
+    zassert_equal(UDS_STATUS_OK, dtc_data_store_set_layout(&k_sd_layout), "");
+    zassert_equal(UDS_STATUS_ERR_INVALID_PARAM, try_sd(bad[0], 1U, false), "");
+    zassert_equal(5U, dtc_data_store_stored_data_count(), "kept");
+}
+
+/* TC-DDS-030 */
+ZTEST(dtc_data_store, test_stored_data_per_dtc_limits)
+{
+    static dtc_stored_data_layout_t r[17];
+    static const uint16_t k_wide[] = { DID_BIG, DID_SPEED, DID_SPEED, DID_SPEED };
+    uint16_t i;
+
+    for (i = 0U; i < 17U; i++) {
+        r[i].dtc_code = DTC_1; r[i].record_number = (uint8_t)(i + 1U);
+        r[i].update = 0U; r[i].did_count = 1U; r[i].dids = k_temp_dids;
+        r[i].offset = (uint16_t)(2U * i); r[i].length = 1U;
+    }
+    zassert_equal(UDS_STATUS_OK, try_sd(r, 16U, false), "16 records on one DTC");
+    zassert_equal(UDS_STATUS_ERR_INVALID_PARAM, try_sd(r, 17U, false), "17 records");
+    {
+        /* one snapshot + 16 stored-data records = 17 on one DTC */
+        static const dtc_snapshot_layout_t s[] = {
+            { DTC_1, 0x01U, 0U, 1U, k_temp_dids, 0U, 1U },
+        };
+        dtc_data_store_layout_t l = { s, 1U, false, NULL, 0U, false, r, 16U, false };
+        zassert_equal(UDS_STATUS_ERR_INVALID_PARAM, dtc_data_store_set_layout(&l),
+                      "the limit counts every kind of record");
+    }
+    {
+        /* 60 + 2 + 2 + 2 = 66 bytes on the capture buffer (64) */
+        dtc_stored_data_layout_t w = { DTC_1, 0x01U, 0U, 4U, k_wide, 0U, 66U };
+        zassert_equal(UDS_STATUS_ERR_INVALID_PARAM, try_sd(&w, 1U, false), "capture");
+    }
+    {
+        /* 3 bytes of snapshot + 62 of stored data = 65 > 64 */
+        static const uint16_t k_big_temp[] = { DID_BIG, DID_SPEED };
+        static const dtc_snapshot_layout_t s[] = {
+            { DTC_1, 0x01U, 0U, 2U, k_env_dids, 0U, 3U },
+        };
+        static const dtc_stored_data_layout_t w[] = {
+            { DTC_1, 0x01U, 0U, 2U, k_big_temp, 0U, 62U },
+        };
+        dtc_data_store_layout_t l = { s, 1U, false, NULL, 0U, false, w, 1U, false };
+        zassert_equal(UDS_STATUS_ERR_INVALID_PARAM, dtc_data_store_set_layout(&l),
+                      "the capture counts snapshot and stored-data bytes together");
+    }
+}
+
+#define DTC_SD_BASE (0xE00000UL)
+
+static void register_sd_dtcs(uint32_t n)
+{
+    uint32_t i;
+    for (i = 0U; i < n; i++) {
+        (void)dtc_database_register(DTC_SD_BASE + (i << 8U), 0x00U, "sd");
+    }
+}
+
+/* One record per DTC, DTC_SD_BASE + i: did_count DIDs from dids, length len. */
+static uds_status_t try_sd_dtcs(uint16_t dtcs, uint8_t did_count, const uint16_t *dids,
+                                uint16_t len, bool persist)
+{
+    static dtc_stored_data_layout_t r[32];
+    uint16_t i;
+
+    for (i = 0U; i < dtcs; i++) {
+        r[i].dtc_code = DTC_SD_BASE + ((uint32_t)i << 8U); r[i].record_number = 0x01U;
+        r[i].update = 0U; r[i].did_count = did_count; r[i].dids = dids;
+        r[i].offset = (uint16_t)(i * (1U + len)); r[i].length = len;
+    }
+    return try_sd(r, dtcs, persist);
+}
+
+/* TC-DDS-031 */
+ZTEST(dtc_data_store, test_stored_data_size_refusals)
+{
+    static const uint16_t k_big_dids_sd[] = { DID_BIG };
+
+    register_sd_dtcs(24U);
+    /* 8 x 61 = 488 B fits one NVM record (499); 9 x 61 = 549 does not. */
+    zassert_equal(UDS_STATUS_OK, try_sd_dtcs(8U, 1U, k_big_dids_sd, DID_BIG_LEN, true), "488 B");
+    zassert_equal(UDS_STATUS_ERR_INVALID_PARAM,
+                  try_sd_dtcs(9U, 1U, k_big_dids_sd, DID_BIG_LEN, true), "549 B persisted");
+    zassert_equal(UDS_STATUS_OK, try_sd_dtcs(9U, 1U, k_big_dids_sd, DID_BIG_LEN, false),
+                  "549 B in RAM only");
+    /* The pool is EDS_DTC_STORED_DATA_POOL_BYTES (1400): 23 x 61 = 1403. */
+    zassert_equal(UDS_STATUS_OK, try_sd_dtcs(22U, 1U, k_big_dids_sd, DID_BIG_LEN, false), "1342 B");
+    zassert_equal(UDS_STATUS_ERR_INVALID_PARAM,
+                  try_sd_dtcs(23U, 1U, k_big_dids_sd, DID_BIG_LEN, false), "over the pool");
+}
+
+/* TC-DDS-032 */
+ZTEST(dtc_data_store, test_stored_data_0x05_response_bound)
+{
+    static uint16_t temps[64];
+    uint32_t i;
+
+    for (i = 0U; i < 64U; i++) {
+        temps[i] = DID_TEMP;
+    }
+    register_sd_dtcs(24U);
+    /* Per record: pool 65, 0x05 entry 6 + 2 x 64 + 64 = 198.
+     * 20 DTCs: 2 + 3960 = 3962 fits; 21: 2 + 4158 = 4160 > 4095 (pool 1365 fits). */
+    zassert_equal(UDS_STATUS_OK, try_sd_dtcs(20U, 64U, temps, 64U, false), "3962 B");
+    zassert_equal(UDS_STATUS_ERR_INVALID_PARAM, try_sd_dtcs(21U, 64U, temps, 64U, false),
+                  "0x05 0xFF would be 4160 bytes");
+}
+
+/* TC-DDS-033 */
+ZTEST(dtc_data_store, test_stored_data_sixteen_records_all_captured)
+{
+    static dtc_stored_data_layout_t r[16];
+    uint8_t  b[8] = { 0 };
+    uint16_t i;
+
+    for (i = 0U; i < 16U; i++) {
+        r[i].dtc_code = DTC_3; r[i].record_number = (uint8_t)(0x10U + i);
+        r[i].update = 0U; r[i].did_count = 1U; r[i].dids = k_temp_dids;
+        r[i].offset = (uint16_t)(2U * i); r[i].length = 1U;
+    }
+    static const dtc_data_store_layout_t l = { NULL, 0U, false, NULL, 0U, false, r, 16U, false };
+
+    zassert_equal(UDS_STATUS_OK, dtc_data_store_set_layout(&l), "");   /* kept: static */
+    fail(DTC_3);
+    zassert_equal(1U, s_read_calls, "one read of temp, fifteen copies");
+    for (i = 0U; i < 16U; i++) {
+        zassert_true(sd(DTC_3, (uint8_t)(0x10U + i), b), "record %u", i);
+        zassert_equal(0x56U, b[0], "record %u", i);
+    }
+}
+
 void run_all_tests(void)
 {
     RUN_TEST(dtc_data_store__test_capture_on_rising_edge_only);
@@ -738,4 +1166,16 @@ void run_all_tests(void)
     RUN_TEST(dtc_data_store__test_layout_size_refusals);
     RUN_TEST(dtc_data_store__test_clear_persists_empty_records);
     RUN_TEST(dtc_data_store__test_larger_record_ignored);
+    RUN_TEST(dtc_data_store__test_stored_data_capture_on_rising_edge);
+    RUN_TEST(dtc_data_store__test_stored_data_reads_each_did_once);
+    RUN_TEST(dtc_data_store__test_stored_data_and_snapshot_numbers_are_separate);
+    RUN_TEST(dtc_data_store__test_stored_data_cleared_with_the_dtc);
+    RUN_TEST(dtc_data_store__test_stored_data_nvm_round_trip);
+    RUN_TEST(dtc_data_store__test_stored_data_corrupt_record_is_empty);
+    RUN_TEST(dtc_data_store__test_stored_data_no_callback_under_lock);
+    RUN_TEST(dtc_data_store__test_stored_data_layout_refusals);
+    RUN_TEST(dtc_data_store__test_stored_data_per_dtc_limits);
+    RUN_TEST(dtc_data_store__test_stored_data_size_refusals);
+    RUN_TEST(dtc_data_store__test_stored_data_0x05_response_bound);
+    RUN_TEST(dtc_data_store__test_stored_data_sixteen_records_all_captured);
 }

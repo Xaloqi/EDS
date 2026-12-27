@@ -471,10 +471,24 @@ set(EDS_DTC_STORE_TEST_DEFINES
     EDS_DTC_SNAPSHOT_POOL_BYTES=600
     EDS_DTC_EXTDATA_POOL_BYTES=64
 )
+# [EDS#734] ...with the stored-data pool (0x19 0x05) too, as build_tests.sh.
+set(EDS_DTC_STORED_TEST_DEFINES
+    ${EDS_DTC_STORE_TEST_DEFINES}
+    EDS_DTC_STORED_DATA_POOL_BYTES=1400
+)
 
 add_diag_test(test_dtc_data_store
     SOURCES
         "${TEST_UNIT_DIR}/test_dtc_data_store.c"
+    DEFINES
+        ${EDS_DTC_STORED_TEST_DEFINES}
+)
+
+# [EDS#734] The #388 pools without the stored-data pool: 0x05 stays NRC 0x12
+# and a layout's stored-data fields are not read.
+add_diag_test(test_dtc_stored_data_off
+    SOURCES
+        "${TEST_UNIT_DIR}/test_dtc_stored_data_off.c"
     DEFINES
         ${EDS_DTC_STORE_TEST_DEFINES}
 )
@@ -546,7 +560,7 @@ add_diag_test(test_service_0x19
     SOURCES
         "${TEST_UNIT_DIR}/test_service_0x19.c"
     DEFINES
-        ${EDS_DTC_STORE_TEST_DEFINES}
+        ${EDS_DTC_STORED_TEST_DEFINES}
 )
 
 add_diag_test(test_service_0x22
