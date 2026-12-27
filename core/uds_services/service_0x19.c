@@ -33,6 +33,16 @@
  *     Response: [0x59, 0x04, dtc3B, statusByte,
  *                {recordNumber, numberOfIdentifiers, {DID, data}...}...]
  *
+ *   0x05 — reportDTCStoredDataByRecordNumber [EDS#734]
+ *     Request : [0x19, 0x05, DTCStoredDataRecordNumber]
+ *     Response: [0x59, 0x05, {recordNumber, dtc3B, statusByte,
+ *                numberOfIdentifiers, {DID, data}...}...]
+ *     Stored-data records are their own number space (§11.3.1.5 note 1,
+ *     §11.3.1.6), kept in the third pool of config/dtc_data_store.c.
+ *     Compiled in only with EDS_DTC_STORED_DATA_POOL_BYTES > 0 and served
+ *     only when the layout has stored-data records; otherwise NRC 0x12, as
+ *     before.
+ *
  *   0x06 — reportDTCExtDataRecordByDTCNumber [EDS#388]
  *     Request : [0x19, 0x06, dtcHB, dtcMB, dtcLB, extDataRecordNumber]
  *     Response: [0x59, 0x06, dtc3B, statusByte, {recordNumber, data}...]
@@ -88,9 +98,7 @@
  *     Response: [0x59, 0x1A, availabilityMask, {recordNumber, {dtc3B, statusByte}...}?]
  *
  *     0x16 and 0x1A are served only when the store layout has extended-data
- *     records; otherwise NRC 0x12, as before. 0x05 is not served (NRC 0x12):
- *     EDS keeps no stored-data records separate from its snapshot records,
- *     and the two are separate number spaces (§11.3.1.6).
+ *     records; otherwise NRC 0x12, as before.
  *
  *   0x55 — reportWWHOBDDTCWithPermanentStatus (ISO 14229-1:2026 §11.3.1.22,
  *          request Table 315, response Table 333, NRC Table 336) [EDS#602]
@@ -142,6 +150,7 @@
 #define SVC_0x19_SUBFN_REPORT_DTC_BY_STATUS_MASK     (0x02U)
 #define SVC_0x19_SUBFN_REPORT_DTC_SNAPSHOT_ID        (0x03U)
 #define SVC_0x19_SUBFN_REPORT_DTC_SNAPSHOT_BY_DTC    (0x04U)
+#define SVC_0x19_SUBFN_REPORT_STORED_DATA_BY_REC     (0x05U)   /* [EDS#734] */
 #define SVC_0x19_SUBFN_REPORT_DTC_EXT_DATA_BY_DTC    (0x06U)
 #define SVC_0x19_SUBFN_REPORT_NUM_BY_SEVERITY_MASK   (0x07U)
 #define SVC_0x19_SUBFN_REPORT_DTC_BY_SEVERITY_MASK   (0x08U)
@@ -568,6 +577,81 @@ static uds_status_t handle_report_dtc_snapshot_by_dtc(
     }
     return UDS_STATUS_OK;
 }
+
+#if EDS_DTC_STORED_DATA_ENABLED
+/**
+ * 0x05 — reportDTCStoredDataByRecordNumber [EDS#734]
+ *
+ * Request : [0x19, 0x05, DTCStoredDataRecordNumber]
+ * Response: [0x59, 0x05, {recordNumber, dtcHB, dtcMB, dtcLB, statusByte,
+ *            numberOfIdentifiers, {DID, data}...}...]
+ *
+ * ISO 14229-1:2026 §11.3.1.5-7. Every stored record with that number, of
+ * every DTC, in layout order; 0xFF = every stored record. A supported number
+ * (one the layout has, or 0xFF) with nothing stored answers the echoed
+ * record number alone. A number no DTC has, 0x00 (the legislated record,
+ * which EDS has none of) included, is NRC 0x31. No stored-data records in
+ * the layout: NRC 0x12, as without EDS#734. dtc_data_store_set_layout()
+ * bounds the 0xFF response, so there is no NRC 0x14 (Table 336).
+ */
+static uds_status_t handle_report_stored_data_by_record(
+    const uds_msg_buf_t *req,
+    uds_msg_buf_t       *resp)
+{
+    uds_status_t status;
+    uint8_t      rec;
+    uint16_t     count;
+    uint16_t     i;
+    bool         supported;
+    uint8_t      data[EDS_DTC_CAPTURE_MAX_BYTES];
+
+    count = dtc_data_store_stored_data_count();
+    if (count == 0U) {
+        return UDS_STATUS_ERR_SUBFUNCTION_NOT_SUP;
+    }
+    status = s_exact_len(req, (uint16_t)3U);
+    if (status != UDS_STATUS_OK) { return status; }
+    rec = req->data[2];
+
+    status = uds_service_write_pos_sid((uint8_t)UDS_SID_READ_DTC_INFO, resp);
+    if (status != UDS_STATUS_OK) { return status; }
+    resp->data[1] = (uint8_t)SVC_0x19_SUBFN_REPORT_STORED_DATA_BY_REC;
+    resp->length  = (uint16_t)2U;
+
+    supported = (rec == (uint8_t)SVC_0x19_RECORD_ALL);
+    for (i = 0U; i < count; i++) {
+        const dtc_stored_data_layout_t *l = dtc_data_store_stored_data_at(i);
+        dtc_entry_t entry;
+        bool        stored = false;
+
+        if ((l == NULL)
+                || ((rec != (uint8_t)SVC_0x19_RECORD_ALL) && (l->record_number != rec))) {
+            continue;
+        }
+        supported = true;
+        if ((dtc_data_store_read_stored_data(i, data, (uint16_t)sizeof(data), &stored)
+                != UDS_STATUS_OK) || !stored
+                || (dtc_database_get_entry(l->dtc_code, &entry) != UDS_STATUS_OK)) {
+            continue;
+        }
+        status = append_bytes(resp, &l->record_number, 1U);
+        if (status == UDS_STATUS_OK) { status = append_dtc3(resp, l->dtc_code); }
+        if (status == UDS_STATUS_OK) { status = append_bytes(resp, &entry.status_byte, 1U); }
+        if (status == UDS_STATUS_OK) { status = append_snapshot_ids(resp, l, data); }
+        if (status != UDS_STATUS_OK) { return status; }
+    }
+
+    if (!supported) {
+        resp->length = 0U;
+        return UDS_STATUS_ERR_REQUEST_OUT_OF_RANGE;
+    }
+    if (resp->length == 2U) {
+        resp->data[2] = rec;   /* §11.3.1.5: nothing stored, the number alone */
+        resp->length  = (uint16_t)3U;
+    }
+    return UDS_STATUS_OK;
+}
+#endif /* EDS_DTC_STORED_DATA_ENABLED */
 
 /**
  * 0x06 — reportDTCExtDataRecordByDTCNumber
@@ -1216,6 +1300,11 @@ uds_status_t uds_service_0x19_handler(
 
         case SVC_0x19_SUBFN_REPORT_DTC_SNAPSHOT_BY_DTC:
             return handle_report_dtc_snapshot_by_dtc(req, resp);
+
+#if EDS_DTC_STORED_DATA_ENABLED
+        case SVC_0x19_SUBFN_REPORT_STORED_DATA_BY_REC:   /* [EDS#734] */
+            return handle_report_stored_data_by_record(req, resp);
+#endif
 
         case SVC_0x19_SUBFN_REPORT_DTC_EXT_DATA_BY_DTC:
             return handle_report_dtc_ext_data_by_dtc(req, resp);
