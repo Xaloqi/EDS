@@ -64,7 +64,7 @@ any safety path. Initialization guards (initialized flags) on all context struct
                            ▼
 +----------------------------------------------------------+
 |                     UDS Server                           |
-|   Service dispatcher — 19 SIDs                           |
+|   Service dispatcher — 20 SIDs                           |
 |   Session manager (default / extended / programming)     |
 |   Security manager (AES-128-CMAC, levels 1–N)            |
 +----------------------------------------------------------+

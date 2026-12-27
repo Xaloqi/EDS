@@ -827,7 +827,7 @@ Without flash ops registered (and without `safeboot.enabled: true`), any `0x34 R
 
 ## 4. FreeRTOS Integration
 
-This section covers everything needed to run EDS on a FreeRTOS target. The same YAML configuration, the same codegen, and the same 19 UDS services work identically — only the platform layer differs.
+This section covers everything needed to run EDS on a FreeRTOS target. The same YAML configuration, the same codegen, and the same UDS services work identically — only the platform layer differs.
 
 ### 4.1 Overview
 
@@ -2185,7 +2185,7 @@ pytest test_robustness_A_codegen.py \
 | Phase | Tests | Covers |
 |---|---|---|
 | A | 22 | Generated file presence, C safety markers, GCC syntax |
-| B | 42 | Protocol behaviour across 10 of the 19 services — positive and negative responses |
+| B | 42 | Protocol behaviour across 10 of the 20 services — positive and negative responses |
 | C | 21 | SecurityAccess CMAC, lockout, replay |
 | D | 30 | Full customer workflow; all 12 ECU example configs |
 | E | 35 | DID data integrity, DTC lifecycle, session isolation |

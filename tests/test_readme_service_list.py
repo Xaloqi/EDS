@@ -44,6 +44,36 @@ def test_readme_lists_exactly_the_services_in_code():
     )
 
 
+# Documents that state the stack's service count. CODEGEN_ARCHITECTURE.md and the README's
+# deprecated --sovd row say "19" about the generated sovd_cda.json's static list, so they are
+# not here.
+COUNT_DOCS = (
+    "README.md",
+    "docs/ARCHITECTURE.md",
+    "docs/INTEGRATION_GUIDE.md",
+    "docs/TESTING_STRATEGY.md",
+    "docs/AI_CONTEXT.md",
+    "docs/llms.txt",
+)
+COUNT_RE = re.compile(
+    r"\b(\d+) (?:UDS )?service handlers\b"
+    r"|dispatcher — (\d+) SIDs"
+    r"|\bof the (\d+) (?:implemented )?(?:UDS )?services\b"
+    r"|\ball (\d+) services ×"
+)
+
+
+def test_docs_state_the_same_service_count():
+    n = len(_sids_in_code())
+    bad = []
+    for rel in COUNT_DOCS:
+        for m in COUNT_RE.finditer((ROOT / rel).read_text(encoding="utf-8")):
+            found = int(next(g for g in m.groups() if g))
+            if found != n:
+                bad.append(f"{rel}: '{m.group(0)}'")
+    assert not bad, f"core/uds_services/ has {n} handlers; stale counts: {bad}"
+
+
 def test_architecture_sketch_service_count_agrees():
     n = len(_sids_in_code())
     found = [int(c) for c in re.findall(r"\b(\d+) service handlers\b", README)]

@@ -142,7 +142,7 @@ including which profile produced it.
 
 The test suite verifies:
 
-- Correct UDS protocol behaviour across all 19 implemented service handlers
+- Correct UDS protocol behaviour across all 20 implemented service handlers
 - Correct ISO-TP transport: SF/FF/CF/FC framing, timing, multi-frame reassembly
 - Correct DoIP transport: header encode/decode, routing activation, diagnostic message dispatch, negative acknowledgement generation, alive check (v1.6.0)
 - Enforcement of the ASIL-B-oriented 5-step DID access safety chain
@@ -404,17 +404,18 @@ The phase table in
 [INTEGRATION_GUIDE.md](INTEGRATION_GUIDE.md) lists tests per phase. One
 number there is easy to misread, so it is stated plainly here:
 
-**Phase B exercises 10 of the 19 implemented UDS services** — `0x10`, `0x11`,
+**Phase B exercises 10 of the 20 implemented UDS services** — `0x10`, `0x11`,
 `0x14`, `0x19`, `0x22`, `0x28`, `0x2E`, `0x31`, `0x3E`, `0x85`. It is the
 protocol-behaviour phase: sessions, NRCs, positive and negative responses.
 
-The other nine are covered elsewhere by design, not by omission:
+The other ten are covered elsewhere by design, not by omission:
 
 | Not in phase B | Where |
 |---|---|
 | `0x27` SecurityAccess | phase C — CMAC unlock, lockout, replay |
 | `0x34` `0x35` `0x36` `0x37` firmware download | the firmware/DFU tests |
 | `0x23` `0x3D` memory access, `0x2A` periodic, `0x2F` IO control | service-specific suites |
+| `0x29` Authentication (opt-in, `CONFIG_EDS_AUTH`) | the C unit tests `tests/unit_runnable/test_service_0x29.c`, `test_service_0x29_absent.c`, `test_auth_cert.c`, `test_auth_crypto.c` |
 
 That count is checked automatically. `xaloqi-knowledge`'s
 `check_release_docs.py` parses the generated
@@ -876,7 +877,7 @@ across unit, harness, and integration layers:
 - Buffer overflow attempts (request length > static buffer size)
 - Invalid session transitions (programming → default without reset)
 - Security bypass attempts (send key without prior seed request)
-- DID access in wrong session (all 19 services × 3 sessions)
+- DID access in wrong session (all 20 services × 3 sessions)
 - Rapid repeated SecurityAccess failures (verify lockout delay enforced)
 - DoIP DiagnosticMessage before Routing Activation (→ NACK 0x02)
 

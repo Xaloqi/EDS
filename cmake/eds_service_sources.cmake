@@ -7,8 +7,9 @@
 #   target_sources(app PRIVATE ${EDS_SERVICE_SRCS})
 #
 # WHY THIS FILE EXISTS:
-#   service_registration.c references all 19 UDS service handler symbols by
-#   name. Every build target must link against all 19 .c files or the linker
+#   service_registration.c references 19 of the 20 UDS service handler symbols by
+#   name unconditionally (SID 0x29 is added by cmake/eds_auth.cmake, only with
+#   CONFIG_EDS_AUTH). Every build target must link against those 19 .c files or the linker
 #   fails with "undefined reference to uds_service_0xNN_handler".
 #
 #   Previously each example enumerated the list independently. That caused
@@ -16,7 +17,7 @@
 #   symptom was a linker error at customer build time (not in CI).
 #
 # ADDING A NEW SID:
-#   Add exactly one line here. All 20 example targets pick it up automatically.
+#   Add exactly one line here. Every example target picks it up automatically.
 #   No other CMakeLists.txt changes required.
 #
 # SPDX-License-Identifier: Apache-2.0
