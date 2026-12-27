@@ -476,6 +476,7 @@ uds_status_t nvm_store_erase_all(void)
             (uint16_t)NVM_KEY_DTC_RECORDS,
             (uint16_t)NVM_KEY_DTC_SNAPSHOTS,   /* [EDS#388] */
             (uint16_t)NVM_KEY_DTC_EXTDATA,
+            (uint16_t)NVM_KEY_DTC_AGING,       /* [EDS#827] */
             (uint16_t)NVM_KEY_SCHEMA_VERSION,
         };
         uint8_t  i;
@@ -510,6 +511,7 @@ uds_status_t nvm_store_erase_all(void)
             (uint16_t)NVM_KEY_DTC_RECORDS,
             (uint16_t)NVM_KEY_DTC_SNAPSHOTS,   /* [EDS#388] */
             (uint16_t)NVM_KEY_DTC_EXTDATA,
+            (uint16_t)NVM_KEY_DTC_AGING,       /* [EDS#827] */
         };
         uds_status_t result = UDS_STATUS_OK;
         uint8_t      i;

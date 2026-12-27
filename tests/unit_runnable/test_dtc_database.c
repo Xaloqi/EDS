@@ -445,6 +445,33 @@ ZTEST(test_dtc_db_get_entry, test_unknown_code_and_null)
     zassert_equal(UDS_STATUS_ERR_NULL_PTR, dtc_database_get_entry(0xC00100UL, NULL), "");
 }
 
+/* =========================================================================
+ * [EDS#827] Without EDS_DTC_OPERATION_CYCLE (this module's build): the
+ * operation-cycle functions are stubs, and the application's byte is kept
+ * as written (test_dtc_operation_cycle builds the switch on).
+ * ========================================================================= */
+
+ZTEST_SUITE(test_dtc_db_operation_cycle_off, NULL, NULL, NULL, NULL, NULL);
+
+ZTEST(test_dtc_db_operation_cycle_off, test_stubs_and_byte_as_written)
+{
+    dtc_entry_t copy;
+
+    zassert_equal(0, EDS_DTC_OPERATION_CYCLE, "this module builds the switch off");
+    dtc_init_fresh();
+    (void)dtc_database_register(0xC00100UL, 0x20U, "off");
+    zassert_equal(UDS_STATUS_ERR_SERVICE_NOT_SUPPORTED,
+                  dtc_database_operation_cycle_start(), "");
+    zassert_equal(UDS_STATUS_ERR_SERVICE_NOT_SUPPORTED,
+                  dtc_database_update_status(0xC00100UL, 0x01U, 0x00U), "");
+    zassert_equal(UDS_STATUS_OK, dtc_database_set_aging_threshold(0xC00100UL, 0U), "");
+    zassert_equal(UDS_STATUS_ERR_INVALID_PARAM,
+                  dtc_database_set_aging_threshold(0xC00100UL, 3U), "");
+    zassert_equal(UDS_STATUS_OK, dtc_database_set_status(0xC00100UL, 0x01U), "");
+    zassert_equal(UDS_STATUS_OK, dtc_database_get_entry(0xC00100UL, &copy), "");
+    zassert_equal(0x01U, copy.status_byte, "bits 1, 4, 5, 6 are not derived");
+}
+
 void run_all_tests(void)
 {
     RUN_TEST(test_dtc_db_init__test_init_ok);
@@ -469,4 +496,5 @@ void run_all_tests(void)
     RUN_TEST(test_dtc_db_count_by_status__test_count_mask_no_match);
     RUN_TEST(test_dtc_db_get_entry__test_copy_matches_entry);
     RUN_TEST(test_dtc_db_get_entry__test_unknown_code_and_null);
+    RUN_TEST(test_dtc_db_operation_cycle_off__test_stubs_and_byte_as_written);
 }

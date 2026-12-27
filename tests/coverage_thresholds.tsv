@@ -18,7 +18,8 @@ core/uds_safety.c	hard	95.0	safety module
 config/did_database.c	ratchet	95.1	
 config/dtc_data_store.c	ratchet	90.7	
 config/dtc_data_store.h	ratchet	23.0	
-config/dtc_database.c	ratchet	94.0	
+config/dtc_database.c	ratchet	94.6	
+config/dtc_database.h	ratchet	100.0	
 config/routine_database.c	ratchet	89.8	
 core/eds_auth_cert.c	ratchet	94.1	
 core/eds_auth_crypto.c	ratchet	96.0	

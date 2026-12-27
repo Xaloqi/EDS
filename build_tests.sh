@@ -261,6 +261,11 @@ extra_flags_for_test() {
             # the example builds); these two modules exercise it with pools.
             echo "${EDS_DTC_STORE_TEST_FLAGS}"
             ;;
+        test_dtc_operation_cycle)
+            # [EDS#827] Operation cycles and aging compile out by default
+            # (every other module, and the example builds, prove that).
+            echo "-DEDS_DTC_OPERATION_CYCLE=1"
+            ;;
         test_uds_acl_permissive_opt_in)
             # [#113] Forces the pre-#113 permissive-by-default ACL behaviour
             # so the opt-in itself is exercised on a host build; every other
@@ -420,6 +425,9 @@ TESTS=(
     # extra_flags_for_test()); its power-cut cases link the append backend.
     test_dtc_data_store
     test_dtc_data_store_power
+    # [EDS#827] Operation cycles and aging, built with the switch on (see
+    # extra_flags_for_test()); every other module proves the switch off.
+    test_dtc_operation_cycle
     test_routine_database
     test_did_handlers
     test_did_safety_wrappers

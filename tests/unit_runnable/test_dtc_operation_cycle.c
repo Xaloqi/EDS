@@ -1,0 +1,605 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (c) 2026 Xaloqi
+/*
+ * =============================================================================
+ * TEST SUITE: test_dtc_operation_cycle.c   [EDS#827 part 1]
+ *
+ * PURPOSE: Operation cycles and DTC aging, built with
+ *          EDS_DTC_OPERATION_CYCLE=1 (see build_tests.sh extra_flags_for_test;
+ *          every other module builds the default, switch off).
+ *
+ * COVERS (ISO 14229-1:2026 Annex D.2, D.7; §11.2.1; §11.3.1.13):
+ *   - the aging counter steps on a tested, passed cycle while confirmed; at
+ *     the threshold confirmedDTC clears and the counter holds there;
+ *   - a failure resets the counter (also after aging); an untested cycle
+ *     leaves it;
+ *   - pendingDTC clears only after a tested cycle without a failure;
+ *   - bit 1 stays set when the application writes 0; bits 4, 5, 6 come
+ *     from the reports;
+ *   - refusals: ControlDTCSetting off (nothing changes), no mirror load yet;
+ *   - persistence: save -> reset -> load keeps the counters and bit 1; a
+ *     missing or corrupt aging record gives counters 0; a rise of bit 1 is a
+ *     persist trigger;
+ *   - SID 0x14 zeroes the counters of the DTCs it clears and writes them;
+ *   - dtc_database_update_status() keeps core's bits and cannot bring an
+ *     aged confirmedDTC back;
+ *   - an aged DTC is still the first/most recent confirmed DTC (0x0C/0x0E).
+ * =============================================================================
+ */
+
+#include "unity.h"
+#include "dtc_database.h"
+#include "dtc_mirror.h"
+#include "nvm_store.h"
+#include "uds_comm_control.h"
+#include "services.h"
+#include "uds_server.h"
+#include "uds_session.h"
+#include "uds_security.h"
+#include "uds_types.h"
+
+#include <string.h>
+#include <stdint.h>
+
+#if !EDS_DTC_OPERATION_CYCLE
+#error "test_dtc_operation_cycle needs -DEDS_DTC_OPERATION_CYCLE=1 (build_tests.sh)"
+#endif
+
+extern void nvm_mock_reset(void);
+extern void nvm_mock_deinit(void);
+extern void dtc_database_test_reset(void);
+extern void dtc_mirror_test_reset(void);
+extern uds_status_t uds_service_0x14_handler(uds_server_ctx_t *ctx,
+                                             const uds_msg_buf_t *req,
+                                             uds_msg_buf_t *resp);
+
+#define DTC_A  (0xC00100UL)   /* threshold 3 */
+#define DTC_B  (0xC00200UL)   /* no threshold */
+#define DTC_C  (0xC00300UL)   /* threshold 2 */
+
+#define TF     (0x01U)        /* testFailed */
+#define TFTOC  (0x02U)        /* testFailedThisOperationCycle */
+#define PEND   (0x04U)        /* pendingDTC */
+#define CONF   (0x08U)        /* confirmedDTC */
+#define TNCSLC (0x10U)        /* testNotCompletedSinceLastClear */
+#define TFSLC  (0x20U)        /* testFailedSinceLastClear */
+#define TNCTOC (0x40U)        /* testNotCompletedThisOperationCycle */
+
+static uds_session_ctx_t  g_sess;
+static uds_security_ctx_t g_sec;
+static uds_server_ctx_t   g_srv;
+
+static uds_status_t t_seed(uint8_t l, uint8_t *b, uint8_t n, uint8_t *o)
+{
+    (void)l; (void)b;
+    *o = (n < 4U) ? n : 4U;
+    return UDS_STATUS_OK;
+}
+
+static bool t_key(uint8_t l, const uint8_t *s, uint8_t sl, const uint8_t *k, uint8_t kl)
+{
+    (void)l; (void)s; (void)sl; (void)k; (void)kl;
+    return true;
+}
+
+static void server_init(void)
+{
+    static const uds_security_cfg_t sc = {
+        .max_attempts     = 3U,
+        .lockout_ms       = 100U,
+        .key_validate_cb  = t_key,
+        .seed_generate_cb = t_seed,
+    };
+    static const uds_server_cfg_t svc = {
+        .p2_server_max_ms      = 25U,
+        .p2_star_server_max_ms = 5000U,
+        .session_ctx           = &g_sess,
+        .security_ctx          = &g_sec,
+        .service_table         = g_uds_service_table,
+        .service_table_count   = (uint8_t)UDS_SERVICE_TABLE_COUNT,
+    };
+
+    memset(&g_sess, 0, sizeof(g_sess));
+    memset(&g_sec,  0, sizeof(g_sec));
+    memset(&g_srv,  0, sizeof(g_srv));
+    uds_session_init(&g_sess, 5000U);
+    uds_security_init(&g_sec, &sc);
+    uds_server_init(&g_srv, &svc);
+}
+
+/* Aging threshold of DTC_A at the next boot (a firmware update may change it). */
+static uint8_t s_threshold_a = 3U;
+
+/* The generated uds_stack_init() order, without the final mirror load. */
+static void boot_before_load(void)
+{
+    (void)nvm_store_init(NULL);
+    dtc_database_test_reset();
+    TEST_ASSERT_EQUAL(UDS_STATUS_OK, dtc_database_init());
+    dtc_mirror_test_reset();
+    TEST_ASSERT_EQUAL(UDS_STATUS_OK, dtc_mirror_init());
+    TEST_ASSERT_EQUAL(UDS_STATUS_OK, dtc_database_register(DTC_A, 0x00U, "A"));
+    TEST_ASSERT_EQUAL(UDS_STATUS_OK, dtc_database_register(DTC_B, 0x00U, "B"));
+    TEST_ASSERT_EQUAL(UDS_STATUS_OK, dtc_database_register(DTC_C, 0x00U, "C"));
+    TEST_ASSERT_EQUAL(UDS_STATUS_OK, dtc_database_set_aging_threshold(DTC_A, s_threshold_a));
+    TEST_ASSERT_EQUAL(UDS_STATUS_OK, dtc_database_set_aging_threshold(DTC_C, 2U));
+}
+
+/* A power cycle: RAM lost, NVM kept. Returns dtc_mirror_load()'s result. */
+static uds_status_t power_cycle(void)
+{
+    nvm_mock_deinit();
+    boot_before_load();
+    return dtc_mirror_load();
+}
+
+void setUp(void)
+{
+    s_threshold_a = 3U;
+    nvm_mock_reset();
+    uds_comm_control_test_reset();
+    (void)uds_comm_control_init(NULL);
+    boot_before_load();
+    TEST_ASSERT_EQUAL(UDS_STATUS_OK, dtc_mirror_load());
+    server_init();
+}
+
+void tearDown(void) {}
+
+/* Helpers that return a value cannot assert (Unity's macros return): they
+ * return a value no test expects instead. */
+static uint8_t status_of(uint32_t code)
+{
+    dtc_entry_t e;
+    if (dtc_database_get_entry(code, &e) != UDS_STATUS_OK) {
+        return 0xFFU;
+    }
+    return e.status_byte;
+}
+
+static uint8_t counter_of(uint32_t code)
+{
+    uint8_t counter = 0xEEU;
+    uint8_t threshold = 0xEEU;
+    if (dtc_database_get_aging(code, &counter, &threshold) != UDS_STATUS_OK) {
+        return 0xEEU;
+    }
+    return counter;
+}
+
+/* The monitor confirms on the first failure (non-OBD threshold 0, Fig. D.4). */
+static void report_fail(uint32_t code)
+{
+    TEST_ASSERT_EQUAL(UDS_STATUS_OK,
+                      dtc_database_update_status(code, (uint8_t)(TF | PEND | CONF), 0U));
+}
+
+static void report_pass(uint32_t code)
+{
+    TEST_ASSERT_EQUAL(UDS_STATUS_OK, dtc_database_update_status(code, 0U, TF));
+}
+
+static void cycle(void)
+{
+    TEST_ASSERT_EQUAL(UDS_STATUS_OK, dtc_database_operation_cycle_start());
+}
+
+/* Fail in one cycle, then pass in n cycles. */
+static void fail_then_pass_cycles(uint32_t code, uint8_t n)
+{
+    uint8_t i;
+    report_fail(code);
+    cycle();
+    for (i = 0U; i < n; i++) {
+        report_pass(code);
+        cycle();
+    }
+}
+
+static uds_status_t send_0x14(uint32_t group)
+{
+    uds_msg_buf_t req;
+    uds_msg_buf_t resp;
+    memset(&req, 0, sizeof(req));
+    memset(&resp, 0, sizeof(resp));
+    req.data[0] = 0x14U;
+    req.data[1] = (uint8_t)((group >> 16U) & 0xFFU);
+    req.data[2] = (uint8_t)((group >>  8U) & 0xFFU);
+    req.data[3] = (uint8_t)( group         & 0xFFU);
+    req.length  = 4U;
+    return uds_service_0x14_handler(&g_srv, &req, &resp);
+}
+
+/* The counter NVM holds for code, -1 if the record does not name it, -2 if
+ * there is no aging record. */
+static int nvm_counter_of(uint32_t code)
+{
+    uint8_t buf[NVM_MAX_RECORD_BYTES];
+    size_t  len = 0U;
+    size_t  pos;
+
+    if ((nvm_store_read(NVM_KEY_DTC_AGING, buf, sizeof(buf), &len) != UDS_STATUS_OK)
+            || (buf[0] != DTC_AGING_MAGIC_0) || (buf[1] != DTC_AGING_MAGIC_1)) {
+        return -2;
+    }
+    for (pos = 5U; (pos + 4U + 4U) <= len; pos += 4U) {
+        uint32_t c = ((uint32_t)buf[pos] << 16U) | ((uint32_t)buf[pos + 1U] << 8U) | buf[pos + 2U];
+        if (c == code) {
+            return (int)buf[pos + 3U];
+        }
+    }
+    return -1;
+}
+
+/* -------------------------------------------------------------------------- */
+
+void test_counter_steps_and_threshold_clears_confirmed_and_holds(void)
+{
+    report_fail(DTC_A);
+    TEST_ASSERT_EQUAL_HEX8(TF | TFTOC | PEND | CONF | TFSLC, status_of(DTC_A));
+    cycle();
+    TEST_ASSERT_EQUAL(0U, counter_of(DTC_A));          /* the cycle failed */
+    report_pass(DTC_A);
+    cycle();
+    TEST_ASSERT_EQUAL(1U, counter_of(DTC_A));
+    TEST_ASSERT_TRUE((status_of(DTC_A) & CONF) != 0U);
+    report_pass(DTC_A);
+    cycle();
+    TEST_ASSERT_EQUAL(2U, counter_of(DTC_A));
+    TEST_ASSERT_TRUE((status_of(DTC_A) & CONF) != 0U);
+    report_pass(DTC_A);
+    cycle();
+    TEST_ASSERT_EQUAL(3U, counter_of(DTC_A));
+    /* Aged: confirmed and pending clear; testFailedSinceLastClear stays
+     * (the "healed" state the bridge reports); a new cycle is untested. */
+    TEST_ASSERT_EQUAL_HEX8(TFSLC | TNCTOC, status_of(DTC_A));
+    report_pass(DTC_A);
+    cycle();
+    zassert_equal(3U, counter_of(DTC_A), "the counter holds at the threshold");
+}
+
+void test_counter_holds_when_confirmed_again_without_a_failure(void)
+{
+    fail_then_pass_cycles(DTC_A, 3U);
+    /* The application confirms again with no failure in between: the next
+     * tested cycle ages it at once, and the counter stays at the threshold. */
+    TEST_ASSERT_EQUAL(UDS_STATUS_OK, dtc_database_update_status(DTC_A, CONF, 0U));
+    cycle();
+    TEST_ASSERT_TRUE((status_of(DTC_A) & CONF) == 0U);
+    TEST_ASSERT_EQUAL(3U, counter_of(DTC_A));
+}
+
+void test_restore_follows_a_changed_threshold(void)
+{
+    fail_then_pass_cycles(DTC_A, 2U);
+    TEST_ASSERT_EQUAL(UDS_STATUS_OK, dtc_mirror_flush_all());
+
+    s_threshold_a = 1U;          /* lowered by a firmware update: held at it */
+    TEST_ASSERT_EQUAL(UDS_STATUS_OK, power_cycle());
+    TEST_ASSERT_EQUAL(1U, counter_of(DTC_A));
+    report_pass(DTC_A);
+    cycle();
+    TEST_ASSERT_TRUE((status_of(DTC_A) & CONF) == 0U);
+
+    fail_then_pass_cycles(DTC_A, 0U);
+    TEST_ASSERT_EQUAL(UDS_STATUS_OK, dtc_mirror_flush_all());
+    s_threshold_a = 0U;          /* no longer ages: nothing to restore */
+    TEST_ASSERT_EQUAL(UDS_STATUS_OK, power_cycle());
+    TEST_ASSERT_EQUAL(0U, counter_of(DTC_A));
+}
+
+void test_failure_resets_the_counter(void)
+{
+    fail_then_pass_cycles(DTC_A, 2U);
+    TEST_ASSERT_EQUAL(2U, counter_of(DTC_A));
+    report_fail(DTC_A);
+    report_pass(DTC_A);          /* passing again later in the same cycle */
+    cycle();
+    zassert_equal(0U, counter_of(DTC_A), "a failure in the cycle resets it");
+    TEST_ASSERT_TRUE((status_of(DTC_A) & CONF) != 0U);
+}
+
+void test_failure_after_aging_resets_the_held_counter(void)
+{
+    fail_then_pass_cycles(DTC_A, 3U);
+    TEST_ASSERT_EQUAL(3U, counter_of(DTC_A));
+    /* A failure the application does not confirm (yet). */
+    TEST_ASSERT_EQUAL(UDS_STATUS_OK, dtc_database_update_status(DTC_A, TF, 0U));
+    cycle();
+    zassert_equal(0U, counter_of(DTC_A),
+                              "held until the next failure (D.7, Fig. D.11)");
+}
+
+void test_untested_cycle_leaves_the_counter(void)
+{
+    fail_then_pass_cycles(DTC_A, 1U);
+    TEST_ASSERT_EQUAL(1U, counter_of(DTC_A));
+    cycle();                     /* no report at all */
+    cycle();
+    TEST_ASSERT_EQUAL(1U, counter_of(DTC_A));
+    TEST_ASSERT_TRUE((status_of(DTC_A) & CONF) != 0U);
+}
+
+void test_failed_but_not_retested_cycle_resets(void)
+{
+    /* testFailed still 1 from an earlier cycle and no report since: not a
+     * failure-free cycle (§4.2: "bit 0 still 1"), whatever bit 6 says. */
+    fail_then_pass_cycles(DTC_A, 0U);
+    cycle();
+    TEST_ASSERT_TRUE((status_of(DTC_A) & TF) != 0U);
+    TEST_ASSERT_EQUAL(0U, counter_of(DTC_A));
+}
+
+void test_pending_clears_only_after_a_tested_passed_cycle(void)
+{
+    report_fail(DTC_B);
+    cycle();
+    zassert_true((status_of(DTC_B) & PEND) != 0U, "failed cycle: stays");
+    report_pass(DTC_B);
+    zassert_true((status_of(DTC_B) & PEND) != 0U, "not before the cycle ends");
+    cycle();
+    zassert_true((status_of(DTC_B) & PEND) == 0U, "tested, passed cycle: clears");
+
+    report_fail(DTC_B);
+    cycle();
+    cycle();                     /* untested */
+    zassert_true((status_of(DTC_B) & PEND) != 0U, "untested cycle: stays");
+    TEST_ASSERT_TRUE((status_of(DTC_B) & CONF) != 0U);   /* B has no threshold */
+}
+
+void test_bit1_stays_set_when_the_application_writes_0(void)
+{
+    report_fail(DTC_B);
+    TEST_ASSERT_EQUAL(UDS_STATUS_OK, dtc_database_set_status(DTC_B, 0x00U));
+    TEST_ASSERT_EQUAL_HEX8(TFTOC | TFSLC, status_of(DTC_B));     /* Table D.3 */
+    cycle();
+    TEST_ASSERT_EQUAL_HEX8(TFSLC | TNCTOC, status_of(DTC_B));    /* restarted */
+}
+
+void test_bits_4_5_6_are_derived_from_the_reports(void)
+{
+    TEST_ASSERT_EQUAL_HEX8(TNCSLC | TNCTOC, status_of(DTC_B));   /* 0x50 */
+    /* The application claims "not completed": a report says otherwise. */
+    TEST_ASSERT_EQUAL(UDS_STATUS_OK, dtc_database_set_status(DTC_B, TNCSLC | TNCTOC));
+    TEST_ASSERT_EQUAL_HEX8(0x00U, status_of(DTC_B));
+    cycle();
+    TEST_ASSERT_EQUAL_HEX8(TNCTOC, status_of(DTC_B));            /* bit 4 stays 0 */
+    /* A failure sets bit 5 even when the application leaves it out. */
+    TEST_ASSERT_EQUAL(UDS_STATUS_OK, dtc_database_set_status(DTC_B, TF));
+    TEST_ASSERT_EQUAL_HEX8(TF | TFTOC | TFSLC, status_of(DTC_B));
+}
+
+void test_dtc_setting_off_refuses_and_changes_nothing(void)
+{
+    uint8_t before;
+
+    fail_then_pass_cycles(DTC_A, 1U);
+    report_pass(DTC_A);
+    before = status_of(DTC_A);
+    TEST_ASSERT_EQUAL(UDS_STATUS_OK, uds_comm_control_set_dtc_setting(0x02U));
+    TEST_ASSERT_EQUAL(UDS_STATUS_ERR_CONDITIONS_NOT_MET, dtc_database_operation_cycle_start());
+    TEST_ASSERT_EQUAL(UDS_STATUS_ERR_CONDITIONS_NOT_MET,
+                      dtc_database_update_status(DTC_A, TF, 0U));
+    TEST_ASSERT_EQUAL_HEX8(before, status_of(DTC_A));
+    TEST_ASSERT_EQUAL(1U, counter_of(DTC_A));
+    TEST_ASSERT_EQUAL(UDS_STATUS_OK, uds_comm_control_set_dtc_setting(0x01U));
+    cycle();
+    TEST_ASSERT_EQUAL(2U, counter_of(DTC_A));
+}
+
+void test_cycle_start_before_the_mirror_load_refuses(void)
+{
+    nvm_mock_reset();
+    boot_before_load();
+    TEST_ASSERT_EQUAL(UDS_STATUS_ERR_NOT_INITIALIZED, dtc_database_operation_cycle_start());
+    TEST_ASSERT_EQUAL_HEX8(0x50U, status_of(DTC_A));
+    TEST_ASSERT_EQUAL(UDS_STATUS_OK, dtc_mirror_load());          /* first boot: no record */
+    cycle();
+    dtc_database_test_reset();
+    TEST_ASSERT_EQUAL(UDS_STATUS_ERR_NOT_INITIALIZED, dtc_database_operation_cycle_start());
+}
+
+void test_save_reset_load_keeps_counters_and_bit1(void)
+{
+    fail_then_pass_cycles(DTC_A, 2U);
+    fail_then_pass_cycles(DTC_C, 1U);
+    report_fail(DTC_A);          /* a failure in the open cycle */
+    TEST_ASSERT_EQUAL(UDS_STATUS_OK, dtc_mirror_flush_all());
+
+    TEST_ASSERT_EQUAL(UDS_STATUS_OK, power_cycle());
+    TEST_ASSERT_EQUAL(2U, counter_of(DTC_A));
+    TEST_ASSERT_EQUAL(1U, counter_of(DTC_C));
+    zassert_true((status_of(DTC_A) & TFTOC) != 0U, "bit 1 survives the power cut");
+    cycle();
+    zassert_equal(0U, counter_of(DTC_A), "so the cycle counts as failed");
+}
+
+void test_missing_aging_record_gives_counters_0(void)
+{
+    fail_then_pass_cycles(DTC_A, 2U);
+    TEST_ASSERT_EQUAL(UDS_STATUS_OK, dtc_mirror_flush_all());
+    TEST_ASSERT_EQUAL(UDS_STATUS_OK, nvm_store_delete(NVM_KEY_DTC_AGING));
+
+    TEST_ASSERT_EQUAL(UDS_STATUS_OK, power_cycle());
+    TEST_ASSERT_EQUAL(0U, counter_of(DTC_A));
+    TEST_ASSERT_TRUE((status_of(DTC_A) & CONF) != 0U);           /* status restored */
+}
+
+void test_corrupt_aging_record_gives_counters_0(void)
+{
+    uint8_t buf[NVM_MAX_RECORD_BYTES];
+    size_t  len = 0U;
+
+    fail_then_pass_cycles(DTC_A, 2U);
+    TEST_ASSERT_EQUAL(UDS_STATUS_OK, dtc_mirror_flush_all());
+    TEST_ASSERT_EQUAL(UDS_STATUS_OK, nvm_store_read(NVM_KEY_DTC_AGING, buf, sizeof(buf), &len));
+    buf[8] ^= 0x01U;             /* the first entry's counter */
+    TEST_ASSERT_EQUAL(UDS_STATUS_OK, nvm_store_write(NVM_KEY_DTC_AGING, buf, len));
+
+    TEST_ASSERT_EQUAL(UDS_STATUS_ERR_NVM_DATA_CORRUPT, power_cycle());
+    TEST_ASSERT_EQUAL(0U, counter_of(DTC_A));
+    TEST_ASSERT_TRUE((status_of(DTC_A) & CONF) != 0U);           /* status restored */
+    cycle();                                                      /* and cycles run */
+}
+
+void test_bit1_rise_is_a_persist_trigger(void)
+{
+    report_fail(DTC_B);
+    cycle();                                  /* bits 3 and 5 stay set */
+    (void)dtc_database_take_unsaved();
+    report_pass(DTC_B);
+    TEST_ASSERT_FALSE(dtc_database_has_unsaved());
+    report_fail(DTC_B);                       /* only bits 0 and 1 rise */
+    zassert_true(dtc_database_has_unsaved(),
+                             "a failure in the cycle must reach NVM");
+}
+
+void test_cycle_start_marks_a_write_only_on_a_change(void)
+{
+    (void)dtc_database_take_unsaved();
+    cycle();                                  /* nothing failed, nothing ages */
+    TEST_ASSERT_FALSE(dtc_database_has_unsaved());
+    fail_then_pass_cycles(DTC_A, 0U);
+    (void)dtc_database_take_unsaved();
+    report_pass(DTC_A);
+    cycle();                                  /* counter 0 -> 1 */
+    TEST_ASSERT_TRUE(dtc_database_has_unsaved());
+}
+
+void test_0x14_zeroes_the_counters_and_writes_them(void)
+{
+    fail_then_pass_cycles(DTC_A, 2U);
+    fail_then_pass_cycles(DTC_C, 1U);
+    TEST_ASSERT_EQUAL(UDS_STATUS_OK, dtc_mirror_flush_all());
+    TEST_ASSERT_EQUAL(2, nvm_counter_of(DTC_A));
+
+    TEST_ASSERT_EQUAL(UDS_STATUS_OK, send_0x14(DTC_A));          /* one DTC */
+    TEST_ASSERT_EQUAL(0U, counter_of(DTC_A));
+    TEST_ASSERT_EQUAL(1U, counter_of(DTC_C));
+    zassert_equal(0, nvm_counter_of(DTC_A), "written at once");
+    TEST_ASSERT_EQUAL_HEX8(0x50U, status_of(DTC_A));
+
+    TEST_ASSERT_EQUAL(UDS_STATUS_OK, dtc_database_set_permanent(DTC_C, true));
+    fail_then_pass_cycles(DTC_A, 1U);
+    TEST_ASSERT_EQUAL(UDS_STATUS_OK, send_0x14(0xFFFFFFUL));     /* all groups */
+    TEST_ASSERT_EQUAL(0U, counter_of(DTC_A));
+    zassert_equal(1U, counter_of(DTC_C), "a permanent DTC is not cleared");
+    TEST_ASSERT_EQUAL(0, nvm_counter_of(DTC_A));
+    TEST_ASSERT_EQUAL(1, nvm_counter_of(DTC_C));
+
+    TEST_ASSERT_EQUAL(UDS_STATUS_OK, dtc_database_clear_all());
+    TEST_ASSERT_EQUAL(0U, counter_of(DTC_C));
+}
+
+void test_update_status_keeps_derived_bits(void)
+{
+    report_fail(DTC_B);
+    TEST_ASSERT_EQUAL(UDS_STATUS_OK, dtc_database_update_status(DTC_B, 0U, 0xFFU));
+    TEST_ASSERT_EQUAL_HEX8(TFTOC | TFSLC, status_of(DTC_B));
+    TEST_ASSERT_EQUAL(UDS_STATUS_OK, dtc_database_update_status(DTC_B, TNCSLC, 0U));
+    TEST_ASSERT_EQUAL_HEX8(TFTOC | TFSLC, status_of(DTC_B));
+    TEST_ASSERT_EQUAL(UDS_STATUS_ERR_DID_NOT_FOUND,
+                      dtc_database_update_status(0xC0FFFFUL, TF, 0U));
+}
+
+void test_update_status_does_not_bring_back_an_aged_confirmed(void)
+{
+    uint8_t stale;
+
+    fail_then_pass_cycles(DTC_A, 2U);
+    report_pass(DTC_A);
+    /* The examples' pattern: read the byte, then write it back changed. A
+     * cycle start between the two ages the DTC, and the stale byte brings
+     * confirmedDTC back. update_status() reads and writes in one section. */
+    stale = status_of(DTC_A);
+    cycle();
+    TEST_ASSERT_TRUE((status_of(DTC_A) & CONF) == 0U);
+    TEST_ASSERT_EQUAL(UDS_STATUS_OK, dtc_database_update_status(DTC_A, 0U, TF));
+    zassert_true((status_of(DTC_A) & CONF) == 0U, "update_status");
+    TEST_ASSERT_EQUAL(UDS_STATUS_OK, dtc_database_set_status(DTC_A, (uint8_t)(stale & ~TF)));
+    zassert_true((status_of(DTC_A) & CONF) != 0U,
+                             "the get + set race update_status() closes");
+}
+
+void test_aged_dtc_is_still_first_and_most_recent_confirmed(void)
+{
+    static const uint8_t subfns[2] = { 0x0CU, 0x0EU };
+    uint32_t code = 0U;
+    uint8_t  i;
+
+    fail_then_pass_cycles(DTC_A, 3U);
+    TEST_ASSERT_TRUE((status_of(DTC_A) & CONF) == 0U);
+    TEST_ASSERT_EQUAL(UDS_STATUS_OK, dtc_database_get_record(DTC_RECORD_FIRST_CONFIRMED, &code));
+    TEST_ASSERT_EQUAL_HEX(DTC_A, code);
+    for (i = 0U; i < 2U; i++) {
+        uds_msg_buf_t req;
+        uds_msg_buf_t resp;
+        memset(&req, 0, sizeof(req));
+        memset(&resp, 0, sizeof(resp));
+        req.data[0] = 0x19U;
+        req.data[1] = subfns[i];
+        req.length  = 2U;
+        TEST_ASSERT_EQUAL(UDS_STATUS_OK, uds_service_0x19_handler(&g_srv, &req, &resp));
+        TEST_ASSERT_EQUAL(7U, resp.length);                       /* §11.3.1.13 */
+        TEST_ASSERT_EQUAL_HEX8(0x59U, resp.data[0]);
+        TEST_ASSERT_EQUAL_HEX8(0xC0U, resp.data[3]);
+        TEST_ASSERT_EQUAL_HEX8(0x01U, resp.data[4]);
+        TEST_ASSERT_EQUAL_HEX8(0x00U, resp.data[5]);
+        TEST_ASSERT_EQUAL_HEX8(status_of(DTC_A), resp.data[6]);
+    }
+}
+
+void test_aging_threshold_api(void)
+{
+    uint8_t  counter = 0U;
+    uint8_t  threshold = 0U;
+    uint32_t code = 0U;
+    uint16_t i;
+
+    TEST_ASSERT_EQUAL(UDS_STATUS_ERR_INVALID_PARAM, dtc_database_set_aging_threshold(DTC_B, 255U));
+    TEST_ASSERT_EQUAL(UDS_STATUS_ERR_DID_NOT_FOUND,
+                      dtc_database_set_aging_threshold(0xC0FFFFUL, 3U));
+    TEST_ASSERT_EQUAL(UDS_STATUS_OK, dtc_database_get_aging(DTC_B, &counter, &threshold));
+    TEST_ASSERT_EQUAL(0U, threshold);
+    TEST_ASSERT_EQUAL(UDS_STATUS_ERR_NULL_PTR, dtc_database_get_aging(DTC_B, NULL, &threshold));
+    TEST_ASSERT_EQUAL(UDS_STATUS_ERR_DID_NOT_FOUND,
+                      dtc_database_get_aging_by_index(3U, &code, &counter, &threshold));
+
+    /* At most DTC_AGING_MAX_DTCS DTCs age (one NVM record). A and C already do. */
+    for (i = 0U; i < 123U; i++) {
+        TEST_ASSERT_EQUAL(UDS_STATUS_OK, dtc_database_register(0xD00000UL + i, 0U, "x"));
+        TEST_ASSERT_EQUAL(UDS_STATUS_OK, dtc_database_set_aging_threshold(0xD00000UL + i, 1U));
+    }
+    TEST_ASSERT_EQUAL(UDS_STATUS_ERR_BUFFER_OVERFLOW,
+                      dtc_database_set_aging_threshold(DTC_B, 1U));
+    TEST_ASSERT_EQUAL(UDS_STATUS_OK, dtc_database_set_aging_threshold(DTC_A, 0U));
+    TEST_ASSERT_EQUAL(UDS_STATUS_OK, dtc_database_set_aging_threshold(DTC_B, 1U));
+    TEST_ASSERT_EQUAL(UDS_STATUS_OK, dtc_mirror_flush_all());      /* 509 B record */
+    TEST_ASSERT_EQUAL(UDS_STATUS_OK, power_cycle());
+}
+
+void run_all_tests(void)
+{
+    RUN_TEST(test_counter_steps_and_threshold_clears_confirmed_and_holds);
+    RUN_TEST(test_counter_holds_when_confirmed_again_without_a_failure);
+    RUN_TEST(test_restore_follows_a_changed_threshold);
+    RUN_TEST(test_failure_resets_the_counter);
+    RUN_TEST(test_failure_after_aging_resets_the_held_counter);
+    RUN_TEST(test_untested_cycle_leaves_the_counter);
+    RUN_TEST(test_failed_but_not_retested_cycle_resets);
+    RUN_TEST(test_pending_clears_only_after_a_tested_passed_cycle);
+    RUN_TEST(test_bit1_stays_set_when_the_application_writes_0);
+    RUN_TEST(test_bits_4_5_6_are_derived_from_the_reports);
+    RUN_TEST(test_dtc_setting_off_refuses_and_changes_nothing);
+    RUN_TEST(test_cycle_start_before_the_mirror_load_refuses);
+    RUN_TEST(test_save_reset_load_keeps_counters_and_bit1);
+    RUN_TEST(test_missing_aging_record_gives_counters_0);
+    RUN_TEST(test_corrupt_aging_record_gives_counters_0);
+    RUN_TEST(test_bit1_rise_is_a_persist_trigger);
+    RUN_TEST(test_cycle_start_marks_a_write_only_on_a_change);
+    RUN_TEST(test_0x14_zeroes_the_counters_and_writes_them);
+    RUN_TEST(test_update_status_keeps_derived_bits);
+    RUN_TEST(test_update_status_does_not_bring_back_an_aged_confirmed);
+    RUN_TEST(test_aged_dtc_is_still_first_and_most_recent_confirmed);
+    RUN_TEST(test_aging_threshold_api);
+}

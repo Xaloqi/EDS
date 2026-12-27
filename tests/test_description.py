@@ -121,7 +121,7 @@ def test_schema_documents_every_field() -> None:
 def test_description_version_is_semver_and_matches_the_code() -> None:
     import re
     assert re.fullmatch(r"\d+\.\d+\.\d+", codegen.DESCRIPTION_VERSION)
-    assert codegen.DESCRIPTION_VERSION == "1.2.0"
+    assert codegen.DESCRIPTION_VERSION == "1.3.0"
 
 
 # ── every example ────────────────────────────────────────────────────────────
@@ -455,3 +455,22 @@ def test_sovd_output_is_unchanged_by_the_new_flag() -> None:
     assert sorted(sovd) == ["dataIdentifiers", "diagnosticServices", "dtcs",
                             "ecuIdentification", "edsCdaSchemaVersion", "generatedAt",
                             "generatedBy", "routines", "transportInfo"]
+
+
+@needs_jsonschema
+def test_aging_threshold_is_described_for_dtcs_that_age() -> None:
+    # [EDS#827] description 1.3.0: a DTC that ages carries its threshold; one
+    # that does not (no threshold, or 0) has no key.
+    cfg = copy.deepcopy(_load("bms_ecu"))
+    cfg["dtc_settings"] = {"operation_cycle": True, "aging_threshold": 40}
+    cfg["dtcs"][0]["aging_threshold"] = 3
+    cfg["dtcs"][1]["aging_threshold"] = 0
+    codegen.validate_config(cfg)
+    desc = codegen.build_description(cfg)
+    _validate(desc)
+    by_code = {d["code"]: d for d in desc["dtcs"]}
+    assert by_code[codegen._normalise_hex(cfg["dtcs"][0]["code"])]["aging_threshold"] == 3
+    assert "aging_threshold" not in by_code[codegen._normalise_hex(cfg["dtcs"][1]["code"])]
+    assert by_code[codegen._normalise_hex(cfg["dtcs"][2]["code"])]["aging_threshold"] == 40
+    assert all("aging_threshold" not in d
+               for d in codegen.build_description(_load("bms_ecu"))["dtcs"])

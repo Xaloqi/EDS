@@ -53,6 +53,18 @@
  *     records also writes on every testFailed 0 -> 1 (each one updates its
  *     occurrence counter or a "latest" snapshot), so an intermittent fault
  *     reaches the cap more easily than a confirmed one: same remedy.
+ *   - [EDS#827] With operation cycles on (EDS_DTC_OPERATION_CYCLE), a rise
+ *     of testFailedThisOperationCycle also causes a write (it is in
+ *     DTC_PERSIST_TRIGGER_MASK then), and so does a cycle start that
+ *     changes a confirmedDTC bit, an aging counter or a
+ *     testFailedThisOperationCycle bit. The aging counters
+ *     (NVM_KEY_DTC_AGING) are written with the mirror at every write.
+ *     Flush window: a power loss inside the window loses the change. Losing
+ *     a counter step or the reset of bit 1 at a cycle start only delays
+ *     aging by one cycle. Losing a rise of bit 1 (a failure reported in the
+ *     cycle) can age the DTC one cycle early: the next cycle start sees a
+ *     tested cycle without a failure. This is the same window ConfirmedDTC
+ *     has. Per confirmed fault, aging writes at most threshold + 1 times.
  *   - Time: the write runs in the thread that ticks the server, under the
  *     integration's UDS locks, never in the caller of
  *     dtc_database_set_status() (that only sets a flag under the DTC
@@ -80,6 +92,15 @@
  *   125 entries. dtc_database itself still holds up to UDS_MAX_DTC_COUNT
  *   (128) DTCs; entries at index >= DTC_MIRROR_MAX_PERSISTED_DTCS simply
  *   are not persisted — a documented limitation, not a truncated write.
+ *
+ * WIRE FORMAT (NVM_KEY_DTC_AGING) [EDS#827], only with EDS_DTC_OPERATION_CYCLE:
+ *   [magic:2 'D','A'][version:1][count:2][entry_0:4]...[entry_n:4][crc32:4]
+ *   Each entry: [dtc_code:3 big-endian][aging counter:1], only DTCs with an
+ *   aging threshold (at most DTC_AGING_MAX_DTCS = 125: 509 bytes). CRC-32 as
+ *   the mirror's, over [version..last entry byte]. A missing, deleted or bad
+ *   record loads as all counters 0 (aging starts again: the DTC stays
+ *   confirmed longer, the safe direction); a bad one is reported as
+ *   UDS_STATUS_ERR_NVM_DATA_CORRUPT. Older firmware ignores the key.
  *
  * INTEGRITY (issue #114 fix):
  *   Before this fix, the mirror was [count:2][entries...] with no way to
@@ -138,6 +159,11 @@ extern "C" {
 #define DTC_RECORDS_MAGIC_1       ((uint8_t)0x52U) /* 'R' */
 #define DTC_RECORDS_FORMAT_VERSION ((uint8_t)1U)
 #define DTC_RECORDS_BYTES         (19U)
+
+/* [EDS#827] NVM_KEY_DTC_AGING, see WIRE FORMAT above. */
+#define DTC_AGING_MAGIC_0          ((uint8_t)0x44U) /* 'D' */
+#define DTC_AGING_MAGIC_1          ((uint8_t)0x41U) /* 'A' */
+#define DTC_AGING_FORMAT_VERSION   ((uint8_t)1U)
 
 /**
  * Maximum number of DTC status entries the mirror will ever persist to NVM
@@ -255,6 +281,11 @@ uds_status_t dtc_mirror_init(void);
  * (dtc_data_store_load(), NVM_KEY_DTC_SNAPSHOTS / NVM_KEY_DTC_EXTDATA), on
  * the same condition. Register the layout (dtc_data_store_set_layout())
  * before calling this.
+ * [EDS#827] With operation cycles on: then the aging counters
+ * (NVM_KEY_DTC_AGING), on the same condition; set the aging thresholds
+ * (dtc_database_set_aging_threshold()) before calling this. A call that
+ * gets past the dtc_mirror_init() check, whatever it finds, lets
+ * dtc_database_operation_cycle_start() run.
  */
 uds_status_t dtc_mirror_load(void);
 
@@ -263,9 +294,10 @@ uds_status_t dtc_mirror_load(void);
  *
  * Writes the persisted snapshot and extended-data pools [EDS#388] (none
  * without a layout), then serializes the entire dtc_database status array
- * and writes it as a single atomic record to NVM_KEY_DTC_MIRROR, then the
- * first/most recent records to NVM_KEY_DTC_RECORDS [EDS#145]. Stops at and
- * returns the first failure.
+ * and writes it as a single atomic record to NVM_KEY_DTC_MIRROR, then, with
+ * operation cycles on, the aging counters to NVM_KEY_DTC_AGING [EDS#827],
+ * then the first/most recent records to NVM_KEY_DTC_RECORDS [EDS#145]. Stops
+ * at and returns the first failure.
  *
  * Called from:
  *   - zephyr_port_nvm_flush() (before ECU reset)

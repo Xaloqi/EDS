@@ -23,6 +23,7 @@
  *            0x0008  NVM_KEY_DTC_SNAPSHOTS     DTC snapshot records (EDS#388)
  *            0x0009  NVM_KEY_DTC_EXTDATA       DTC extended-data records (EDS#388)
  *            0x000A  NVM_KEY_SW_FINGERPRINT    Programming fingerprint, F184 (EDS#651)
+ *            0x000B  NVM_KEY_DTC_AGING         DTC aging counters (EDS#827)
  *
  *          [EDS#211] 0x0002 (formerly NVM_KEY_SEC_LOCKOUT_MS) is
  *          deliberately retired, not reused: the failed-attempt counter
@@ -114,6 +115,13 @@ extern "C" {
  *  accepts a download. A new key, as above: NVM_SCHEMA_VERSION is not bumped,
  *  and a missing record reads as zeros. */
 #define NVM_KEY_SW_FINGERPRINT     ((uint16_t)0x000AU)
+
+/** [EDS#827] DTC aging counters, one byte per DTC with an aging threshold
+ *  (CRC-32-checked; wire format in config/dtc_mirror.h). Written only by a
+ *  build with EDS_DTC_OPERATION_CYCLE. A new key, as above: older firmware
+ *  ignores it, a missing or bad record loads as all counters 0, and
+ *  NVM_SCHEMA_VERSION is not bumped. */
+#define NVM_KEY_DTC_AGING          ((uint16_t)0x000BU)
 
 /** Current NVM schema version. Increment when layout changes.
  *  [EDS#211] Bumped 0x0003 -> 0x0004: NVM_KEY_SEC_ATTEMPT_CTR/
@@ -331,9 +339,9 @@ uds_status_t nvm_store_delete(uint16_t key);
  * unreachable, until its next rewrite erases that bank. The built-in Zephyr
  * NVS backend deletes the EDS keys NVM_KEY_DTC_MIRROR,
  * NVM_KEY_SESSION_STATS, NVM_KEY_LIFECYCLE_CNT, NVM_KEY_DTC_RECORDS,
- * NVM_KEY_DTC_SNAPSHOTS and NVM_KEY_DTC_EXTDATA, not keys an application
- * adds. The customer-ops paths (Zephyr and FreeRTOS) overwrite the same six
- * keys, rewrite the schema version,
+ * NVM_KEY_DTC_SNAPSHOTS, NVM_KEY_DTC_EXTDATA and NVM_KEY_DTC_AGING, not keys
+ * an application adds. The customer-ops paths (Zephyr and FreeRTOS)
+ * overwrite the same seven keys, rewrite the schema version,
  * and likewise leave an application's own keys.
  *
  * An integrator who keeps keys of their own in the built-in NVS or a

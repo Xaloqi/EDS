@@ -194,6 +194,16 @@ DTC_ENTRY_SCHEMA = {
             "minLength": 1,
             "maxLength": 128,
             "description": "Optional short name of the DTC, for a machine-readable export."
+        },
+        "aging_threshold": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 254,
+            "description": (
+                "[EDS#827] Operation cycles without a failure after which "
+                "confirmedDTC clears; 0 = never. Overrides "
+                "dtc_settings.aging_threshold. Needs dtc_settings.operation_cycle."
+            )
         }
     },
     "additionalProperties": False
@@ -263,6 +273,37 @@ CONFIG_SCHEMA = {
                 }
             },
             "additionalProperties": False
+        },
+        "dtc_settings": {
+            "type": "object",
+            "description": (
+                "[EDS#827] Operation cycles and aging. operation_cycle: core "
+                "derives status bits 1, 4, 5, 6 and the application starts "
+                "cycles with dtc_database_operation_cycle_start() (build: "
+                "CONFIG_EDS_DTC_OPERATION_CYCLE=y). aging_threshold: default "
+                "for every DTC, 0 = never."
+            ),
+            "properties": {
+                "operation_cycle": {"type": "boolean", "default": False},
+                "aging_threshold": {"type": "integer", "minimum": 0, "maximum": 254}
+            },
+            "additionalProperties": False
+        },
+        "dtc_extended_data": {
+            "type": "array",
+            "description": (
+                "[EDS#388] Extended-data record definitions; checked by "
+                "codegen.py. content aging_counter [EDS#827] is reserved: "
+                "codegen refuses it until EDS#827 part 2."
+            ),
+            "items": {
+                "type": "object",
+                "properties": {
+                    "record_number": {"type": "string"},
+                    "content": {"enum": ["occurrence_counter", "app", "aging_counter"]},
+                    "length": {"type": "integer", "minimum": 1}
+                }
+            }
         },
         "wwh_obd": {
             "type": "object",
@@ -533,6 +574,12 @@ def validate_config(config: dict) -> list:
                 "wwh_obd: must be {functional_group: \"0x00\" to \"0xFE\"} "
                 "(0xFF is outside ISO 14229-1:2026 Table 315)."
             )
+
+    # [EDS#827] dtc_settings / aging_threshold: the rules codegen.py applies.
+    if "dtc_settings" in config or any(
+            isinstance(d, dict) and "aging_threshold" in d for d in config.get("dtcs") or []):
+        from codegen import dtc_aging_errors
+        errors.extend(dtc_aging_errors(config))
 
     # jobs: block is optional — validate structure if present
     if "jobs" in config:
