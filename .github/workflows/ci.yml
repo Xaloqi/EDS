@@ -2986,7 +2986,8 @@ jobs:
   # the flash simulator: DTC 0xA00101 confirmed (~56 s), 0x19 0x15 lists it,
   # 14 FF FF FF leaves it, reboot, restored, 14 FF FF FF leaves it. A control
   # run (--control, marking off) must see it cleared. About 2.5 minutes.
-  # [EDS#827] The same build also runs scripts/e2e_dtc_aging.py.
+  # [EDS#827] The same build also runs scripts/e2e_dtc_aging.py, and [EDS#734]
+  # scripts/e2e_dtc_stored_data.py.
   #
   # New job, not a rename. Not a required status check.
   # ──────────────────────────────────────────────────────────────────────────
@@ -3095,6 +3096,17 @@ jobs:
           sudo ip link add dev zcan0 type vcan
           sudo ip link set up zcan0
           python3 EDS/scripts/e2e_dtc_aging.py build/zephyr/zephyr.exe zcan0
+
+      # [EDS#734] Stored-data record 0x01 (19 05) on the same build: answers
+      # before any failure (echo, 0x31, 0x13, suppress), the capture at the
+      # first failure (= the snapshot's bytes), first vs latest at a second
+      # failure, a power cut, 14 FF FF FF, a capture after the clear. About 15 s.
+      - name: Stored data — 0x19 0x05, power cut, clear (EDS#734)
+        run: |
+          sudo ip link del zcan0 || true
+          sudo ip link add dev zcan0 type vcan
+          sudo ip link set up zcan0
+          python3 EDS/scripts/e2e_dtc_stored_data.py build/zephyr/zephyr.exe zcan0
 
       # [EDS#640] The same smoke on a flash simulator with the MCX N947's 128-byte
       # write block, which Zephyr NVS cannot mount (maximum 32): the append
