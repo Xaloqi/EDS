@@ -3,7 +3,7 @@
   "$id": "https://raw.githubusercontent.com/Xaloqi/EDS/main/schema/eds_description.schema.json",
   "$comment": "SPDX-License-Identifier: Apache-2.0. Copyright (c) 2026 Xaloqi. This file is licensed Apache-2.0, not GPL-2.0-only like the runtime: a host tool may vendor it. The JSON that codegen --description writes is the output of the user's own configuration.",
   "title": "Xaloqi EDS ECU description",
-  "description": "A machine-readable description of one ECU, written by codegen --description from diagnostics_config.yaml: identity, transport, timing, sessions, security levels, DIDs with typed encodings, DTCs with their snapshot and extended-data records, and routines with typed parameters. It is not ODX and not an ASAM SOVD capability description. Since 1.1.0 it also lists the services the ECU serves (the default access table) and the DIDs the stack serves itself (0xF186, 0xFF00, and 0xF184 with a programming fingerprint). Since 1.2.0 each DID has a data category. Since 1.3.0 a DTC that ages has its aging threshold, and an extended data record can be an aging counter. Readers of a 1.x description must ignore keys they do not know: a minor version only adds optional keys.",
+  "description": "A machine-readable description of one ECU, written by codegen --description from diagnostics_config.yaml: identity, transport, timing, sessions, security levels, DIDs with typed encodings, DTCs with their snapshot and extended-data records, and routines with typed parameters. It is not ODX and not an ASAM SOVD capability description. Since 1.1.0 it also lists the services the ECU serves (the default access table) and the DIDs the stack serves itself (0xF186, 0xFF00, and 0xF184 with a programming fingerprint). Since 1.2.0 each DID has a data category. Since 1.3.0 a DTC that ages has its aging threshold, an extended data record can be an aging counter, and a DTC can have stored-data records (0x19 0x05). Readers of a 1.x description must ignore keys they do not know: a minor version only adds optional keys.",
   "type": "object",
   "required": [
     "description_version",
@@ -785,6 +785,44 @@
         }
       }
     },
+    "storedData": {
+      "type": "object",
+      "required": [
+        "record_number",
+        "update",
+        "dids",
+        "data_length"
+      ],
+      "description": "Since 1.3.0. A stored-data record (0x19 0x05, EDS#734), a number space of its own: a snapshot 0x01 and a stored-data 0x01 of one DTC are two records. Captured as a snapshot is. On the wire: record number, the DTC and its status, the number of DIDs, then each DID's identifier and data in the order of dids.",
+      "properties": {
+        "record_number": {
+          "$ref": "#/$defs/hexByte",
+          "description": "DTCStoredDataRecordNumber, 0x01-0xFE."
+        },
+        "update": {
+          "type": "string",
+          "enum": [
+            "latest",
+            "first"
+          ],
+          "description": "latest: each new failure overwrites the record. first: the first capture is kept until 0x14 clears it."
+        },
+        "dids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/didId",
+            "description": "A DID captured in the record."
+          },
+          "description": "The captured DIDs in wire order. Their lengths are in the dids list.",
+          "minItems": 1
+        },
+        "data_length": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Sum of the captured DIDs' data lengths in bytes (identifiers not counted)."
+        }
+      }
+    },
     "extendedData": {
       "type": "object",
       "required": [
@@ -986,6 +1024,13 @@
             "$ref": "#/$defs/extendedData"
           },
           "description": "Extended data records this DTC stores, by record number."
+        },
+        "stored_data": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/storedData"
+          },
+          "description": "Since 1.3.0, and only for a DTC that has any: the stored-data records it keeps, by record number. Absent: none."
         }
       }
     },

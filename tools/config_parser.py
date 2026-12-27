@@ -204,6 +204,15 @@ DTC_ENTRY_SCHEMA = {
                 "confirmedDTC clears; 0 = never. Overrides "
                 "dtc_settings.aging_threshold. Needs dtc_settings.operation_cycle."
             )
+        },
+        "stored_data": {
+            "type": "array",
+            "items": {"type": "string", "pattern": "^0x[0-9A-Fa-f]{2}$"},
+            "description": (
+                "[EDS#734] Stored-data record numbers (dtc_stored_data) this "
+                "DTC keeps, read with 0x19 0x05. Their own number space: a "
+                "snapshot 0x01 and a stored-data 0x01 are two records."
+            )
         }
     },
     "additionalProperties": False
@@ -304,6 +313,40 @@ CONFIG_SCHEMA = {
                     "length": {"type": "integer", "minimum": 1}
                 }
             }
+        },
+        "dtc_stored_data": {
+            "type": "array",
+            "description": (
+                "[EDS#734] Stored-data record definitions (0x19 0x05): "
+                "record_number 0x01-0xFE, update latest|first, dids. Captured "
+                "as snapshots are, at testFailed 0 -> 1. Checked by codegen.py "
+                "(dtc_stored_data_errors())."
+            ),
+            "items": {
+                "type": "object",
+                "required": ["record_number", "update", "dids"],
+                "properties": {
+                    "record_number": {"type": "string", "pattern": "^0x[0-9A-Fa-f]{2}$"},
+                    "update": {"enum": ["latest", "first"]},
+                    "dids": {"type": "array", "minItems": 1,
+                             "items": {"type": "string", "pattern": "^0x[0-9A-Fa-f]{4}$"}}
+                },
+                "additionalProperties": False
+            }
+        },
+        "dtc_data_persist": {
+            "type": "object",
+            "description": (
+                "[EDS#388] Which DTC record pools persist to NVM (each one "
+                "NVM record, at most 499 bytes); all default true. "
+                "stored_data: [EDS#734]."
+            ),
+            "properties": {
+                "snapshots": {"type": "boolean", "default": True},
+                "extended_data": {"type": "boolean", "default": True},
+                "stored_data": {"type": "boolean", "default": True}
+            },
+            "additionalProperties": False
         },
         "wwh_obd": {
             "type": "object",
@@ -580,6 +623,12 @@ def validate_config(config: dict) -> list:
             isinstance(d, dict) and "aging_threshold" in d for d in config.get("dtcs") or []):
         from codegen import dtc_aging_errors
         errors.extend(dtc_aging_errors(config))
+
+    # [EDS#734] dtc_stored_data / stored_data: the rules codegen.py applies.
+    if "dtc_stored_data" in config or any(
+            isinstance(d, dict) and "stored_data" in d for d in config.get("dtcs") or []):
+        from codegen import dtc_stored_data_errors
+        errors.extend(dtc_stored_data_errors(config))
 
     # jobs: block is optional — validate structure if present
     if "jobs" in config:
