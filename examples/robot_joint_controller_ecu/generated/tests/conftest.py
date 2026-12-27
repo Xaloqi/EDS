@@ -4,7 +4,7 @@
 #
 # ECU       : RobotJointController
 # Version   : 1.0.0
-# Generated : 2026-12-27T15:20:09Z
+# Generated : 2026-12-27T18:15:07Z
 #
 # PURPOSE: pytest conftest — shared fixtures backed by xaloqi-tester.
 #
@@ -117,6 +117,10 @@ _LEVEL_KEYS: dict = {
 #: DTCAndStatusRecord alone, 0x16 the record number alone.
 _DTC_SNAPSHOT_RECORDS: tuple = ((0xA00101, 0x01),)
 _DTC_EXTDATA_RECORDS: tuple = ((0xA00101, 0x01),(0xA00101, 0x02),)
+#: [Xaloqi/EDS#734] The stored-data records (0x19 0x05), as (DTC code, record
+#: number) in layout order; a number space of their own (a snapshot 0x01 and a
+#: stored-data 0x01 of one DTC are two records).
+_DTC_STORED_RECORDS: tuple = ((0xA00101, 0x01),)
 #: [Xaloqi/EDS#827] Operation cycles and aging (dtc_settings.operation_cycle:
 #: true), as config/dtc_database.c does them with EDS_DTC_OPERATION_CYCLE: a
 #: monitor report has core derive status bits 1, 4, 5 and 6; a cycle start
@@ -126,14 +130,30 @@ _DTC_EXTDATA_RECORDS: tuple = ((0xA00101, 0x01),(0xA00101, 0x02),)
 #: to the stack. Of the extended-data records, an aging counter is always
 #: stored (read live); an occurrence counter is stored at the first testFailed
 #: 0 -> 1 after a clear and counts each one (to 255), as dtc_data_store.c
-#: does. Snapshots and app records are not modelled: they stay unstored, as
-#: above, although the stack captures them at a failure. The model has no NVM,
-#: so no power cut.
+#: does. [Xaloqi/EDS#734] Snapshots and stored-data records are captured at
+#: the same edge from the model's DID values (_DTC_CAPTURES), latest or first,
+#: and cleared by 0x14. app extended-data records are not modelled: they stay
+#: unstored, although the stack captures them at a failure. The model has no
+#: NVM, so no power cut.
 _DTC_OPERATION_CYCLE: bool = True
 _DTC_AGING_THRESHOLDS: dict = {0xA00101: 3, }
 #: (DTC code, record number, content) of each extended-data record, layout order.
 _DTC_EXTDATA_CONTENT: tuple = ((0xA00101, 0x01, 'occurrence_counter'),(0xA00101, 0x02, 'aging_counter'),)
 _DTC_AGING_RECORDS: tuple = tuple((c, r) for c, r, k in _DTC_EXTDATA_CONTENT if k == 'aging_counter')
+#: [Xaloqi/EDS#734] What config/dtc_data_store.c captures at a testFailed 0 -> 1:
+#: (DTC code, 'snapshot' | 'stored', record number, update, ((DID, length), ...)),
+#: per DTC its snapshots then its stored-data records, ascending. The stack
+#: reads each DID once per capture and copies it into later records of the
+#: DTC; the model's DID reads cannot fail, so reading again gives the same bytes.
+_DTC_CAPTURES: tuple = (
+    (0xA00101, 'snapshot', 0x01, 'latest', ((0xA003, 1),(0xA000, 4),)),
+    (0xA00101, 'stored', 0x01, 'first', ((0xA003, 1),(0xA000, 4),)),
+)
+#: The value the harness firmware reads for each captured DID at boot (a stub
+#: DID's default_value or zeros, an app DID zeros: harness/app_stubs/), so the
+#: model's captures and the stack's agree byte for byte. These DIDs start there
+#: in the model's store too, instead of the 0xAA fill.
+_DTC_CAPTURE_DID_INIT: dict = {0xA000: bytes([0, 0, 0, 0]),0xA003: bytes([0]), }
 #: uds_status_t values the monitor and cycle calls return (core/uds_types.h).
 _UDS_STATUS_OK:                     int = 0x00
 _UDS_STATUS_ERR_DID_NOT_FOUND:      int = 0x52
@@ -277,6 +297,32 @@ class _InlineEcuState:
             d['threshold'] = _DTC_AGING_THRESHOLDS.get(d['code'], 0)
             d['occurrences'] = None       # None = no occurrence record stored
         self.dtc_records: dict = {0x0B: 0, 0x0C: 0, 0x0D: 0, 0x0E: 0}
+        # [Xaloqi/EDS#734] Captured records: {('snapshot' | 'stored', record): data}.
+        for d in self.dtcs: d['captured'] = {}
+        for did, v in _DTC_CAPTURE_DID_INIT.items(): self.did_store[did] = bytearray(v)
+
+    def capture(self, d: dict) -> None:
+        """dtc_data_store's capture at d's testFailed 0 -> 1: every snapshot and
+        stored-data record of d, from the model's DID values; 'first' keeps a
+        record already stored until 0x14."""
+        for c, kind, r, upd, ds in _DTC_CAPTURES:
+            if c != d['code'] or (upd == 'first' and (kind, r) in d['captured']): continue
+            d['captured'][(kind, r)] = b''.join(bytes(self.did_store[x][:n]) for x, n in ds)
+
+    def records(self, kind: str, code: Optional[int], rec: int) -> list:
+        """The stored records of one kind, in layout order: [(code, record,
+        n DIDs, {DID data}... bytes)]; code None = every DTC, rec 0xFF = all."""
+        out = []
+        for c, k, r, _u, ds in _DTC_CAPTURES:
+            if k != kind or code not in (None, c) or rec not in (0xFF, r): continue
+            d = next(x for x in self.dtcs if x['code'] == c)
+            data = d['captured'].get((k, r))
+            if data is None: continue
+            body, pos = bytearray([len(ds)]), 0
+            for x, n in ds:
+                body += bytes([(x >> 8) & 0xFF, x & 0xFF]) + data[pos:pos + n]; pos += n
+            out.append((c, r, bytes(body)))
+        return out
 
     def set_dtc_status(self, dtc_code: int, status: int) -> int:
         """dtc_database_set_status() with operation cycles on: the byte is the
@@ -291,6 +337,7 @@ class _InlineEcuState:
             if not self.dtc_records[0x0B]: self.dtc_records[0x0B] = dtc_code
             self.dtc_records[0x0D] = dtc_code
             d['occurrences'] = min((d['occurrences'] or 0) + 1, 0xFF)
+            self.capture(d)
         if rising & 0x08:
             if not self.dtc_records[0x0C]: self.dtc_records[0x0C] = dtc_code
             self.dtc_records[0x0E] = dtc_code
@@ -632,7 +679,10 @@ def _inline_handle(pdu: bytes, state: _InlineEcuState, verbose: bool) -> Optiona
         if sub == 0x03:   # reportDTCSnapshotIdentification: no snapshots are stored
             if len(pdu) != 2: return nrc(0x19, 0x13)
             if suppress: return None
-            return bytes([0x59, 0x03])
+            # [Xaloqi/EDS#734] with the monitor the test plays: the captured ones
+            return bytes([0x59, 0x03]) + b''.join(
+                bytes([(c >> 16) & 0xFF, (c >> 8) & 0xFF, c & 0xFF, r])
+                for c, r, _b in state.records('snapshot', None, 0xFF))
         if sub in (0x04, 0x06):
             # Snapshot / extended data by DTC: record 0xFF (all) or one the DTC's
             # layout gives it, answered with the DTCAndStatusRecord alone (nothing
@@ -646,6 +696,9 @@ def _inline_handle(pdu: bytes, state: _InlineEcuState, verbose: bool) -> Optiona
             if sub == 0x06:   # [Xaloqi/EDS#827] the counters the model keeps
                 return bytes([0x59, sub, pdu[2], pdu[3], pdu[4], d['status']]) + \
                     state.extdata(d, None if pdu[5] == 0xFF else pdu[5])
+            if sub == 0x04:   # [Xaloqi/EDS#734] the captured snapshots
+                return bytes([0x59, sub, pdu[2], pdu[3], pdu[4], d['status']]) + b''.join(
+                    bytes([r]) + b for _c, r, b in state.records('snapshot', code, pdu[5]))
             return bytes([0x59, sub, pdu[2], pdu[3], pdu[4], d['status']])
         if sub in (0x16, 0x1A) and _DTC_EXTDATA_RECORDS:
             # [EDS#145] by record number / supported record: served only when the layout
@@ -670,6 +723,20 @@ def _inline_handle(pdu: bytes, state: _InlineEcuState, verbose: bool) -> Optiona
                 if len(resp) == 3: resp.append(rec)
                 resp.extend([(c >> 16) & 0xFF, (c >> 8) & 0xFF, c & 0xFF, d['status']])
             return bytes(resp)
+        if sub == 0x05:
+            # [Xaloqi/EDS#734] reportDTCStoredDataByRecordNumber, service_0x19.c:
+            # exact length 3; 0xFF or a number the layout has is supported (0x31
+            # otherwise, 0x00 included); every stored record with that number in
+            # layout order, or the echoed number alone when none is stored.
+            if len(pdu) != 3: return nrc(0x19, 0x13)
+            rec = pdu[2]
+            if rec != 0xFF and not any(r == rec for _, r in _DTC_STORED_RECORDS): return nrc(0x19, 0x31)
+            if suppress: return None
+            rsp = bytearray([0x59, 0x05])
+            for c, r, b in state.records('stored', None, rec):
+                d = next(x for x in state.dtcs if x['code'] == c)
+                rsp += bytes([r, (c >> 16) & 0xFF, (c >> 8) & 0xFF, c & 0xFF, d['status']]) + b
+            return bytes(rsp) if len(rsp) > 2 else bytes([0x59, 0x05, rec])
         if sub == 0x14:   # reportDTCFaultDetectionCounter: no fault monitor, so none in 1..126
             if len(pdu) != 2: return nrc(0x19, 0x13)
             if suppress: return None
@@ -702,6 +769,7 @@ def _inline_handle(pdu: bytes, state: _InlineEcuState, verbose: bool) -> Optiona
         if not targets: return nrc(0x14, 0x31)
         for d in targets: d['status'] = 0x50   # after ClearDTC, as EDS#448
         for d in targets: d['aging'] = 0; d['occurrences'] = None   # [Xaloqi/EDS#827] §11.2.1
+        for d in targets: d['captured'] = {}                        # [Xaloqi/EDS#734]
         if group == 0xFFFFFF: state.dtc_records = dict.fromkeys(state.dtc_records, 0)
         else: state.dtc_records = {k: (0 if v == group else v) for k, v in state.dtc_records.items()}
         return bytes([0x54])
