@@ -116,6 +116,14 @@ extern "C" {
 /** Extended-data content, dtc_extdata_layout_t.content. */
 #define DTC_EXTDATA_OCCURRENCE_COUNTER  ((uint8_t)0U)  /**< 1 byte, testFailed 0 -> 1 since the last clear, saturating at 0xFF. */
 #define DTC_EXTDATA_APP                 ((uint8_t)1U)  /**< Application bytes from the extended-data callback, at each capture. */
+/** [EDS#827] 1 byte, the DTC's aging counter (operation cycles since it last
+ *  failed, dtc_database.h), read live at each 0x19 request from
+ *  dtc_database_get_aging(). It takes no pool bytes (offset 0, length 1),
+ *  is not captured and is not kept by this store: the counter is persisted
+ *  with the DTC mirror (NVM_KEY_DTC_AGING). Always present (0 for a DTC that
+ *  has not aged a cycle, and after a clear). Only in a build with
+ *  EDS_DTC_OPERATION_CYCLE; dtc_data_store_set_layout() refuses it otherwise. */
+#define DTC_EXTDATA_AGING_COUNTER       ((uint8_t)2U)
 
 /** One snapshot record of one DTC. */
 typedef struct {
@@ -132,15 +140,16 @@ typedef struct {
 typedef struct {
     uint32_t dtc_code;       /**< A registered DTC. */
     uint8_t  record_number;  /**< DTCExtDataRecordNumber, 0x01-0x8F. */
-    uint8_t  content;        /**< DTC_EXTDATA_OCCURRENCE_COUNTER or DTC_EXTDATA_APP. */
-    uint16_t offset;         /**< Pool offset of the "stored" byte; data follows. */
-    uint16_t length;         /**< Data bytes (1 for an occurrence counter). */
+    uint8_t  content;        /**< DTC_EXTDATA_OCCURRENCE_COUNTER, _APP or _AGING_COUNTER. */
+    uint16_t offset;         /**< Pool offset of the "stored" byte; data follows (0 for an aging counter). */
+    uint16_t length;         /**< Data bytes (1 for an occurrence or aging counter). */
 } dtc_extdata_layout_t;
 
 /**
  * @brief The whole layout. Records of one DTC are contiguous in each table
  *        and in ascending record-number order; offsets pack the records back
- *        to back from 0 (each takes 1 + length bytes).
+ *        to back from 0 (each takes 1 + length bytes; an aging counter takes
+ *        none and has offset 0).
  */
 typedef struct {
     const dtc_snapshot_layout_t *snapshots;
@@ -174,7 +183,8 @@ typedef uds_status_t (*dtc_extdata_cb_t)(uint32_t dtc_code, uint8_t record_numbe
  * are not contiguous or not ascending; offsets do not pack from 0; a pool
  * is too small; a snapshot DID is unknown, not readable, without read_cb, or
  * its lengths do not add up; an extended-data record's length is wrong for
- * its content; a DTC has more than DTC_DATA_STORE_MAX_RECORDS_PER_DTC records
+ * its content; an aging counter in a build without EDS_DTC_OPERATION_CYCLE
+ * (EDS#827), or one whose offset is not 0; a DTC has more than DTC_DATA_STORE_MAX_RECORDS_PER_DTC records
  * or captures more than EDS_DTC_CAPTURE_MAX_BYTES; a persisted pool is over
  * NVM_MAX_RECORD_BYTES - DTC_DATA_STORE_NVM_OVERHEAD; or the largest 0x19
  * response it allows (0x03, 0x04 and 0x06 per DTC, 0x16 and 0x1A

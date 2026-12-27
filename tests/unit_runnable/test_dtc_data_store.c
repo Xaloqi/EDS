@@ -623,6 +623,14 @@ ZTEST(dtc_data_store, test_layout_structure_refusals)
         dtc_data_store_layout_t l = { NULL, 0U, false, &e, 1U, false };
         zassert_equal(UDS_STATUS_ERR_INVALID_PARAM, dtc_data_store_set_layout(&l), "counter length");
     }
+    {
+        /* [EDS#827] an aging counter needs EDS_DTC_OPERATION_CYCLE, which
+         * this module is built without (test_dtc_operation_cycle has it) */
+        dtc_extdata_layout_t e = { DTC_1, 0x02U, DTC_EXTDATA_AGING_COUNTER, 0U, 1U };
+        dtc_data_store_layout_t l = { NULL, 0U, false, &e, 1U, false };
+        zassert_equal(UDS_STATUS_ERR_INVALID_PARAM, dtc_data_store_set_layout(&l),
+                      "aging counter without operation cycles");
+    }
     /* a refused layout leaves the previous one */
     zassert_equal(4U, dtc_data_store_snapshot_count(), "");
 }

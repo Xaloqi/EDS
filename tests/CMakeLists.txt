@@ -480,12 +480,14 @@ add_diag_test(test_dtc_data_store
 )
 
 # [EDS#827] Operation cycles and aging compile out by default; this target
-# builds them in, as build_tests.sh's extra_flags_for_test().
+# builds them in, with the #388 pools (the aging_counter extended-data
+# record), as build_tests.sh's extra_flags_for_test().
 add_diag_test(test_dtc_operation_cycle
     SOURCES
         "${TEST_UNIT_DIR}/test_dtc_operation_cycle.c"
     DEFINES
         EDS_DTC_OPERATION_CYCLE=1
+        ${EDS_DTC_STORE_TEST_DEFINES}
 )
 
 add_diag_test(test_routine_database

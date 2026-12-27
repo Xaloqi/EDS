@@ -11,8 +11,9 @@ CONFIG_EDS_DTC_OPERATION_CYCLE. This is the YAML side:
   aging_threshold overrides it, 0 means never;
 - an aging_threshold without operation_cycle: true is refused (nothing would
   count the cycles), and so are more than 125 DTCs that age (one NVM record);
-- dtc_extended_data content aging_counter is a known name, refused until
-  part 2 builds the record;
+- dtc_extended_data content aging_counter (part 2) is a 1-byte record read
+  live from the counter: no pool bytes, refused without operation_cycle: true
+  or with another length, and named in the --description JSON;
 - uds_init.c must call dtc_database_set_aging_threshold(): a template that
   does not is refused instead of building an ECU that never ages;
 - config_parser.py applies the same rules (codegen.dtc_aging_errors()).
@@ -192,10 +193,56 @@ def test_unknown_settings_key_and_bad_switch_are_refused(tmp_path):
     _refused(tmp_path, _yaml(settings="dtc_settings: [1]\n"), "must be a mapping")
 
 
-def test_aging_counter_extended_data_is_refused_until_part_2(tmp_path):
-    extra = ('dtc_extended_data:\n  - record_number: "0x02"\n    content: aging_counter\n')
-    dtcs = 'dtcs:\n  - code: "0xC00100"\n    description: "a"\n    extended_data: ["0x02"]\n'
-    _refused(tmp_path, _yaml(dtcs=dtcs, extra=extra), "aging_counter", "part 2")
+# ── dtc_extended_data content aging_counter (part 2) ─────────────────────────
+
+_AGING_EXT = ('dtc_extended_data:\n  - record_number: "0x01"\n    content: occurrence_counter\n'
+              '  - record_number: "0x02"\n    content: aging_counter\n')
+_AGING_DTCS = ('dtcs:\n  - code: "0xC00100"\n    description: "a"\n    aging_threshold: 3\n'
+               '    extended_data: ["0x02", "0x01"]\n')
+
+
+def test_aging_counter_record_takes_no_pool_bytes(tmp_path):
+    layout = codegen._dtc_data_layout(_cfg(_yaml(dtcs=_AGING_DTCS, extra=_AGING_EXT), tmp_path))
+    assert layout["extdata"] == [
+        {"dtc_code_int": 0xC00100, "record_number": 0x01,
+         "content": "DTC_EXTDATA_OCCURRENCE_COUNTER", "offset": 0, "length": 1},
+        {"dtc_code_int": 0xC00100, "record_number": 0x02,
+         "content": "DTC_EXTDATA_AGING_COUNTER", "offset": 0, "length": 1},
+    ]
+    assert layout["extdata_pool_bytes"] == 2   # the occurrence counter's alone
+    assert layout["capture_bytes"] == 0        # not captured
+
+
+def test_aging_counter_alone_keeps_a_one_byte_pool(tmp_path):
+    ext = 'dtc_extended_data:\n  - record_number: "0x02"\n    content: aging_counter\n'
+    dtcs = _AGING_DTCS.replace('["0x02", "0x01"]', '["0x02"]')
+    layout = codegen._dtc_data_layout(_cfg(_yaml(dtcs=dtcs, extra=ext), tmp_path))
+    assert layout["extdata"][0]["content"] == "DTC_EXTDATA_AGING_COUNTER"
+    assert layout["extdata_pool_bytes"] == 1   # the store is compiled only with a pool
+
+
+def test_aging_counter_without_operation_cycle_is_refused(tmp_path):
+    dtcs = _AGING_DTCS.replace("    aging_threshold: 3\n", "")
+    _refused(tmp_path, _yaml(settings="", dtcs=dtcs, extra=_AGING_EXT),
+             "dtc_extended_data[1]", "aging_counter", "operation_cycle: true")
+
+
+def test_aging_counter_with_a_length_is_refused(tmp_path):
+    ext = _AGING_EXT.replace("content: aging_counter\n", "content: aging_counter\n    length: 2\n")
+    _refused(tmp_path, _yaml(dtcs=_AGING_DTCS, extra=ext), "aging_counter is 1 byte",
+             "drop 'length'")
+
+
+def test_aging_counter_is_in_the_description(tmp_path):
+    import json
+    import jsonschema
+    cfg = _cfg(_yaml(dtcs=_AGING_DTCS, extra=_AGING_EXT), tmp_path)
+    desc = codegen.build_description(cfg)
+    dtc = next(d for d in desc["dtcs"] if d["code"] == "0xC00100")
+    assert {"record_number": "0x02", "content": "aging_counter", "length": 1} \
+        in dtc["extended_data"]
+    schema = json.loads((_REPO_ROOT / "schema" / "eds_description.schema.json").read_text())
+    jsonschema.validate(desc, schema)
 
 
 # ── uds_init.c must set the thresholds ───────────────────────────────────────

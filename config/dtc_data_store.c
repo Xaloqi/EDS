@@ -182,8 +182,15 @@ static uint32_t check_table(const dtc_data_store_layout_t *layout, bool snapshot
                 }
             }
         }
-        if ((v.length == 0U) || ((uint32_t)v.offset != next_offset)) {
+        if (!snapshot && (layout->extdata[i].content == DTC_EXTDATA_AGING_COUNTER)) {
+            /* [EDS#827] Read live from the DTC database: no pool bytes. */
+            if (v.offset != 0U) {
+                return UINT32_MAX;
+            }
+        } else if ((v.length == 0U) || ((uint32_t)v.offset != next_offset)) {
             return UINT32_MAX;
+        } else {
+            next_offset += 1U + (uint32_t)v.length;
         }
         if (dtc_database_find(v.dtc_code) == NULL) {
             return UINT32_MAX;
@@ -192,7 +199,6 @@ static uint32_t check_table(const dtc_data_store_layout_t *layout, bool snapshot
                      : !extdata_number_ok(v.record_number)) {
             return UINT32_MAX;
         }
-        next_offset += 1U + (uint32_t)v.length;
     }
     if (next_offset > pool_bytes) {
         return UINT32_MAX;
@@ -360,6 +366,12 @@ uds_status_t dtc_data_store_set_layout(const dtc_data_store_layout_t *layout)
             if (l->length != 1U) {
                 return UDS_STATUS_ERR_INVALID_PARAM;
             }
+        } else if (l->content == DTC_EXTDATA_AGING_COUNTER) {
+            /* [EDS#827] Needs the operation-cycle build: without it there is
+             * no counter to read. */
+            if ((EDS_DTC_OPERATION_CYCLE == 0) || (l->length != 1U)) {
+                return UDS_STATUS_ERR_INVALID_PARAM;
+            }
         } else if (l->content != DTC_EXTDATA_APP) {
             return UDS_STATUS_ERR_INVALID_PARAM;
         } else {
@@ -475,6 +487,35 @@ uds_status_t dtc_data_store_read_snapshot(uint16_t index, uint8_t *out,
     return read_record(DDS_SNAPSHOT_POOL, l->offset, l->length, out, out_cap, stored);
 }
 
+/* [EDS#827] The aging counter, live: dtc_database_get_aging() takes the DTC
+ * lock itself. Always stored. */
+static uds_status_t read_aging_counter(uint32_t dtc_code, uint8_t *out,
+                                       uint16_t out_cap, bool *stored)
+{
+    uds_status_t rc = UDS_STATUS_ERR_INVALID_PARAM;
+
+    if ((out == NULL) || (stored == NULL)) {
+        return UDS_STATUS_ERR_NULL_PTR;
+    }
+    *stored = false;
+#if EDS_DTC_OPERATION_CYCLE
+    if (out_cap >= 1U) {
+        uint8_t counter   = 0U;
+        uint8_t threshold = 0U;
+
+        rc = dtc_database_get_aging(dtc_code, &counter, &threshold);
+        if (rc == UDS_STATUS_OK) {
+            out[0]  = counter;
+            *stored = true;
+        }
+    }
+#else
+    (void)dtc_code;
+    (void)out_cap;
+#endif
+    return rc;
+}
+
 uds_status_t dtc_data_store_read_extdata(uint16_t index, uint8_t *out,
                                          uint16_t out_cap, bool *stored)
 {
@@ -482,6 +523,9 @@ uds_status_t dtc_data_store_read_extdata(uint16_t index, uint8_t *out,
 
     if (l == NULL) {
         return UDS_STATUS_ERR_INVALID_PARAM;
+    }
+    if (l->content == DTC_EXTDATA_AGING_COUNTER) {
+        return read_aging_counter(l->dtc_code, out, out_cap, stored);
     }
     return read_record(DDS_EXTDATA_POOL, l->offset, l->length, out, out_cap, stored);
 }
@@ -579,8 +623,8 @@ void dtc_data_store_commit_locked(uint32_t dtc_code, const dtc_data_capture_t *c
         const dtc_extdata_layout_t *l = &s_layout->extdata[i];
         uint8_t *rec;
 
-        if (l->dtc_code != dtc_code) {
-            continue;
+        if ((l->dtc_code != dtc_code) || (l->content == DTC_EXTDATA_AGING_COUNTER)) {
+            continue;   /* [EDS#827] an aging counter is not captured */
         }
         rec = &DDS_EXTDATA_POOL[l->offset];
         if (l->content == DTC_EXTDATA_OCCURRENCE_COUNTER) {
@@ -617,7 +661,9 @@ void dtc_data_store_clear_locked(uint32_t dtc_code)
     }
     for (i = 0U; i < s_layout->extdata_count; i++) {
         const dtc_extdata_layout_t *l = &s_layout->extdata[i];
-        if (l->dtc_code == dtc_code) {
+        /* [EDS#827] An aging counter has no pool bytes; 0x14 zeroes the
+         * counter in the DTC database. */
+        if ((l->dtc_code == dtc_code) && (l->content != DTC_EXTDATA_AGING_COUNTER)) {
             (void)memset(&DDS_EXTDATA_POOL[l->offset], 0, 1U + (size_t)l->length);
         }
     }

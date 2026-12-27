@@ -24,6 +24,13 @@
  *   - dtc_database_update_status() keeps core's bits and cannot bring an
  *     aged confirmedDTC back;
  *   - an aged DTC is still the first/most recent confirmed DTC (0x0C/0x0E).
+ * [EDS#827 part 2] Built with the #388 pools as well, for the aging_counter
+ * extended-data record (DTC_EXTDATA_AGING_COUNTER):
+ *   - 0x19 06 / 0x19 16 read the live counter; it holds at the threshold;
+ *   - it takes no pool bytes, is not captured, not cleared from the pool and
+ *     not written to NVM_KEY_DTC_EXTDATA; 0x14 reads it back as 0; the
+ *     records beside it (occurrence counter, app bytes) are unaffected;
+ *   - set_layout refuses one with an offset or a length other than 1.
  * =============================================================================
  */
 
@@ -37,6 +44,7 @@
 #include "uds_session.h"
 #include "uds_security.h"
 #include "uds_types.h"
+#include "dtc_data_store.h"
 
 #include <string.h>
 #include <stdint.h>
@@ -136,6 +144,7 @@ static uds_status_t power_cycle(void)
 void setUp(void)
 {
     s_threshold_a = 3U;
+    dtc_data_store_test_reset();
     nvm_mock_reset();
     uds_comm_control_test_reset();
     (void)uds_comm_control_init(NULL);
@@ -578,6 +587,179 @@ void test_aging_threshold_api(void)
     TEST_ASSERT_EQUAL(UDS_STATUS_OK, power_cycle());
 }
 
+/* [EDS#827 part 2] DTC_A: 0x01 occurrence counter (pool offset 0), 0x02 aging
+ * counter (no pool bytes); DTC_C: 0x02 aging counter. */
+static const dtc_extdata_layout_t k_aging_ext[] = {
+    { DTC_A, 0x01U, DTC_EXTDATA_OCCURRENCE_COUNTER, 0U, 1U },
+    { DTC_A, 0x02U, DTC_EXTDATA_AGING_COUNTER,      0U, 1U },
+    { DTC_C, 0x02U, DTC_EXTDATA_AGING_COUNTER,      0U, 1U },
+};
+static const dtc_data_store_layout_t k_aging_layout = {
+    NULL, 0U, false, k_aging_ext, 3U, true,
+};
+
+/* 19 06 <code> <rec>; resp is the answer. */
+static uds_status_t send_0x19_06(uint32_t code, uint8_t rec, uds_msg_buf_t *resp)
+{
+    uds_msg_buf_t req;
+    memset(&req, 0, sizeof(req));
+    memset(resp, 0, sizeof(*resp));
+    req.data[0] = 0x19U;
+    req.data[1] = 0x06U;
+    req.data[2] = (uint8_t)((code >> 16U) & 0xFFU);
+    req.data[3] = (uint8_t)((code >>  8U) & 0xFFU);
+    req.data[4] = (uint8_t)( code         & 0xFFU);
+    req.data[5] = rec;
+    req.length  = 6U;
+    return uds_service_0x19_handler(&g_srv, &req, resp);
+}
+
+/* The aging counter 19 06 <code> 02 reports, 0xEE if the answer is not
+ * 59 06 <code> <status> 02 <counter>. */
+static uint8_t wire_counter_of(uint32_t code)
+{
+    uds_msg_buf_t resp;
+    if ((send_0x19_06(code, 0x02U, &resp) != UDS_STATUS_OK) || (resp.length != 8U)
+            || (resp.data[0] != 0x59U) || (resp.data[6] != 0x02U)
+            || (resp.data[5] != status_of(code))) {
+        return 0xEEU;
+    }
+    return resp.data[7];
+}
+
+void test_aging_counter_record_reads_the_live_counter(void)
+{
+    TEST_ASSERT_EQUAL(UDS_STATUS_OK, dtc_data_store_set_layout(&k_aging_layout));
+    TEST_ASSERT_EQUAL(0U, wire_counter_of(DTC_A));     /* present before any cycle */
+    report_fail(DTC_A);
+    cycle();
+    TEST_ASSERT_EQUAL(0U, wire_counter_of(DTC_A));
+    report_pass(DTC_A);
+    cycle();
+    TEST_ASSERT_EQUAL(1U, wire_counter_of(DTC_A));
+    report_pass(DTC_A);
+    cycle();
+    report_pass(DTC_A);
+    cycle();
+    TEST_ASSERT_TRUE((status_of(DTC_A) & CONF) == 0U);
+    zassert_equal(3U, wire_counter_of(DTC_A), "aged at the threshold, the record shows it");
+    report_pass(DTC_A);
+    cycle();
+    zassert_equal(3U, wire_counter_of(DTC_A), "and holds there");
+    TEST_ASSERT_EQUAL(counter_of(DTC_C), wire_counter_of(DTC_C));
+}
+
+void test_aging_counter_is_beside_the_pool_records(void)
+{
+    uds_msg_buf_t resp;
+
+    TEST_ASSERT_EQUAL(UDS_STATUS_OK, dtc_data_store_set_layout(&k_aging_layout));
+    fail_then_pass_cycles(DTC_A, 2U);
+    /* 19 06 <A> FF: 59 06 C0 01 00 st | 01 <occurrences 1> | 02 <counter 2> */
+    TEST_ASSERT_EQUAL(UDS_STATUS_OK, send_0x19_06(DTC_A, 0xFFU, &resp));
+    TEST_ASSERT_EQUAL(10U, resp.length);
+    TEST_ASSERT_EQUAL_HEX8(0x01U, resp.data[6]);
+    zassert_equal(1U, resp.data[7], "the occurrence counter is not overwritten by the aging record");
+    TEST_ASSERT_EQUAL_HEX8(0x02U, resp.data[8]);
+    TEST_ASSERT_EQUAL(2U, resp.data[9]);
+
+    /* 19 16 02: every DTC with an aging-counter record, with its counter */
+    {
+        uds_msg_buf_t req;
+        memset(&req, 0, sizeof(req));
+        memset(&resp, 0, sizeof(resp));
+        req.data[0] = 0x19U; req.data[1] = 0x16U; req.data[2] = 0x02U; req.length = 3U;
+        TEST_ASSERT_EQUAL(UDS_STATUS_OK, uds_service_0x19_handler(&g_srv, &req, &resp));
+        TEST_ASSERT_EQUAL(13U, resp.length);           /* 59 16 02 + 2 x (DTC st counter) */
+        TEST_ASSERT_EQUAL_HEX8(0x01U, resp.data[4]);   /* C0 01 00: DTC_A */
+        TEST_ASSERT_EQUAL(2U, resp.data[7]);
+        TEST_ASSERT_EQUAL_HEX8(0x03U, resp.data[9]);   /* C0 03 00: DTC_C */
+    }
+
+    /* 0x14: the pool record goes, the aging counter reads back as 0. */
+    TEST_ASSERT_EQUAL(UDS_STATUS_OK, send_0x14(0xFFFFFFUL));
+    TEST_ASSERT_EQUAL(UDS_STATUS_OK, send_0x19_06(DTC_A, 0xFFU, &resp));
+    TEST_ASSERT_EQUAL(8U, resp.length);
+    TEST_ASSERT_EQUAL_HEX8(0x02U, resp.data[6]);
+    TEST_ASSERT_EQUAL(0U, resp.data[7]);
+}
+
+void test_aging_counter_is_not_kept_by_the_store(void)
+{
+    static const dtc_extdata_layout_t only[] = {
+        { DTC_A, 0x02U, DTC_EXTDATA_AGING_COUNTER, 0U, 1U },
+    };
+    static const dtc_data_store_layout_t l = { NULL, 0U, false, only, 1U, true };
+    uint8_t buf[NVM_MAX_RECORD_BYTES];
+    size_t  len = 0U;
+
+    TEST_ASSERT_EQUAL(UDS_STATUS_OK, dtc_data_store_set_layout(&l));
+    fail_then_pass_cycles(DTC_A, 2U);
+    TEST_ASSERT_EQUAL(UDS_STATUS_OK, dtc_mirror_flush_all());
+    zassert_true(nvm_store_read(NVM_KEY_DTC_EXTDATA, buf, sizeof(buf), &len) != UDS_STATUS_OK,
+                 "no extended-data pool record for a counter the mirror keeps");
+    TEST_ASSERT_EQUAL(2, nvm_counter_of(DTC_A));
+    /* After a power cycle the record reads the restored counter. */
+    TEST_ASSERT_EQUAL(UDS_STATUS_OK, power_cycle());
+    TEST_ASSERT_EQUAL(UDS_STATUS_OK, dtc_data_store_set_layout(&l));
+    TEST_ASSERT_EQUAL(2U, wire_counter_of(DTC_A));
+}
+
+static uds_status_t app_bytes(uint32_t dtc, uint8_t rec, uint8_t *buf, uint16_t len)
+{
+    (void)dtc; (void)rec;
+    if (len != 2U) {
+        return UDS_STATUS_ERR_INVALID_PARAM;
+    }
+    buf[0] = 0xABU;
+    buf[1] = 0xCDU;
+    return UDS_STATUS_OK;
+}
+
+void test_aging_counter_leaves_the_other_records_alone(void)
+{
+    /* The aging rows sit at offset 0 with length 1, over DTC_A's occurrence
+     * counter: capture, commit and clear must not treat them as pool bytes. */
+    static const dtc_extdata_layout_t ext[] = {
+        { DTC_A, 0x01U, DTC_EXTDATA_OCCURRENCE_COUNTER, 0U, 1U },
+        { DTC_A, 0x02U, DTC_EXTDATA_AGING_COUNTER,      0U, 1U },
+        { DTC_A, 0x10U, DTC_EXTDATA_APP,                2U, 2U },
+        { DTC_C, 0x02U, DTC_EXTDATA_AGING_COUNTER,      0U, 1U },
+    };
+    static const dtc_data_store_layout_t l = { NULL, 0U, false, ext, 4U, false };
+    uds_msg_buf_t resp;
+
+    TEST_ASSERT_EQUAL(UDS_STATUS_OK, dtc_data_store_set_layout(&l));
+    dtc_data_store_set_extdata_cb(app_bytes);
+    report_fail(DTC_A);
+    TEST_ASSERT_EQUAL(UDS_STATUS_OK, send_0x19_06(DTC_A, 0x10U, &resp));
+    zassert_equal(9U, resp.length, "the app record after an aging counter is captured");
+    TEST_ASSERT_EQUAL_HEX8(0xABU, resp.data[7]);
+    TEST_ASSERT_EQUAL_HEX8(0xCDU, resp.data[8]);
+
+    /* Clearing DTC_C alone keeps DTC_A's occurrence counter. */
+    TEST_ASSERT_EQUAL(UDS_STATUS_OK, send_0x14(DTC_C));
+    TEST_ASSERT_EQUAL(UDS_STATUS_OK, send_0x19_06(DTC_A, 0x01U, &resp));
+    zassert_equal(8U, resp.length, "clearing another DTC's aging counter wipes no pool bytes");
+    TEST_ASSERT_EQUAL(1U, resp.data[7]);
+    dtc_data_store_set_extdata_cb(NULL);
+}
+
+void test_layout_refuses_a_misshapen_aging_counter(void)
+{
+    const dtc_extdata_layout_t bad[] = {
+        { DTC_A, 0x02U, DTC_EXTDATA_AGING_COUNTER, 1U, 1U },   /* offset */
+        { DTC_A, 0x02U, DTC_EXTDATA_AGING_COUNTER, 0U, 2U },   /* length */
+        { DTC_A, 0x02U, DTC_EXTDATA_AGING_COUNTER, 0U, 0U },   /* length */
+    };
+    uint32_t i;
+
+    for (i = 0U; i < (sizeof(bad) / sizeof(bad[0])); i++) {
+        dtc_data_store_layout_t l = { NULL, 0U, false, &bad[i], 1U, false };
+        zassert_equal(UDS_STATUS_ERR_INVALID_PARAM, dtc_data_store_set_layout(&l), "case %u", i);
+    }
+}
+
 void run_all_tests(void)
 {
     RUN_TEST(test_counter_steps_and_threshold_clears_confirmed_and_holds);
@@ -602,4 +784,9 @@ void run_all_tests(void)
     RUN_TEST(test_update_status_does_not_bring_back_an_aged_confirmed);
     RUN_TEST(test_aged_dtc_is_still_first_and_most_recent_confirmed);
     RUN_TEST(test_aging_threshold_api);
+    RUN_TEST(test_aging_counter_record_reads_the_live_counter);
+    RUN_TEST(test_aging_counter_is_beside_the_pool_records);
+    RUN_TEST(test_aging_counter_is_not_kept_by_the_store);
+    RUN_TEST(test_aging_counter_leaves_the_other_records_alone);
+    RUN_TEST(test_layout_refuses_a_misshapen_aging_counter);
 }
