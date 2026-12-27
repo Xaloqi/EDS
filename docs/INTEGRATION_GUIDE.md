@@ -211,9 +211,15 @@ The following table covers every service defined in ISO 14229-1:2020. "Implement
   refuse what the snapshot rules refuse, plus 0x00 and 0xFF, and count stored-data records and bytes in the per-DTC
   limits (16 records of all kinds, `CONFIG_EDS_DTC_CAPTURE_MAX_BYTES`); the `19 05 FF` response with every record stored
   must fit 4095 bytes, so there is no NRC 0x14 (Table 336). Codegen prints `CONFIG_EDS_DTC_STORED_DATA_POOL_BYTES>=N`.
-  The toolchain templates that emit the layout come with EDS#734 part 2; until then codegen refuses a YAML with
-  `dtc_stored_data` rather than build an ECU that does not keep them. `--description` lists `stored_data` per DTC
-  (schema 1.3.0); `--odx` leaves stored data out (ODX has no stored-data record).
+  The toolchain templates (EDS-toolchain, from the release after v1.37.0) emit the stored-data layout in
+  `uds_init.c` (Step 5.4) and its harness copy in `dtc_config.h`; codegen refuses an older template set with
+  `dtc_stored_data` in the YAML rather than build an ECU that does not keep them. `--description` lists `stored_data`
+  per DTC (schema 1.3.0); `--odx` leaves stored data out (ODX has no stored-data record).
+  - **Example.** `examples/robot_joint_controller_ecu` gives 0xA00101 stored-data record 0x01 (`update: first`: motor
+    temperature and position at the first failure since the last clear) next to its snapshot 0x01 (`latest`, the
+    same two DIDs, copied from one read). `scripts/e2e_dtc_stored_data.py` drives it on native_sim with NVS (CI,
+    next to `e2e_dtc_aging.py`): the answers before any failure, the capture, first against latest at a second
+    failure, a power cut, 0x14, and a new capture after it.
   - **Capture.** At the same testFailed 0 to 1 edge, in the same thread, under the same **`read_cb` thread contract**
     as snapshots (above). Each DID is read once per capture: a DID that a snapshot of the DTC, or an earlier
     stored-data record of it, names is copied from those bytes; if that read failed, the stored-data record keeps its
