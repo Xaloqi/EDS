@@ -4,7 +4,7 @@
 #
 # ECU       : RobotJointController
 # Version   : 1.0.0
-# Generated : 2026-12-27T14:58:39Z
+# Generated : 2026-12-27T15:20:09Z
 #
 # PURPOSE: pytest conftest — shared fixtures backed by xaloqi-tester.
 #
@@ -117,6 +117,27 @@ _LEVEL_KEYS: dict = {
 #: DTCAndStatusRecord alone, 0x16 the record number alone.
 _DTC_SNAPSHOT_RECORDS: tuple = ((0xA00101, 0x01),)
 _DTC_EXTDATA_RECORDS: tuple = ((0xA00101, 0x01),(0xA00101, 0x02),)
+#: [Xaloqi/EDS#827] Operation cycles and aging (dtc_settings.operation_cycle:
+#: true), as config/dtc_database.c does them with EDS_DTC_OPERATION_CYCLE: a
+#: monitor report has core derive status bits 1, 4, 5 and 6; a cycle start
+#: settles every DTC (pendingDTC, the aging counter) and 0x14 zeroes the
+#: counters. The test brings the monitor reports and the cycle starts
+#: (set_dtc_status(), operation_cycle()), as harness control frames bring them
+#: to the stack. Of the extended-data records, an aging counter is always
+#: stored (read live); an occurrence counter is stored at the first testFailed
+#: 0 -> 1 after a clear and counts each one (to 255), as dtc_data_store.c
+#: does. Snapshots and app records are not modelled: they stay unstored, as
+#: above, although the stack captures them at a failure. The model has no NVM,
+#: so no power cut.
+_DTC_OPERATION_CYCLE: bool = True
+_DTC_AGING_THRESHOLDS: dict = {0xA00101: 3, }
+#: (DTC code, record number, content) of each extended-data record, layout order.
+_DTC_EXTDATA_CONTENT: tuple = ((0xA00101, 0x01, 'occurrence_counter'),(0xA00101, 0x02, 'aging_counter'),)
+_DTC_AGING_RECORDS: tuple = tuple((c, r) for c, r, k in _DTC_EXTDATA_CONTENT if k == 'aging_counter')
+#: uds_status_t values the monitor and cycle calls return (core/uds_types.h).
+_UDS_STATUS_OK:                     int = 0x00
+_UDS_STATUS_ERR_DID_NOT_FOUND:      int = 0x52
+_UDS_STATUS_ERR_CONDITIONS_NOT_MET: int = 0x55
 
 _SESSION_ORDINALS: dict = {0x01: 1, 0x02: 2, 0x03: 3}
 
@@ -248,6 +269,58 @@ class _InlineEcuState:
             {"code": 10486529, "status": 0x50, "severity": 0x41},
             {"code": 10486530, "status": 0x50, "severity": 0x41},
         ]
+        # [Xaloqi/EDS#827] ControlDTCSetting (0x85), the aging counters and the
+        # first / most recent failed / confirmed DTC (0x19 0x0B-0x0E; 0 = none).
+        self.dtc_setting_on: bool = True
+        for d in self.dtcs:
+            d['aging'] = 0
+            d['threshold'] = _DTC_AGING_THRESHOLDS.get(d['code'], 0)
+            d['occurrences'] = None       # None = no occurrence record stored
+        self.dtc_records: dict = {0x0B: 0, 0x0C: 0, 0x0D: 0, 0x0E: 0}
+
+    def set_dtc_status(self, dtc_code: int, status: int) -> int:
+        """dtc_database_set_status() with operation cycles on: the byte is the
+        monitor's report; bits 4 and 6 clear, bits 1 and 5 latch on a failure."""
+        if not self.dtc_setting_on: return _UDS_STATUS_ERR_CONDITIONS_NOT_MET
+        d = next((x for x in self.dtcs if x['code'] == dtc_code), None)
+        if d is None: return _UDS_STATUS_ERR_DID_NOT_FOUND
+        old, app = d['status'], status & 0xFF
+        new = (app & ~0x72 & 0xFF) | (old & 0x22) | (0x22 if app & 0x01 else 0x00)
+        rising = new & ~old
+        if rising & 0x01:            # records_note_transition()
+            if not self.dtc_records[0x0B]: self.dtc_records[0x0B] = dtc_code
+            self.dtc_records[0x0D] = dtc_code
+            d['occurrences'] = min((d['occurrences'] or 0) + 1, 0xFF)
+        if rising & 0x08:
+            if not self.dtc_records[0x0C]: self.dtc_records[0x0C] = dtc_code
+            self.dtc_records[0x0E] = dtc_code
+        d['status'] = new
+        return _UDS_STATUS_OK
+
+    def extdata(self, d: dict, rec: Optional[int] = None) -> bytes:
+        """The stored extended-data records of DTC d, as 0x19 0x06 lists them
+        ([record, value]...; rec None = all), in layout order."""
+        out = bytearray()
+        for c, r, k in _DTC_EXTDATA_CONTENT:
+            if c != d['code'] or rec not in (None, r): continue
+            if k == 'aging_counter': out += bytes([r, d['aging']])
+            elif k == 'occurrence_counter' and d['occurrences'] is not None: out += bytes([r, d['occurrences']])
+        return bytes(out)
+
+    def operation_cycle(self) -> int:
+        """dtc_database_operation_cycle_start(): settle each DTC, then restart."""
+        if not self.dtc_setting_on: return _UDS_STATUS_ERR_CONDITIONS_NOT_MET
+        for d in self.dtcs:
+            st = new = d['status']
+            tested = not st & 0x40
+            if tested and not st & 0x02: new &= ~0x04          # pendingDTC
+            if d['threshold']:
+                if st & 0x03: d['aging'] = 0                    # a failure, confirmed or not
+                elif tested and st & 0x08:
+                    d['aging'] = min(d['aging'] + 1, d['threshold'])
+                    if d['aging'] >= d['threshold']: new &= ~0x08   # aged; the counter holds
+            d['status'] = (new & ~0x02) | 0x40
+        return _UDS_STATUS_OK
 
     @property
     def _dids_meta(self) -> dict:
@@ -393,6 +466,7 @@ def _inline_handle(pdu: bytes, state: _InlineEcuState, verbose: bool) -> Optiona
         state.pending_seed = state.pending_level = None
         state.xfer = None                       # service_0x10.c, EDS#442
         if sub == 0x01: state.periodic.clear()
+        if sub == 0x01: state.dtc_setting_on = True   # uds_comm_control_restore_defaults()
         if pdu[1] & 0x80: return None
         p2_hi=0; p2_lo=25; p2s_hi=1; p2s_lo=244
         return bytes([0x50, sub, p2_hi, p2_lo, p2s_hi, p2s_lo])
@@ -410,6 +484,7 @@ def _inline_handle(pdu: bytes, state: _InlineEcuState, verbose: bool) -> Optiona
         state.session = 0x01; state.sec_unlocked.clear()
         state.pending_seed = state.pending_level = None
         state.xfer = None; state.periodic.clear()
+        state.dtc_setting_on = True
         if pdu[1] & 0x80: return None
         return bytes([0x51, sub])
     if sid == 0x27:
@@ -548,6 +623,11 @@ def _inline_handle(pdu: bytes, state: _InlineEcuState, verbose: bool) -> Optiona
             # and the record is always empty: [59 sub mask].
             if len(pdu) != 2: return nrc(0x19, 0x13)
             if suppress: return None
+            # [Xaloqi/EDS#827] Here the test is the fault monitor: the record it left.
+            d = next((x for x in state.dtcs if x['code'] == state.dtc_records[sub]), None)
+            if d is not None:
+                c = d['code']
+                return bytes([0x59, sub, _DTC_AVAILABILITY_MASK, (c >> 16) & 0xFF, (c >> 8) & 0xFF, c & 0xFF, d['status']])
             return bytes([0x59, sub, _DTC_AVAILABILITY_MASK])
         if sub == 0x03:   # reportDTCSnapshotIdentification: no snapshots are stored
             if len(pdu) != 2: return nrc(0x19, 0x13)
@@ -563,6 +643,9 @@ def _inline_handle(pdu: bytes, state: _InlineEcuState, verbose: bool) -> Optiona
             records = _DTC_SNAPSHOT_RECORDS if sub == 0x04 else _DTC_EXTDATA_RECORDS
             if d is None or (pdu[5] != 0xFF and (code, pdu[5]) not in records): return nrc(0x19, 0x31)
             if suppress: return None
+            if sub == 0x06:   # [Xaloqi/EDS#827] the counters the model keeps
+                return bytes([0x59, sub, pdu[2], pdu[3], pdu[4], d['status']]) + \
+                    state.extdata(d, None if pdu[5] == 0xFF else pdu[5])
             return bytes([0x59, sub, pdu[2], pdu[3], pdu[4], d['status']])
         if sub in (0x16, 0x1A) and _DTC_EXTDATA_RECORDS:
             # [EDS#145] by record number / supported record: served only when the layout
@@ -572,7 +655,12 @@ def _inline_handle(pdu: bytes, state: _InlineEcuState, verbose: bool) -> Optiona
             if sub == 0x16:
                 if rec > 0xEF or not any(r == rec for _, r in _DTC_EXTDATA_RECORDS): return nrc(0x19, 0x31)
                 if suppress: return None
-                return bytes([0x59, 0x16, rec])
+                rsp = bytearray([0x59, 0x16, rec])
+                for c, r, _k in _DTC_EXTDATA_CONTENT:      # [Xaloqi/EDS#827]
+                    d = next((x for x in state.dtcs if x['code'] == c), None)
+                    v = state.extdata(d, rec) if (r == rec and d is not None) else b''
+                    if v: rsp += bytes([(c >> 16) & 0xFF, (c >> 8) & 0xFF, c & 0xFF, d['status']]) + v[1:]
+                return bytes(rsp)
             if rec < 0x01 or rec > 0xFD: return nrc(0x19, 0x31)
             if suppress: return None
             resp = bytearray([0x59, 0x1A, _DTC_AVAILABILITY_MASK])
@@ -613,6 +701,9 @@ def _inline_handle(pdu: bytes, state: _InlineEcuState, verbose: bool) -> Optiona
         targets = [d for d in state.dtcs if group == 0xFFFFFF or d['code'] == group]
         if not targets: return nrc(0x14, 0x31)
         for d in targets: d['status'] = 0x50   # after ClearDTC, as EDS#448
+        for d in targets: d['aging'] = 0; d['occurrences'] = None   # [Xaloqi/EDS#827] §11.2.1
+        if group == 0xFFFFFF: state.dtc_records = dict.fromkeys(state.dtc_records, 0)
+        else: state.dtc_records = {k: (0 if v == group else v) for k, v in state.dtc_records.items()}
         return bytes([0x54])
     if sid == 0x31:
         if len(pdu) < 4: return nrc(0x31, 0x13)
@@ -650,6 +741,7 @@ def _inline_handle(pdu: bytes, state: _InlineEcuState, verbose: bool) -> Optiona
         if len(pdu) < 2: return nrc(0x85, 0x13)
         sub = pdu[1] & 0x7F
         if sub not in (0x01, 0x02): return nrc(0x85, 0x12)
+        state.dtc_setting_on = (sub == 0x01)
         if pdu[1] & 0x80: return None
         return bytes([0xC5, sub])
     if sid in _ACL:
@@ -924,6 +1016,7 @@ def uds_bus(
                            timeout=RESPONSE_TIMEOUT_S, keepalive=False)
         loop.run_until_complete(tester.__aenter__())
         transport = IsoTpTransport(tester, loop)
+        transport.sim_state = state   # [Xaloqi/EDS#827] for the dtc_monitor fixture
         yield transport
         try:
             loop.run_until_complete(tester.raw_request(
@@ -993,3 +1086,18 @@ def uds_bus(
             bytes([SID_DIAGNOSTIC_SESSION_CONTROL, SESSION_DEFAULT]), timeout=0.1))
     except Exception: pass
     transport.close()
+
+
+@pytest.fixture(scope='function')
+def dtc_monitor(uds_bus, can_interface: str):
+    """[Xaloqi/EDS#827] The fault monitor and the operation cycles of the ECU
+    under test: set_dtc_status(code, status) and operation_cycle(), each
+    returning a uds_status_t (0 = OK, 0x55 while ControlDTCSetting is off).
+    The simulator's model, or the compiled harness through its control frames;
+    a real ECU has its own monitor, so the tests that need one skip there."""
+    if can_interface == 'firmware':
+        return uds_bus
+    state = getattr(uds_bus, 'sim_state', None)
+    if state is None:
+        pytest.skip('needs --can-interface simulator or firmware: the test plays the fault monitor')
+    return state

@@ -4,7 +4,7 @@
 #
 # ECU       : RobotJointController
 # Version   : 1.0.0
-# Generated : 2026-11-21T08:40:47Z
+# Generated : 2026-12-27T15:20:09Z
 #
 # PURPOSE: pytest conftest for firmware-backed integration tests.
 #
@@ -102,6 +102,8 @@ _FIRMWARE_AES_KEYS = {
 # the virtual CAN bus (harness_main.c).
 HARNESS_WIRE_FLAG_CTRL:      int = 0x80
 HARNESS_CTRL_SET_DTC_STATUS: int = 0x01
+#: [Xaloqi/EDS#827] dtc_database_operation_cycle_start() on the ECU thread.
+HARNESS_CTRL_OPERATION_CYCLE: int = 0x02
 
 
 def _encode_wire(can_id: int, data: bytes) -> bytes:
@@ -603,6 +605,28 @@ class FirmwareIsoTpTransport:
                     raise RuntimeError(f"harness DTC control failed: {raw.hex()}")
                 return raw[9]
         raise RuntimeError("no answer to the harness DTC control frame")
+
+    def operation_cycle(self, timeout: float = 2.0) -> int:
+        """[Xaloqi/EDS#827] Start the next operation cycle, as the application
+        does with dtc_database_operation_cycle_start(), via a harness control
+        frame: the cycle that ends is settled (pendingDTC, aging counters).
+
+        Returns the uds_status_t (0 = OK; CONDITIONS_NOT_MET while
+        ControlDTCSetting is off). Harness-only: no UDS request is sent.
+        """
+        self._ensure_connected()
+        assert self._sock is not None
+        wire = _encode_wire(0, bytes([HARNESS_CTRL_OPERATION_CYCLE]))
+        wire = wire[:5] + bytes([HARNESS_WIRE_FLAG_CTRL]) + wire[6:]
+        self._sock.send(wire)
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            raw = self._recv_wire(max(deadline - time.monotonic(), 0.01))
+            if raw is not None and len(raw) >= WIRE_FRAME_LEN and (raw[5] & HARNESS_WIRE_FLAG_CTRL):
+                if raw[8] != HARNESS_CTRL_OPERATION_CYCLE or raw[10] != 0:
+                    raise RuntimeError(f"harness operation-cycle control failed: {raw.hex()}")
+                return raw[9]
+        raise RuntimeError("no answer to the harness operation-cycle control frame")
 
     def close(self) -> None:
         """Stop the RX thread, close the socket, terminate the harness process."""

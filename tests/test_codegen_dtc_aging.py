@@ -159,6 +159,15 @@ def test_uds_init_context_carries_the_thresholds(tmp_path):
     assert ctx["dtc_aging"] == {"thresholds": [{"code": "0xC00100", "threshold": 3}]}
 
 
+def test_dtc_config_context_carries_the_thresholds_for_the_harness(tmp_path):
+    # [EDS#827 part 2] dtc_config.h tells build_harness.sh to turn the switch
+    # on, and harness_ecu.c to set the thresholds as uds_init.c does.
+    assert codegen.build_dtc_config_context(_cfg(_yaml(), tmp_path))["dtc_aging"] == \
+        {"thresholds": [{"code": "0xC00100", "threshold": 3}]}
+    off = _yaml(settings="", dtcs='dtcs:\n  - code: "0xC00100"\n    description: "a"\n')
+    assert codegen.build_dtc_config_context(_cfg(off, tmp_path))["dtc_aging"] is None
+
+
 # ── refused ──────────────────────────────────────────────────────────────────
 
 def test_threshold_without_operation_cycle_is_refused(tmp_path):

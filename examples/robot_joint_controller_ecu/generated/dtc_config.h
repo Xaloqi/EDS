@@ -5,7 +5,7 @@
  *
  * ECU       : RobotJointController
  * Version   : 1.0.0
- * Generated : 2026-12-27T14:58:39Z
+ * Generated : 2026-12-27T15:20:09Z
  *
  * PURPOSE: Per-example DTC table, exposed as an X-macro list so any
  *          translation unit that already links against this example's
@@ -61,6 +61,14 @@
     X((uint32_t)10486019UL, (uint8_t)0x81U, "Axis 0 encoder signal loss (no valid position update > 50 ms)") \
     X((uint32_t)10486529UL, (uint8_t)0x41U, "Axis 0 positive soft limit exceeded") \
     X((uint32_t)10486530UL, (uint8_t)0x41U, "Axis 0 negative soft limit exceeded")
+
+/* [Xaloqi/EDS#827] dtc_settings.operation_cycle: true. build_harness.sh builds
+ * with EDS_DTC_OPERATION_CYCLE=1 when it reads this; harness_ecu.c sets the
+ * thresholds with dtc_database_set_aging_threshold() as uds_init.c does
+ * (Step 5.3): X(code, threshold) per DTC that ages. */
+#define GEN_DTC_OPERATION_CYCLE 1
+#define GEN_DTC_AGING_TABLE(X) \
+    X((uint32_t)0xA00101UL, (uint8_t)3U)
 
 /* [Xaloqi/EDS#769] DTC snapshot / extended-data layout, as uds_init.c
  * (Step 5.4, Xaloqi/EDS#388) registers it with dtc_data_store_set_layout();

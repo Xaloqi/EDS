@@ -287,6 +287,13 @@ for pool in SNAPSHOT EXTDATA; do
     fi
 done
 
+# [EDS#827] dtc_settings.operation_cycle: true. The generated uds_init.c (and
+# harness_ecu.c) refuse to build without the switch, as firmware does without
+# CONFIG_EDS_DTC_OPERATION_CYCLE=y.
+if grep -q '^#define GEN_DTC_OPERATION_CYCLE  *1$' "${EXAMPLE_GENERATED}/dtc_config.h"; then
+    CFLAGS+=("-DEDS_DTC_OPERATION_CYCLE=1")
+fi
+
 if [[ $FAST_MODE -eq 0 ]]; then
     CFLAGS+=("-Wpedantic")
 fi

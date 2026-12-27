@@ -2428,6 +2428,9 @@ def build_dtc_config_context(cfg: Dict[str, Any]) -> Dict[str, Any]:
         # [EDS#769] the harness sets the snapshot / extended-data layout as
         # uds_init.c does (Step 5.4); same builder, so the two cannot differ.
         "dtc_data": _dtc_data_layout(cfg),
+        # [EDS#827] the harness turns on operation cycles and sets the aging
+        # thresholds as uds_init.c does (Step 5.3); same builder.
+        "dtc_aging": _dtc_aging(cfg),
     }
 
 
