@@ -59,16 +59,18 @@ def _example_kconfig_defines(ecu: str) -> list:
 
     A generated uds_init.c with dtc_snapshots / dtc_extended_data #errors when
     CONFIG_EDS_DTC_*_BYTES is below what the YAML needs (EDS#388), exactly as
-    a real build does, so the syntax check passes what the build would."""
+    a real build does, so the syntax check passes what the build would. A bool
+    switch set to y (CONFIG_EDS_DTC_OPERATION_CYCLE, EDS#827) is passed as 1:
+    the generated uds_init.c #errors without it (EDS#850)."""
     conf = os.path.join(EDS_ROOT, "examples", ecu, "prj.conf")
     if not os.path.isfile(conf):
         return []
     flags = []
     with open(conf) as fh:
         for line in fh:
-            m = re.match(r"\s*(CONFIG_EDS_DTC_[A-Z0-9_]+)\s*=\s*([0-9]+)\s*$", line)
+            m = re.match(r"\s*(CONFIG_EDS_DTC_[A-Z0-9_]+)\s*=\s*([0-9]+|y)\s*$", line)
             if m:
-                flags.append(f"-D{m.group(1)}={m.group(2)}")
+                flags.append(f"-D{m.group(1)}={'1' if m.group(2) == 'y' else m.group(2)}")
     return flags
 
 
