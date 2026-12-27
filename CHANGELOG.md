@@ -47,9 +47,26 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   manufacturer's choice; EDS offers one, and the bits follow ISO 14229-1:2026 Annex D. Size, `basic_ecu`: with the
   switch off the images are identical to before (NUCLEO-H753ZI and FRDM-MCXN947, `zephyr.bin` compared); with it on,
   +780 bytes flash and +256 bytes RAM on the NUCLEO-H753ZI (115,512 to 116,292 / 65,668 to 65,924), +648 bytes flash
-  and +256 bytes RAM on the FRDM-MCXN947. No example uses it yet: part 2 (the robot example, routine 0xFF10, the
-  `aging_counter` extended-data record, the toolchain templates and simulator) follows. New test module
+  and +256 bytes RAM on the FRDM-MCXN947. Part 2 (below) adds the robot example, routine 0xFF10, the
+  `aging_counter` extended-data record, the toolchain templates and simulator. New test module
   `test_dtc_operation_cycle` (80 modules).
+- **DTC operation cycles and aging, part 2: the `aging_counter` record and the robot example** (Refs #827). An
+  extended-data record with `content: aging_counter` (`DTC_EXTDATA_AGING_COUNTER`) reports a DTC's aging counter over
+  0x19 0x06 and 0x16, read live from `dtc_database_get_aging()`: 1 byte, no pool bytes, never captured, not kept by
+  the store (the counter persists with the mirror), always stored (0 before the first failure); codegen and
+  `dtc_data_store_set_layout()` refuse it without the switch or with a `length`. `--description` 1.3.0 names it.
+  `examples/robot_joint_controller_ecu` (and the three joints of `robot_arm_three_joints`, same YAML) ages 0xA00101
+  after 3 cycles: `src/main.c` starts a cycle at boot and routine 0xFF10 StartOperationCycle (extended session,
+  `source: app`) starts the next, NRC 0x22 while ControlDTCSetting is off; the monitor (`src/joint_sim.c`) now
+  reports every 100 ms with `dtc_database_update_status()`, so 0xA00101 reads 0x00 rather than 0x50 once it has
+  run. New `scripts/e2e_dtc_aging.py` (CI, next to `e2e_dtc_records.py`): native_sim with NVS, four routine calls
+  (counter 0 to 3), the 0x19 reads, and two power cuts. It shows that after a power cut the interrupted cycle counts
+  as tested only if a mirror write landed after the monitor's first report in it (a pass clears bit 6, which is not
+  a write trigger): otherwise it is settled as untested and the DTC ages one cycle later
+  (`docs/INTEGRATION_GUIDE.md`). The harness (Professional) now builds with the switch when `dtc_config.h` asks for it
+  and sets the thresholds; its generated tests include `test_dtc_aging.py`. Size, robot example, against main:
+  +1,816 bytes flash and +256 bytes RAM on the NUCLEO-H753ZI (124,740 to 126,556 / 58,244 to 58,500), +1,448 bytes
+  flash and +256 bytes RAM on the FRDM-MCXN947 (118,000 to 119,448 / 62,976 to 63,232).
 
 - **Two more WCET probes on the DoIP path, and a code-placement option for measurement builds** (Refs #830).
   `doip_pre` (frame received up to posted to the executor, which includes the DoIP ACK) and `doip_post` (response

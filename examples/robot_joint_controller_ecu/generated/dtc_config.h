@@ -5,7 +5,7 @@
  *
  * ECU       : RobotJointController
  * Version   : 1.0.0
- * Generated : 2026-12-19T14:41:03Z
+ * Generated : 2026-12-27T15:20:09Z
  *
  * PURPOSE: Per-example DTC table, exposed as an X-macro list so any
  *          translation unit that already links against this example's
@@ -62,6 +62,14 @@
     X((uint32_t)10486529UL, (uint8_t)0x41U, "Axis 0 positive soft limit exceeded") \
     X((uint32_t)10486530UL, (uint8_t)0x41U, "Axis 0 negative soft limit exceeded")
 
+/* [Xaloqi/EDS#827] dtc_settings.operation_cycle: true. build_harness.sh builds
+ * with EDS_DTC_OPERATION_CYCLE=1 when it reads this; harness_ecu.c sets the
+ * thresholds with dtc_database_set_aging_threshold() as uds_init.c does
+ * (Step 5.3): X(code, threshold) per DTC that ages. */
+#define GEN_DTC_OPERATION_CYCLE 1
+#define GEN_DTC_AGING_TABLE(X) \
+    X((uint32_t)0xA00101UL, (uint8_t)3U)
+
 /* [Xaloqi/EDS#769] DTC snapshot / extended-data layout, as uds_init.c
  * (Step 5.4, Xaloqi/EDS#388) registers it with dtc_data_store_set_layout();
  * harness_ecu.c does the same. build_harness.sh sizes the pools from the two
@@ -86,8 +94,9 @@ static const dtc_snapshot_layout_t s_dtc_snapshot_layout[1] = {
 };
 
 /* { DTC, record number, content, pool offset, data bytes } */
-static const dtc_extdata_layout_t s_dtc_extdata_layout[1] = {
+static const dtc_extdata_layout_t s_dtc_extdata_layout[2] = {
     { (uint32_t)0xA00101UL, (uint8_t)0x01U, DTC_EXTDATA_OCCURRENCE_COUNTER, (uint16_t)0U, (uint16_t)1U },
+    { (uint32_t)0xA00101UL, (uint8_t)0x02U, DTC_EXTDATA_AGING_COUNTER, (uint16_t)0U, (uint16_t)1U },
 };
 
 static const dtc_data_store_layout_t s_dtc_data_layout = {
@@ -95,7 +104,7 @@ static const dtc_data_store_layout_t s_dtc_data_layout = {
     .snapshot_count    = (uint16_t)1U,
     .snapshots_persist = true,
     .extdata           = s_dtc_extdata_layout,
-    .extdata_count     = (uint16_t)1U,
+    .extdata_count     = (uint16_t)2U,
     .extdata_persist   = true,
 };
 #endif /* DTC_CONFIG_H */

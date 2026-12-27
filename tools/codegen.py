@@ -354,6 +354,8 @@ _DTC_SNAPSHOT_UPDATES = {
 _DTC_EXTDATA_CONTENTS = {
     "occurrence_counter": "DTC_EXTDATA_OCCURRENCE_COUNTER",  # 1 byte, stack-owned
     "app":                "DTC_EXTDATA_APP",                 # dtc_extdata_app_read()
+    # [EDS#827] 1 byte, read live from the aging counter: no pool bytes.
+    "aging_counter":      "DTC_EXTDATA_AGING_COUNTER",
 }
 _DTC_RECORD_PATTERN = re.compile(r"^0[xX][0-9A-Fa-f]{2}$")
 _DTC_SNAPSHOT_NAME_PATTERN = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,31}$")
@@ -2052,7 +2054,8 @@ def _description_dtc_records(cfg: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
             extended.append({
                 "record_number": _hex2(rec),
                 "content": ext["content"],
-                "length": 1 if ext["content"] == "occurrence_counter" else ext["length"],
+                "length": (1 if ext["content"] in ("occurrence_counter", "aging_counter")
+                           else ext["length"]),
             })
         out[_normalise_hex(dtc["code"])] = {
             "snapshots": sorted(snapshots, key=lambda r: r["record_number"]),
@@ -2425,6 +2428,9 @@ def build_dtc_config_context(cfg: Dict[str, Any]) -> Dict[str, Any]:
         # [EDS#769] the harness sets the snapshot / extended-data layout as
         # uds_init.c does (Step 5.4); same builder, so the two cannot differ.
         "dtc_data": _dtc_data_layout(cfg),
+        # [EDS#827] the harness turns on operation cycles and sets the aging
+        # thresholds as uds_init.c does (Step 5.3); same builder.
+        "dtc_aging": _dtc_aging(cfg),
     }
 
 
@@ -2455,7 +2461,7 @@ def _dtc_data_layout(cfg: Dict[str, Any], warn: bool = False) -> Optional[Dict[s
 
     YAML:
       dtc_snapshots:      [{name, record_number, update: latest|first, dids: [...]}]
-      dtc_extended_data:  [{record_number, content: occurrence_counter|app, length}]
+      dtc_extended_data:  [{record_number, content: occurrence_counter|app|aging_counter, length}]
       dtc_data_persist:   {snapshots: true, extended_data: true}   (both default true)
       dtcs[].snapshots:      [<snapshot name>, ...]
       dtcs[].extended_data:  ["0x01", ...]
@@ -2577,17 +2583,18 @@ def _dtc_data_layout(cfg: Dict[str, Any], warn: bool = False) -> Optional[Dict[s
             _fatal(f"VALIDATION: {where}: record number 0x{rec:02X} is already "
                    f"declared by dtc_extended_data[{ext_defs[rec]['idx']}].")
         content = ext.get("content")
-        if content == "aging_counter":
-            # [EDS#827] The YAML name is reserved; the record is built in part 2.
-            _fatal(f"VALIDATION: {where}: content 'aging_counter' is not supported "
-                   "yet: it comes with EDS#827 part 2. Read the counter with "
-                   "dtc_database_get_aging() until then.")
         if content not in _DTC_EXTDATA_CONTENTS:
             _fatal(f"VALIDATION: {where}: 'content' must be one of "
                    f"{sorted(_DTC_EXTDATA_CONTENTS)}, got: {content!r}.")
-        if content == "occurrence_counter":
-            if ext.get("length", 1) != 1:
-                _fatal(f"VALIDATION: {where}: an occurrence_counter is 1 byte; "
+        if content == "aging_counter" and \
+                (cfg.get("dtc_settings") or {}).get("operation_cycle") is not True:
+            # [EDS#827] The counter exists only in the operation-cycle build.
+            _fatal(f"VALIDATION: {where}: content 'aging_counter' needs "
+                   "'dtc_settings: {operation_cycle: true}' (EDS#827): without "
+                   "operation cycles there is no aging counter to read.")
+        if content in ("occurrence_counter", "aging_counter"):
+            if "length" in ext and ext["length"] != 1:
+                _fatal(f"VALIDATION: {where}: an {content} is 1 byte; "
                        f"drop 'length' (got {ext.get('length')!r}).")
             length = 1
         else:
@@ -2598,7 +2605,8 @@ def _dtc_data_layout(cfg: Dict[str, Any], warn: bool = False) -> Optional[Dict[s
                        f"{DTC_DATA_CAPTURE_MAX_BYTES} bytes, got: {length!r}")
         ext_defs[rec] = {"idx": idx, "record_number": rec,
                          "content": _DTC_EXTDATA_CONTENTS[content],
-                         "app": content == "app", "length": length, "used": False}
+                         "app": content == "app", "aging": content == "aging_counter",
+                         "length": length, "used": False}
 
     # ── per-DTC references -> layout rows ───────────────────────────────────
     snapshots: List[Dict[str, Any]] = []
@@ -2671,12 +2679,14 @@ def _dtc_data_layout(cfg: Dict[str, Any], warn: bool = False) -> Optional[Dict[s
             snap_off += 1 + r["length"]
         for r in rows_e:
             r["used"] = True
+            # [EDS#827] An aging counter is read live: offset 0, no pool bytes.
             extdata.append({
                 "dtc_code_int": code, "record_number": r["record_number"],
                 "content": r["content"],
-                "offset": ext_off, "length": r["length"],
+                "offset": 0 if r["aging"] else ext_off, "length": r["length"],
             })
-            ext_off += 1 + r["length"]
+            if not r["aging"]:
+                ext_off += 1 + r["length"]
 
     for name, d in snap_defs.items():
         if warn and not d["used"]:
@@ -2687,6 +2697,11 @@ def _dtc_data_layout(cfg: Dict[str, Any], warn: bool = False) -> Optional[Dict[s
 
     if not snapshots and not extdata:
         return None
+    if snap_off == 0 and ext_off == 0:
+        # [EDS#827] Only aging counters: they take no pool bytes, but the store
+        # (and so 0x19 06) is compiled in only with a pool (dtc_data_store.h
+        # EDS_DTC_DATA_STORE_ENABLED). One byte keeps it in; nothing uses it.
+        ext_off = 1
 
     # ── pools and responses across DTCs ─────────────────────────────────────
     for label, used, key in (("snapshot", snap_off, "snapshots"),

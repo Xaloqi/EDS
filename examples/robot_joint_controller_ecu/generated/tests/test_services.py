@@ -4,7 +4,7 @@
 #
 # ECU       : RobotJointController
 # Version   : 1.0.0
-# Generated : 2026-11-21T08:03:45Z
+# Generated : 2026-12-27T14:58:39Z
 #
 # PURPOSE: UDS service-level and ISO-TP transport tests derived from
 #          diagnostics_config.yaml.
@@ -662,10 +662,11 @@ class TestNegativeResponseMatrix:
 # Uses the built-in _EcuSimulator._rc() handler — no harness binary required.
 # Runs in simulator mode (--can-interface=simulator) in CI.
 #
-# Routines under test (3):
+# Routines under test (4):
 #   0xFF00  HomeAxis0  session=extended  security=1
 #   0xFF01  ApplyCalibration  session=extended  security=1
 #   0xFF02  ClearFaultHistory  session=extended  security=1
+#   0xFF10  StartOperationCycle  session=extended  security=0
 # =============================================================================
 
 
@@ -737,6 +738,23 @@ class TestRoutineControl:
         assert pdu[2] == 255
         assert pdu[3] == 2
 
+    def test_start_startoperationcycle(self, uds_bus: IsoTpTransport) -> None:
+        """
+        startRoutine 0xFF10 (StartOperationCycle) → 0x71 0x01 0xFF10.
+
+        Requires extended session.
+        """
+        _session(uds_bus, SESSION_EXTENDED)
+        pdu = uds_bus.request(bytes([SID_ROUTINE_CONTROL, 0x01,
+                                     255, 16]))
+        assert pdu is not None, "No response"
+        assert pdu[0] == 0x71, (
+            f"Expected 0x71 (positive RC), got 0x{pdu[0]:02X}: {pdu.hex(' ')}"
+        )
+        assert pdu[1] == 0x01
+        assert pdu[2] == 255
+        assert pdu[3] == 16
+
     # ── Session gate ────────────────────────────────────────────────────────
 
     def test_homeaxis0_session_gate(self, uds_bus: IsoTpTransport) -> None:
@@ -782,6 +800,23 @@ class TestRoutineControl:
         _session(uds_bus, SESSION_DEFAULT)
         pdu = uds_bus.request(bytes([SID_ROUTINE_CONTROL, 0x01,
                                      255, 2]))
+        assert pdu is not None
+        assert pdu[0] == SID_NEGATIVE_RESPONSE
+        # ISO 14229-1:2026 Figure 31: RID not supported in the active session
+        # -> requestOutOfRange. EDS answers 0x31 since v1.20.0 (EDS#468).
+        assert pdu[2] == NRC_REQUEST_OUT_OF_RANGE, (
+            f"Expected NRC 0x31, got 0x{pdu[2]:02X}"
+        )
+
+    def test_startoperationcycle_session_gate(self, uds_bus: IsoTpTransport) -> None:
+        """
+        0xFF10 (StartOperationCycle) in Default session → NRC 0x31.
+
+        Default ordinal (1) < required extended ordinal (3).
+        """
+        _session(uds_bus, SESSION_DEFAULT)
+        pdu = uds_bus.request(bytes([SID_ROUTINE_CONTROL, 0x01,
+                                     255, 16]))
         assert pdu is not None
         assert pdu[0] == SID_NEGATIVE_RESPONSE
         # ISO 14229-1:2026 Figure 31: RID not supported in the active session
@@ -872,6 +907,19 @@ class TestRoutineControl:
         _unlock(uds_bus, 1, aes_keys)
         pdu = uds_bus.request(bytes([SID_ROUTINE_CONTROL, 0x02,
                                      255, 2]))
+        assert pdu is not None
+        assert pdu[0] == SID_NEGATIVE_RESPONSE
+        assert pdu[2] == NRC_SUB_FUNCTION_NOT_SUPPORTED, (
+            f"Expected NRC 0x12, got 0x{pdu[2]:02X}"
+        )
+
+    def test_startoperationcycle_stop_not_supported(self, uds_bus: IsoTpTransport) -> None:
+        """
+        stopRoutine 0xFF10 (StartOperationCycle) → NRC 0x12 (not in support flags).
+        """
+        _session(uds_bus, SESSION_EXTENDED)
+        pdu = uds_bus.request(bytes([SID_ROUTINE_CONTROL, 0x02,
+                                     255, 16]))
         assert pdu is not None
         assert pdu[0] == SID_NEGATIVE_RESPONSE
         assert pdu[2] == NRC_SUB_FUNCTION_NOT_SUPPORTED, (

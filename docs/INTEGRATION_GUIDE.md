@@ -169,7 +169,7 @@ The following table covers every service defined in ISO 14229-1:2020. "Implement
   permanent DTC keeps them, as it keeps its status), and persisted with the DTC mirror (`NVM_KEY_DTC_SNAPSHOTS`,
   `NVM_KEY_DTC_EXTDATA`, at most 499 bytes each; `snapshots_persist = false` keeps a pool in RAM). Record numbers:
   snapshot 0x01-0xEF and 0xF1-0xFE, extended data 0x01-0x8F. A supported record not yet captured answers the
-  DTCAndStatusRecord alone; any other number is NRC 0x31. An aging-counter record (`content: aging_counter`) comes with EDS#827 part 2; see [Operation cycles and aging](#operation-cycles-and-aging).
+  DTCAndStatusRecord alone; any other number is NRC 0x31. An aging-counter record (`content: aging_counter`) is read live, not captured; see [Operation cycles and aging](#operation-cycles-and-aging).
   - **Snapshot `read_cb` thread contract.** The capture runs in **the thread that calls `dtc_database_set_status()`**
     (your monitor), not in the UDS thread: the DIDs a snapshot names are read through their `read_cb`, and the
     extended-data callback (`dtc_data_store_set_extdata_cb()`) is called, in that thread, before the DTC lock is
@@ -846,8 +846,9 @@ dtcs:
 Codegen prints `CONFIG_EDS_DTC_OPERATION_CYCLE=y`: add it to `prj.conf` (or define `EDS_DTC_OPERATION_CYCLE=1`
 without Kconfig). It refuses an `aging_threshold` without `operation_cycle: true`, and more than 125 DTCs that age
 (their counters are one NVM record). The generated `uds_init.c` calls `dtc_database_set_aging_threshold()` for each
-DTC that ages, before `dtc_mirror_load()` (toolchain templates from EDS#827 part 2: codegen refuses a template that
-does not, rather than build an ECU that never ages). Without codegen, make the same calls yourself. Cost with the switch on: 2 bytes of RAM per DTC slot
+DTC that ages, before `dtc_mirror_load()`, and stops the build with `#error` if the switch is off (codegen refuses
+a template that does not make the calls, rather than build an ECU that never ages). Without codegen, make the same
+calls yourself. Cost with the switch on: 2 bytes of RAM per DTC slot
 (`UDS_MAX_DTC_COUNT`), the code (CHANGELOG has the measured sizes) and one more NVM record; with it off the build is
 unchanged.
 
@@ -883,6 +884,32 @@ failure or a 0x14. A cycle in which the test did not run leaves the counter. The
 first/most recent confirmed DTC records (0x19 0x0C/0x0E) keep naming an aged DTC until 0x14 (§11.3.1.13), and so do
 its snapshot and extended data. 0x14 sets the counters of the DTCs it clears to 0.
 
+**Reading the counter over UDS.** Give the DTC an extended-data record with `content: aging_counter`:
+
+```yaml
+dtc_extended_data:
+  - record_number: "0x02"
+    content: aging_counter   # 1 byte; no length
+dtcs:
+  - code: "0xA00101"
+    extended_data: ["0x02"]
+    aging_threshold: 3
+```
+
+0x19 0x06 (and 0x16) then report the DTC's aging counter, read from `dtc_database_get_aging()` at the request
+(`DTC_EXTDATA_AGING_COUNTER` in a hand-written layout). It takes no pool bytes, is never captured, and is not kept by
+the snapshot / extended-data store: the counter itself persists with the mirror, as below. It is always stored: before
+the first failure it reads 0. 0x14 reads it back as 0. Codegen and `dtc_data_store_set_layout()` refuse it without
+`operation_cycle: true` (and `CONFIG_EDS_DTC_OPERATION_CYCLE=y`), and with a `length`.
+
+**Example.** `examples/robot_joint_controller_ecu` ages 0xA00101 (joint over-temperature) after 3 cycles. Its
+`src/main.c` starts a cycle at boot, after `uds_generated_init()`, and routine 0xFF10 StartOperationCycle (`source:
+app`, extended session) starts the next one, because a robot's cycle is a mission rather than a power cycle; the
+routine answers NRC 0x22 while ControlDTCSetting is off. Its monitor (`src/joint_sim.c`) reports every 100 ms with
+`dtc_database_update_status()`, so the DTC reads 0x00 rather than 0x50 once the monitor has run.
+`scripts/e2e_dtc_aging.py` drives it on native_sim with NVS: four routine calls (counter 0, 1, 2, 3), the 0x19
+reads, and a power cut.
+
 **Use `dtc_database_update_status(code, set_mask, clear_mask)`**, not `dtc_database_get_entry()` followed by
 `dtc_database_set_status()`, to change one bit, for example "test passed again":
 
@@ -899,7 +926,10 @@ the write is undone by the stale byte, and an aged confirmedDTC comes back. `dtc
 of bit 3 or 5 is; so is a cycle start that changes bit 1, bit 3 or a counter. Each is written at most
 `DTC_MIRROR_FLUSH_INTERVAL_MS` later. A power loss inside that window loses the change. Losing a counter step only
 delays aging by one cycle. Losing a bit-1 rise can age the DTC one cycle early, because the next cycle start then sees
-a cycle without a failure: the same window confirmedDTC already has. A missing or corrupt aging record loads as all
+a cycle without a failure: the same window confirmedDTC already has. A test that ran and passed clears bit 6, and
+that is not a write trigger: after a power loss, the interrupted cycle counts as tested only if some mirror write
+landed after the monitor's first report in it. Otherwise it is settled as untested and the counter does not step, so
+the DTC ages one cycle later (`scripts/e2e_dtc_aging.py` shows both). A missing or corrupt aging record loads as all
 counters 0 (aging starts again; the DTC stays confirmed longer). Per confirmed fault, aging writes at most
 threshold + 1 times.
 

@@ -264,7 +264,8 @@ extra_flags_for_test() {
         test_dtc_operation_cycle)
             # [EDS#827] Operation cycles and aging compile out by default
             # (every other module, and the example builds, prove that).
-            echo "-DEDS_DTC_OPERATION_CYCLE=1"
+            # With the #388 pools too: the aging_counter extended-data record.
+            echo "-DEDS_DTC_OPERATION_CYCLE=1 ${EDS_DTC_STORE_TEST_FLAGS}"
             ;;
         test_uds_acl_permissive_opt_in)
             # [#113] Forces the pre-#113 permissive-by-default ACL behaviour

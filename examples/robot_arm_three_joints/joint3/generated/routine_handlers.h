@@ -1,6 +1,6 @@
 // File: generated/routine_handlers.h
 // GENERATED — do NOT edit manually.
-// ECU: RobotArmJoint3  v1.0.0  Generated: 2026-12-12T21:00:17Z
+// ECU: RobotArmJoint3  v1.0.0  Generated: 2026-12-27T14:58:40Z
 
 #ifndef ROUTINE_HANDLERS_H
 #define ROUTINE_HANDLERS_H
@@ -21,5 +21,8 @@ uds_status_t routine_results_applycalibration(uint8_t *result_buf, uint8_t resul
 
 /* RID 0xFF02 — ClearFaultHistory */
 uds_status_t routine_start_clearfaulthistory(const uint8_t *opt_buf, uint8_t opt_len, uint8_t *result_buf, uint8_t result_buf_len, uint8_t *result_len);
+
+/* RID 0xFF10 — StartOperationCycle */
+uds_status_t routine_start_startoperationcycle(const uint8_t *opt_buf, uint8_t opt_len, uint8_t *result_buf, uint8_t result_buf_len, uint8_t *result_len);
 
 #endif /* ROUTINE_HANDLERS_H */

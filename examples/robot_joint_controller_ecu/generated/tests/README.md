@@ -40,4 +40,4 @@ CAN_INTERFACE=pcan CAN_CHANNEL=PCAN_USBBUS1 pytest . -v --hil
 
 ---
 
-*Generated 2026-10-30T11:33:28Z by tools/testgen.py*
+*Generated 2026-12-27T15:20:09Z by tools/testgen.py*

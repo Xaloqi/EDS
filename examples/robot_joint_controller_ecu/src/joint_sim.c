@@ -14,10 +14,12 @@
  *   temperature 30 degC at boot, +1 degC/s, saturating at 100 degC
  *   status      ENABLED | HOME_COMPLETE; FAULT_ACTIVE | OVERTEMP once the
  *               temperature exceeds 85 degC
- *   DTC         0xA00101 is set while the temperature exceeds 85 degC; once
- *               it drops back (only with -joint_fault=off on native_sim,
- *               EDS#755) the monitor reports a passing test: testFailed
- *               clears, confirmedDTC and the other history bits stay
+ *   DTC         0xA00101's monitor reports every 100 ms: failed while the
+ *               temperature exceeds 85 degC, passed otherwise (it drops back
+ *               only with -joint_fault=off on native_sim, EDS#755). A pass
+ *               clears testFailed; confirmedDTC and the history bits stay
+ *               until the DTC ages (EDS#827: 3 operation cycles in which the
+ *               monitor ran and passed, src/main.c) or a 0x14
  *
  * ENCODINGS (diagnostics_config.yaml):
  *   0xA000 int32 BE, 0.001 deg      0xA001 int16 BE, 0.01 rpm
@@ -53,10 +55,14 @@
 /* ISO 14229-1 DTC status byte of a confirmed, currently failing DTC:
  * testFailed | testFailedThisOperationCycle | confirmedDTC |
  * testFailedSinceLastClear. Bit 4 (testNotCompletedSinceLastClear) is clear:
- * the test has run. */
+ * the test has run. [EDS#827] With operation cycles on (prj.conf), core
+ * derives bits 1, 4, 5 and 6 from each report and ignores what is written
+ * there: of this byte only bits 0 and 3 count. */
 #define DTC_STATUS_ACTIVE_CONFIRMED  (0x2BU)
 
-/* Re-assert the DTC at most this often while the fault condition holds. */
+/* Report the test result at most this often, failed or passed. [EDS#827] A
+ * report in each operation cycle marks the cycle tested, so it can step the
+ * aging counter. */
 #define DTC_REASSERT_PERIOD_MS  (100U)
 
 #define MDEG_PER_MS             (180000 / 10000)  /* 18 mdeg/ms = 18 deg/s */
@@ -77,8 +83,6 @@ static bool          s_started   = false;
 static uint32_t      s_t0_ms     = 0U;
 static uint32_t      s_last_dtc_ms = 0U;
 static bool          s_have_state = false;
-/* [EDS#755] The monitor reported testFailed and has not reported a pass since. */
-static bool          s_reported_failed = false;
 static joint_fault_mode_t s_mode = JOINT_FAULT_AUTO;
 
 static void put_be16(uint8_t *buf, int16_t v)
@@ -153,32 +157,25 @@ void joint_sim_step(uint32_t now_ms)
         return;
     }
     if ((s_joint.status & STATUS_OVERTEMP) != 0U) {
-        /* Same call sensor_ecu's monitor uses. Refused (and retried at the
-         * next period) while ControlDTCSetting is off. A 0->1 edge of
+        /* Same call sensor_ecu's monitor uses. Refused (and made again at
+         * the next period) while ControlDTCSetting is off. A 0->1 edge of
          * testFailed captures the DTC's snapshot and counts an occurrence
          * (EDS#388, EDS#756). */
         s_last_dtc_ms = now_ms;
-        if (dtc_database_set_status(JOINT_SIM_DTC_OVERTEMP,
-                                    (uint8_t)DTC_STATUS_ACTIVE_CONFIRMED) == UDS_STATUS_OK) {
-            s_reported_failed = true;
-        }
-    } else if (s_reported_failed) {
-        /* [EDS#755] Back below the threshold: report the passing test once.
-         * Only testFailed clears; confirmedDTC, testFailedThisOperationCycle
-         * and testFailedSinceLastClear stay (no aging in this example). With
-         * the default ramp the temperature never falls, so this branch runs
-         * only after -joint_fault=off on native_sim. */
-        dtc_entry_t e;
-
-        s_last_dtc_ms = now_ms;
-        if ((dtc_database_get_entry(JOINT_SIM_DTC_OVERTEMP, &e) == UDS_STATUS_OK) &&
-            (dtc_database_set_status(JOINT_SIM_DTC_OVERTEMP,
-                                     (uint8_t)(e.status_byte & (uint8_t)~DTC_STATUS_TEST_FAILED))
-             == UDS_STATUS_OK)) {
-            s_reported_failed = false;
-        }
+        (void)dtc_database_set_status(JOINT_SIM_DTC_OVERTEMP,
+                                      (uint8_t)DTC_STATUS_ACTIVE_CONFIRMED);
     } else {
-        /* nothing to report */
+        /* [EDS#755] Below the threshold: the test passed. [EDS#827] Report it
+         * every period, not only after a failure, so every operation cycle is
+         * tested. Only testFailed clears: one read-modify-write under the DTC
+         * lock (dtc_database_update_status()), so a cycle start (routine
+         * 0xFF10) cannot slip between a read and the write and bring back an
+         * aged confirmedDTC. Refused while ControlDTCSetting is off. With
+         * the default ramp the temperature only rises, so a pass follows a
+         * failure only after -joint_fault=off on native_sim. */
+        s_last_dtc_ms = now_ms;
+        (void)dtc_database_update_status(JOINT_SIM_DTC_OVERTEMP, 0U,
+                                         (uint8_t)DTC_STATUS_TEST_FAILED);
     }
 }
 

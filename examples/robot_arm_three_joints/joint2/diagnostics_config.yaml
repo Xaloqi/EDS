@@ -291,6 +291,8 @@ dids:
 #   joint (0x01, latest) motor temperature and position at the most recent
 #                        failure (5 bytes)
 #   0x01  occurrence counter: testFailed 0->1 since the last clear (1 byte)
+#   0x02  aging counter (EDS#827): operation cycles since the DTC last failed,
+#         read live (1 byte, no pool byte); at 3 confirmedDTC clears
 #
 # On native_sim, -joint_fault_file (EDS#755) heals and re-sets the fault, so the
 # counter can be seen to count. Codegen prints the Kconfig pool sizes this
@@ -306,6 +308,24 @@ dtc_snapshots:
 dtc_extended_data:
   - record_number: "0x01"
     content: occurrence_counter
+  - record_number: "0x02"
+    content: aging_counter
+
+# =============================================================================
+# Operation cycles and aging [EDS#827]
+#
+# Core derives status bits 1, 4, 5 and 6 from the monitor's reports and settles
+# each operation cycle at its start: src/main.c starts one at boot, and routine
+# 0xFF10 starts the next (a robot's cycle is a mission, not a power cycle). A
+# confirmed 0xA00101 ages after 3 cycles in which the 100 ms monitor ran and
+# passed: confirmedDTC clears, testFailedSinceLastClear stays (the healed
+# state) until 0x14. Aging is this example's choice, not an ISO requirement;
+# the status bits follow ISO 14229-1:2026 Annex D. Needs
+# CONFIG_EDS_DTC_OPERATION_CYCLE=y (prj.conf).
+# =============================================================================
+
+dtc_settings:
+  operation_cycle: true
 
 # =============================================================================
 # DTCs
@@ -323,7 +343,8 @@ dtcs:
     description: "Axis 0 motor over-temperature (> 85 °C)"
     severity:    "immediate_display"
     snapshots:   [joint]
-    extended_data: ["0x01"]
+    extended_data: ["0x01", "0x02"]
+    aging_threshold: 3
 
   - code:        "0xA00201"
     description: "Axis 0 drive over-current (> rated peak)"
@@ -375,3 +396,14 @@ routines:
     min_session:    "extended"
     security_level: 1
     support:        ["start"]
+
+  - id:   "0xFF10"
+    name: "StartOperationCycle"
+    description: >
+      Start the next DTC operation cycle (EDS#827): the cycle that ends is
+      settled (pendingDTC, the aging counter of 0xA00101) and a new one opens.
+      NRC 0x22 while ControlDTCSetting is off (0x85 0x02).
+    min_session:    "extended"
+    security_level: 0
+    support:        ["start"]
+    source: app                      # body in src/main.c
