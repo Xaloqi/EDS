@@ -138,10 +138,18 @@ static dtc_entry_t *dtc_find_internal(uint32_t dtc_code)
 #define OC_LATCHED_BITS  ((uint8_t)(DTC_STATUS_TEST_FAILED_THIS_OPERATION_CYCLE | \
                                     DTC_STATUS_TEST_FAILED_SINCE_LAST_CLEAR))
 
-/* [EDS#827] Table index of an entry of s_dtc_table. */
-static uint16_t aging_index(const dtc_entry_t *entry)
+/* [EDS#827] Table index of dtc_code, or s_dtc_count if it is not
+ * registered. Caller holds the lock. */
+static uint16_t aging_index(uint32_t dtc_code)
 {
-    return (uint16_t)(entry - &s_dtc_table[0]);
+    uint16_t i;
+
+    for (i = (uint16_t)0U; i < s_dtc_count; i++) {
+        if (s_dtc_table[i].dtc_code == dtc_code) {
+            break;
+        }
+    }
+    return i;
 }
 
 /* [EDS#827] The status byte after a report: the application's bits from
@@ -333,7 +341,7 @@ static uds_status_t dtc_set_status_internal(uint32_t dtc_code, uint8_t status_by
             records_forget(dtc_code);
             dtc_data_store_clear_locked(dtc_code);   /* [EDS#388] §11.2.1 */
 #if EDS_DTC_OPERATION_CYCLE
-            s_aging_counter[aging_index(entry)] = 0U;   /* [EDS#827] §11.2.1 */
+            s_aging_counter[aging_index(dtc_code)] = 0U;   /* [EDS#827] §11.2.1 */
 #endif
         }
     }
@@ -538,7 +546,7 @@ uds_status_t dtc_database_operation_cycle_start(void)
 
 uds_status_t dtc_database_set_aging_threshold(uint32_t dtc_code, uint8_t threshold)
 {
-    const dtc_entry_t *entry;
+    uint16_t     idx;
     uds_status_t rc = UDS_STATUS_OK;
 
     if (!s_initialized) {
@@ -549,12 +557,10 @@ uds_status_t dtc_database_set_aging_threshold(uint32_t dtc_code, uint8_t thresho
     }
 
     dtc_db_lock();
-    entry = dtc_find_internal(dtc_code);
-    if (entry == NULL) {
+    idx = aging_index(dtc_code);
+    if (idx >= s_dtc_count) {
         rc = UDS_STATUS_ERR_DID_NOT_FOUND;
     } else {
-        uint16_t idx = aging_index(entry);
-
         if ((threshold != 0U) && (s_aging_threshold[idx] == 0U)) {
             uint16_t i;
             uint16_t with = (uint16_t)0U;
@@ -581,7 +587,8 @@ uds_status_t dtc_database_set_aging_threshold(uint32_t dtc_code, uint8_t thresho
 uds_status_t dtc_database_get_aging(uint32_t dtc_code, uint8_t *out_counter,
                                     uint8_t *out_threshold)
 {
-    const dtc_entry_t *entry;
+    uint16_t idx;
+    bool     found;
 
     if ((out_counter == NULL) || (out_threshold == NULL)) {
         return UDS_STATUS_ERR_NULL_PTR;
@@ -591,14 +598,15 @@ uds_status_t dtc_database_get_aging(uint32_t dtc_code, uint8_t *out_counter,
     }
 
     dtc_db_lock();
-    entry = dtc_find_internal(dtc_code);
-    if (entry != NULL) {
-        *out_counter   = s_aging_counter[aging_index(entry)];
-        *out_threshold = s_aging_threshold[aging_index(entry)];
+    idx   = aging_index(dtc_code);
+    found = (idx < s_dtc_count);
+    if (found) {
+        *out_counter   = s_aging_counter[idx];
+        *out_threshold = s_aging_threshold[idx];
     }
     dtc_db_unlock();
 
-    return (entry != NULL) ? UDS_STATUS_OK : UDS_STATUS_ERR_DID_NOT_FOUND;
+    return found ? UDS_STATUS_OK : UDS_STATUS_ERR_DID_NOT_FOUND;
 }
 
 uds_status_t dtc_database_get_aging_by_index(uint16_t index, uint32_t *out_dtc_code,
@@ -628,17 +636,17 @@ uds_status_t dtc_database_get_aging_by_index(uint16_t index, uint32_t *out_dtc_c
 
 uds_status_t dtc_database_restore_aging(uint32_t dtc_code, uint8_t counter)
 {
-    const dtc_entry_t *entry;
+    uint16_t idx;
+    bool     found;
 
     if (!s_initialized) {
         return UDS_STATUS_ERR_NOT_INITIALIZED;
     }
 
     dtc_db_lock();
-    entry = dtc_find_internal(dtc_code);
-    if (entry != NULL) {
-        uint16_t idx = aging_index(entry);
-
+    idx   = aging_index(dtc_code);
+    found = (idx < s_dtc_count);
+    if (found) {
         /* No threshold (any more): nothing to restore. A threshold lowered by
          * a firmware update: hold at it, so the next tested cycle ages. */
         s_aging_counter[idx] = (counter < s_aging_threshold[idx])
@@ -646,7 +654,7 @@ uds_status_t dtc_database_restore_aging(uint32_t dtc_code, uint8_t counter)
     }
     dtc_db_unlock();
 
-    return (entry != NULL) ? UDS_STATUS_OK : UDS_STATUS_ERR_DID_NOT_FOUND;
+    return found ? UDS_STATUS_OK : UDS_STATUS_ERR_DID_NOT_FOUND;
 }
 
 void dtc_database_note_mirror_loaded(void)

@@ -337,12 +337,13 @@ static uds_status_t aging_load(void)
             && (s_mirror_buf[0] == (uint8_t)NVM_STORE_DELETE_SENTINEL_BYTE)) {
         return UDS_STATUS_OK;   /* Cleared by erase_all() on this backend. */
     }
-    if ((bytes_read < (size_t)(DTC_MIRROR_HEADER_BYTES + DTC_MIRROR_CRC_BYTES))
+    if ((bytes_read < ((size_t)DTC_MIRROR_HEADER_BYTES + (size_t)DTC_MIRROR_CRC_BYTES))
             || (s_mirror_buf[0] != DTC_AGING_MAGIC_0) || (s_mirror_buf[1] != DTC_AGING_MAGIC_1)
             || (s_mirror_buf[2] != DTC_AGING_FORMAT_VERSION)) {
         return UDS_STATUS_ERR_NVM_DATA_CORRUPT;
     }
-    count = (uint16_t)(((uint16_t)s_mirror_buf[3] << 8U) | (uint16_t)s_mirror_buf[4]);
+    count  = (uint16_t)((uint16_t)s_mirror_buf[3] << 8U);
+    count |= (uint16_t)s_mirror_buf[4];
     if ((count > (uint16_t)DTC_AGING_MAX_DTCS)
             || (bytes_read != ((size_t)DTC_MIRROR_HEADER_BYTES
                                + ((size_t)count * (size_t)DTC_MIRROR_ENTRY_BYTES)

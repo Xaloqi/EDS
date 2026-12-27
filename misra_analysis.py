@@ -132,6 +132,10 @@ DEFINES: List[str] = [
     # stubs remain.
     "EDS_DTC_SNAPSHOT_POOL_BYTES=256",
     "EDS_DTC_EXTDATA_POOL_BYTES=64",
+    # [EDS#827] Analyse operation cycles and aging too: without the switch
+    # (the default) that code compiles out and only its inline stubs remain.
+    # The switch-off path is the code before EDS#827, unchanged.
+    "EDS_DTC_OPERATION_CYCLE=1",
     # EDS#572: cppcheck error lines now FAIL the gate. These stand in for
     # platform headers that are not on the analysis include path, so the DoIP
     # transports are analysed completely instead of "misra checking is
