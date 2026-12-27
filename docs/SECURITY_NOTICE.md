@@ -227,10 +227,16 @@ ISO 14229-1's `requiredTimeDelay` mechanism. This section documents the
 actual implemented semantics (`core/uds_security.c`, `core/uds_security.h`)
 so you can decide whether the defaults fit your product before shipping.
 
-| Parameter | Default | Configurable via |
+| Parameter | Default | Where it is set |
 |---|---|---|
-| Max consecutive failed attempts before lockout | 3 | `uds_security_cfg_t.max_attempts` (`UDS_SECURITY_MAX_ATTEMPTS` if left at 0) |
-| Lockout duration | 10,000 ms (10 s) | `uds_security_cfg_t.lockout_ms` (`UDS_SECURITY_LOCKOUT_MS` if left at 0) |
+| Max consecutive failed attempts before lockout | 3 | `GEN_SAFETY_MAX_SA_ATTEMPTS` in the generated `safety_config.h`, passed to `uds_security_cfg_t.max_attempts` (`UDS_SECURITY_MAX_ATTEMPTS` if that is 0) |
+| Lockout duration | 10,000 ms (10 s) | `GEN_SAFETY_SA_LOCKOUT_MS` in the generated `safety_config.h`, passed to `uds_security_cfg_t.lockout_ms` (`UDS_SECURITY_LOCKOUT_MS` if that is 0) |
+
+**Neither value is set from `diagnostics_config.yaml`, and neither is a Kconfig
+option.** Both are constants in the EDS-toolchain template
+`tools/templates/safety_config.h.j2`, so every generated `safety_config.h` has
+3 and 10000. To use other values, change the template or the generated file
+(which the next codegen run overwrites).
 
 **The lockout duration is flat, not progressive.** Every time the counter
 reaches `max_attempts`, the *same* configured duration applies — there is no

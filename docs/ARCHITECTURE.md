@@ -64,7 +64,7 @@ any safety path. Initialization guards (initialized flags) on all context struct
                            ▼
 +----------------------------------------------------------+
 |                     UDS Server                           |
-|   Service dispatcher — 19 SIDs                           |
+|   Service dispatcher — 20 SIDs                           |
 |   Session manager (default / extended / programming)     |
 |   Security manager (AES-128-CMAC, levels 1–N)            |
 +----------------------------------------------------------+
@@ -211,12 +211,12 @@ embedded-diagnostics-suite/
 │   │   └── useConfiguratorStore.ts # YAML config state + export/import
 │   └── server/bridge.py           # WebSocket bridge: ECU ↔ GUI + codegen runner
 │
-├── examples/                    # 12 example ECUs total
+├── examples/                    # 16 example ECUs total
 │   ├── basic_ecu/              # Minimal reference ECU (start here)
 │   ├── bms_ecu/                # Battery Management System
 │   ├── motor_controller_ecu/   # Motor controller with speed/torque DIDs
 │   ├── ardep_ecu/              # ARDEP reference platform with DFU
-│   └── ...                     # + 8 more (DoIP, FreeRTOS, SafeBoot, sensor, robot variants)
+│   └── ...                     # + 12 more (DoIP, FreeRTOS, SafeBoot, sensor, robot, CAN FD variants)
 │
 ├── tests/
 │   ├── unit_runnable/          # Canonical Unity unit tests (79 modules)
@@ -246,7 +246,7 @@ Python test layout and how to run them.
 The central entry point for all UDS requests. Receives a parsed UDS PDU from the ISO-TP layer,
 looks up the SID in the dispatch table, and calls the corresponding service handler.
 
-**19 implemented service handlers:**
+**20 implemented service handlers** (0x29 only with `CONFIG_EDS_AUTH`):
 
 | SID  | Service |
 |------|---------|
@@ -258,6 +258,7 @@ looks up the SID in the dispatch table, and calls the corresponding service hand
 | 0x23 | ReadMemoryByAddress |
 | 0x27 | SecurityAccess |
 | 0x28 | CommunicationControl |
+| 0x29 | Authentication (opt-in, `CONFIG_EDS_AUTH`) |
 | 0x2A | ReadDataByPeriodicIdentifier |
 | 0x2E | WriteDataByIdentifier |
 | 0x2F | InputOutputControlByIdentifier |

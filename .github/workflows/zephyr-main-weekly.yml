@@ -11,7 +11,7 @@
 # Two Zephyr refs, one leg each: `main` (watched, not supported) and the latest release, which
 # docs/ and the version policy call "checked by CI" (EDS#408 batch; xaloqi-knowledge
 # products/eds-zephyr-version-policy.md). When Zephyr tags a new stable release, change the
-# release entry (`v4.5.0`) of both `matrix.zrev` lists below. Each leg has its own tracking issue ("EDS breaks against Zephyr
+# release entry (`v4.5.1`) of both `matrix.zrev` lists below. Each leg has its own tracking issue ("EDS breaks against Zephyr
 # <ref>"), so a break that only `main` has does not hide behind the release leg, or the reverse.
 #
 # Pass = every row of .github/zephyr-main/builds.tsv has a PASS line, plus the deprecation sweep
@@ -60,7 +60,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        zrev: ${{ fromJSON(inputs.zephyr_rev && format('["{0}"]', inputs.zephyr_rev) || '["main","v4.5.0"]') }}
+        zrev: ${{ fromJSON(inputs.zephyr_rev && format('["{0}"]', inputs.zephyr_rev) || '["main","v4.5.1"]') }}
     env:
       ZREV: ${{ matrix.zrev }}
     concurrency:
@@ -138,7 +138,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        zrev: ${{ fromJSON(inputs.zephyr_rev && format('["{0}"]', inputs.zephyr_rev) || '["main","v4.5.0"]') }}
+        zrev: ${{ fromJSON(inputs.zephyr_rev && format('["{0}"]', inputs.zephyr_rev) || '["main","v4.5.1"]') }}
     permissions:
       contents: read
       issues: write
