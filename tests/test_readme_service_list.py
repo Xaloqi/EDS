@@ -79,3 +79,14 @@ def test_architecture_sketch_service_count_agrees():
     found = [int(c) for c in re.findall(r"\b(\d+) service handlers\b", README)]
     assert found, "README no longer states 'N service handlers' (architecture sketch); update this test"
     assert all(c == n for c in found), f"README service counts {found}; core/uds_services/ has {n}"
+
+
+def test_readme_example_count_matches_examples_dir():
+    """README states how many ECU examples ship; an ECU example has a diagnostics_config.yaml."""
+    n = len(list((ROOT / "examples").glob("*/diagnostics_config.yaml")))
+    found = [int(c) for c in re.findall(r"\*\*ECU examples\*\* \| (\d+) in `examples/`", README)]
+    found += [int(c) for c in re.findall(r"ardep\\_ecu \((\d+)\)", README)]
+    assert len(found) == 2, "README no longer states the example count in both places; update this test"
+    assert all(c == n for c in found), f"README example counts {found}; examples/ has {n} ECU examples"
+    for d in (ROOT / "examples").glob("*/diagnostics_config.yaml"):
+        assert d.parent.name.replace("_", "\\_") in README, f"README does not name examples/{d.parent.name}"

@@ -68,7 +68,7 @@ re-run `pytest --collect-only -q` and `pytest -rs` locally for the current numbe
 ### Canonical whole-suite floors (`run_python_tests.sh`, ADR-005 rule 3)
 
 The table above covers one example (`basic_ecu`) in isolation. `run_python_tests.sh`
-is the canonical entrypoint for the *whole* Python suite — `tests/` plus all 12
+is the canonical entrypoint for the *whole* Python suite — `tests/` plus all 14
 `examples/*/generated/tests` directories — and every suite it runs (except `tests/`)
 now declares a **floor**: the minimum number of cases it must execute to report
 PASS instead of BLOCKED (ADR-005 rule 3). Floors are profile-aware, selected
@@ -155,7 +155,7 @@ The test suite verifies:
   compile-only verification in CI — build, link, verify ELF/HEX output;
   never booted or run there, per §14's HiL item). `nucleo_h753zi` separately
   got a one-time, non-continuous hardware WCET measurement campaign
-  ([`docs/PERFORMANCE.md`](PERFORMANCE.md)), covering 2 of 12 examples —
+  ([`docs/PERFORMANCE.md`](PERFORMANCE.md)), covering 2 of 16 examples —
   real evidence, but not "integration" testing in the sense this line means
   for the first two targets
 - Correct CANoe CAPL test generation from YAML (all three `.can.j2` templates)
@@ -183,7 +183,7 @@ Integration Tests (Python ISO-TP/UDS simulation)
 Harness Tests (68 — GCC build + run on host)
               │
               ▼
-Unit Tests (78 modules — Unity on host)
+Unit Tests (79 modules — Unity on host)
 ```
 
 Each layer depends on the layer below it passing. CI runs all layers in sequence.

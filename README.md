@@ -224,7 +224,7 @@ Start from [`examples/basic_ecu/CMakeLists.txt`](examples/basic_ecu/CMakeLists.t
 | **SOVD CDA** *(deprecated, use `--description`)* | `--sovd` flag: YAML → `sovd_cda.json` — DIDs, DTCs, routines, transport, all 19 services · SOVD-inspired field names, not a conformant ASAM SOVD / ISO 17978-3 capability description · DoIP ECUs include `logicalAddress` and `port` |
 | **VS Code extension** | Inline YAML validation · hover docs · one-click codegen · auto-run on save · status bar indicator |
 | **MCP server** | `tools/mcp_server.py` — exposes `generate_did_config`, `run_codegen`, `validate_asil_b`, `explain_uds_error` to Claude, Cursor, and any MCP host. Included with Developer and Professional licenses. |
-| **ECU examples** | 15 in `examples/`: basic · basic\_doip · basic\_freertos · basic\_doip\_freertos · basic\_cda\_demo · CAN FD · BMS · motor controller · ARDEP · sensor · sensor\_freertos · safeboot · safeboot\_freertos · robot joint · vehicle state — 5–35 DIDs each, Zephyr and FreeRTOS |
+| **ECU examples** | 16 in `examples/`: basic · basic\_doip · basic\_freertos · basic\_doip\_freertos · basic\_cda\_demo · CAN FD · dual transport (CAN + DoIP) · BMS · motor controller · ARDEP · sensor · sensor\_freertos · safeboot · safeboot\_freertos · robot joint · vehicle state — 5–35 DIDs each, Zephyr and FreeRTOS |
 | **Wireshark dissector** | `extras/wireshark/eds.lua` — UDS service names · NRC descriptions · ISO-TP frame types · DoIP payload decode · load in 3 steps |
 | **CI pipeline** | GitHub Actions — unit tests · integration tests · Zephyr builds (native_sim + STM32) · FreeRTOS ARM · MISRA analysis · DoIP integration · SOVD CDA · full robustness campaign |
 
@@ -503,7 +503,7 @@ at all is refused before this chain, by the service access table (NRC 0x7F or
 | `platform/` | Platform abstraction layer — `platform/zephyr/` (Zephyr HAL) · `platform/freertos/` (FreeRTOS HAL) · `platform_api.h` (shared interface) |
 | `tools/` | `codegen.py`, `testgen.py`, 18 Jinja2 templates |
 | `ide/vscode-extension/` | YAML validation, hover docs, Run Codegen command *(Developer/Professional tier)* |
-| `examples/` | basic\_ecu · basic\_ecu\_doip · basic\_ecu\_freertos · basic\_ecu\_doip\_freertos · basic\_ecu\_cda\_demo · sensor\_ecu · sensor\_ecu\_freertos · safeboot\_ecu · safeboot\_freertos\_ecu · robot\_joint\_controller\_ecu · canfd\_ecu · vehicle\_state\_ecu · bms\_ecu · motor\_controller\_ecu · ardep\_ecu (15) · each with its own `generated/` subfolder |
+| `examples/` | basic\_ecu · basic\_ecu\_doip · basic\_ecu\_freertos · basic\_ecu\_doip\_freertos · basic\_ecu\_cda\_demo · sensor\_ecu · sensor\_ecu\_freertos · safeboot\_ecu · safeboot\_freertos\_ecu · robot\_joint\_controller\_ecu · canfd\_ecu · vehicle\_state\_ecu · bms\_ecu · motor\_controller\_ecu · dual\_transport\_ecu · ardep\_ecu (16) · each with its own `generated/` subfolder |
 | `gui/` | React/TypeScript configurator + live dashboard *(Developer/Professional tier)* |
 | `tests/` | 79 Unity unit tests, harness, Python integration tests |
 

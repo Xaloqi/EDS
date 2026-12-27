@@ -211,12 +211,12 @@ embedded-diagnostics-suite/
 │   │   └── useConfiguratorStore.ts # YAML config state + export/import
 │   └── server/bridge.py           # WebSocket bridge: ECU ↔ GUI + codegen runner
 │
-├── examples/                    # 12 example ECUs total
+├── examples/                    # 16 example ECUs total
 │   ├── basic_ecu/              # Minimal reference ECU (start here)
 │   ├── bms_ecu/                # Battery Management System
 │   ├── motor_controller_ecu/   # Motor controller with speed/torque DIDs
 │   ├── ardep_ecu/              # ARDEP reference platform with DFU
-│   └── ...                     # + 8 more (DoIP, FreeRTOS, SafeBoot, sensor, robot variants)
+│   └── ...                     # + 12 more (DoIP, FreeRTOS, SafeBoot, sensor, robot, CAN FD variants)
 │
 ├── tests/
 │   ├── unit_runnable/          # Canonical Unity unit tests (79 modules)

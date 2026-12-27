@@ -14,7 +14,7 @@
 #   is a self-contained pytest project: its own committed pytest.ini (its
 #   own rootdir) and its own conftest.py declaring
 #   `pytest_plugins = ["conftest_firmware"]`, which pytest only allows in a
-#   conftest.py sitting at that session's rootdir. Walking all 12 example
+#   conftest.py sitting at that session's rootdir. Walking all 14 example
 #   trees plus tests/ in one shared session breaks that. Those generated/
 #   files are produced by tools/testgen.py (a commercial, gitignored
 #   deliverable — CLAUDE.md/#67) and must never be hand-edited, so this
