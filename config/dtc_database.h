@@ -53,13 +53,56 @@ extern "C" {
  */
 #define DTC_STATUS_INIT_AND_CLEARED                     (0x50U)
 
+/* --------------------------------------------------------------------------
+ * [EDS#827] Operation cycles and aging (build switch)
+ *
+ * EDS_DTC_OPERATION_CYCLE (Kconfig CONFIG_EDS_DTC_OPERATION_CYCLE, default
+ * off; codegen prints it for a YAML with dtc_settings.operation_cycle: true).
+ * Off: the application writes the whole status byte, as before, and the
+ * three operation-cycle functions below are inline stubs (no code, no RAM).
+ * On:
+ *   - core owns bits 1, 4, 5 and 6 and derives them from each report
+ *     (dtc_database_set_status() / dtc_database_update_status()): a report
+ *     clears bits 4 and 6; a report with bit 0 set also sets bits 1 and 5;
+ *     bit 1 then stays set until the next cycle start, and bit 5 until a
+ *     clear, whatever the application writes (ISO 14229-1:2026 Annex D.2,
+ *     Tables D.3, D.6, D.7, D.8);
+ *   - the application keeps bits 0, 2, 3 (confirmation) and 7, the fault
+ *     detection counter and the permanent flag;
+ *   - dtc_database_operation_cycle_start() settles the cycle that ended
+ *     (pendingDTC, aging) and starts the next one.
+ * -------------------------------------------------------------------------- */
+#if !defined(EDS_DTC_OPERATION_CYCLE) && defined(CONFIG_EDS_DTC_OPERATION_CYCLE)
+#define EDS_DTC_OPERATION_CYCLE  (1)
+#endif
+#ifndef EDS_DTC_OPERATION_CYCLE
+#define EDS_DTC_OPERATION_CYCLE  (0)
+#endif
+
+/** [EDS#827] Most DTCs with an aging threshold: the NVM_KEY_DTC_AGING record
+ *  (dtc_mirror.h) holds 9 + 4 x 125 = 509 bytes, within NVM_MAX_RECORD_BYTES. */
+#define DTC_AGING_MAX_DTCS  (125U)
+
+/** [EDS#827] Largest aging threshold in operation cycles (0 = never ages). */
+#define DTC_AGING_THRESHOLD_MAX  (254U)
+
 /** [EDS#632] Status bits whose change on the monitor path
  *  (dtc_database_set_status()) makes the DTC mirror write NVM within its
  *  bounded delay (DTC_MIRROR_FLUSH_INTERVAL_MS, dtc_mirror.h). Both bits
  *  are kept in long-term memory and, set by a conforming monitor, change
- *  only on a new fault or a clear, so they bound the write rate. */
+ *  only on a new fault or a clear, so they bound the write rate.
+ *  [EDS#827] With operation cycles on, also testFailedThisOperationCycle:
+ *  a failure in a cycle must survive a power cut, or the DTC would age one
+ *  cycle early. On the monitor path that bit only rises (core holds it until
+ *  the cycle start), so it adds at most one write per DTC per cycle. */
+#if EDS_DTC_OPERATION_CYCLE
+#define DTC_PERSIST_TRIGGER_MASK  (DTC_STATUS_CONFIRMED_DTC | \
+                                   DTC_STATUS_TEST_FAILED_SINCE_LAST_CLEAR | \
+                                   DTC_STATUS_TEST_FAILED_THIS_OPERATION_CYCLE)
+#else
 #define DTC_PERSIST_TRIGGER_MASK  (DTC_STATUS_CONFIRMED_DTC | \
                                    DTC_STATUS_TEST_FAILED_SINCE_LAST_CLEAR)
+#endif
 
 /* --------------------------------------------------------------------------
  * DTC descriptor record
@@ -164,6 +207,9 @@ uds_status_t dtc_database_get_entry(uint32_t dtc_code, dtc_entry_t *out);
  * records also captures them (config/dtc_data_store.h): the snapshot DIDs'
  * read_cb and the extended-data callback run in the caller's thread, before
  * the DTC lock is taken.
+ * [EDS#827] With EDS_DTC_OPERATION_CYCLE, bits 1, 4, 5 and 6 of status_byte
+ * are ignored: core derives them (see EDS_DTC_OPERATION_CYCLE above), and the
+ * call is dtc_database_update_status(dtc_code, status_byte, 0xFF).
  *
  * @param[in] dtc_code    24-bit DTC code to update.
  * @param[in] status_byte New status byte value (ISO 14229-1:2026 Annex D.2).
@@ -373,6 +419,124 @@ uds_status_t dtc_database_get_record(dtc_record_t which, uint32_t *out_dtc_code)
  *         empty) or UDS_STATUS_ERR_NOT_INITIALIZED.
  */
 uds_status_t dtc_database_restore_record(dtc_record_t which, uint32_t dtc_code);
+
+/* --------------------------------------------------------------------------
+ * [EDS#827] Operation cycles and aging (see EDS_DTC_OPERATION_CYCLE above)
+ * -------------------------------------------------------------------------- */
+
+#if EDS_DTC_OPERATION_CYCLE
+
+/**
+ * @brief Start an operation cycle: settle the one that ended, open the next.
+ *
+ * The application decides what a cycle is (power-up to power-down, ignition
+ * on to off, a robot mission) and calls this when one starts. For a power-up
+ * cycle, call it once after uds_stack_init(). There is no end call: the start
+ * of a cycle is also the end of the previous one (ISO 14229-1:2026 D.2.1).
+ *
+ * In one critical section, for each DTC, from its status at the call:
+ *   1. pendingDTC (bit 2) clears if the test completed (bit 6 = 0) and did
+ *      not fail (bit 1 = 0) in the cycle that ended (Table D.4);
+ *   2. for a DTC with an aging threshold: a failure in that cycle (bit 1 or
+ *      bit 0 set) resets the counter to 0; otherwise, while confirmedDTC
+ *      (bit 3) is set, a tested cycle steps it by 1, and at the threshold
+ *      bit 3 clears and the counter holds there until the next failure or a
+ *      clear; an untested cycle leaves it;
+ *   3. bit 1 clears and bit 6 sets.
+ * Bits 0, 5 and 7, the fault detection counter, the permanent flag and the
+ * first/most recent records are not changed (an aged DTC keeps them,
+ * §11.3.1.13). A change of bit 1, bit 3 or a counter is written to NVM by
+ * the mirror's next deferred flush (dtc_mirror.h).
+ *
+ * @return UDS_STATUS_OK.
+ * @return UDS_STATUS_ERR_NOT_INITIALIZED before dtc_database_init(), or
+ *         before dtc_mirror_load() has run (the restored counters would be
+ *         stepped over).
+ * @return UDS_STATUS_ERR_CONDITIONS_NOT_MET while ControlDTCSetting is off
+ *         (Annex D.2.1: no status transition); nothing changes, and the
+ *         ended cycle's results carry into the next one.
+ */
+uds_status_t dtc_database_operation_cycle_start(void);
+
+/**
+ * @brief Change some status bits of a DTC in one critical section.
+ *
+ * new = (old & ~clear_mask) | set_mask, then core's bits are derived as for
+ * dtc_database_set_status(), which is the same call with clear_mask 0xFF.
+ * Use it for "test passed again" (clear bit 0) instead of get_entry() +
+ * set_status(): a cycle start between those two calls would be undone by
+ * the stale byte. Gated on ControlDTCSetting, records and capture as
+ * dtc_database_set_status().
+ *
+ * @return As dtc_database_set_status().
+ */
+uds_status_t dtc_database_update_status(uint32_t dtc_code, uint8_t set_mask,
+                                        uint8_t clear_mask);
+
+/**
+ * @brief Set a DTC's aging threshold, in operation cycles.
+ *
+ * Called by the generated uds_init.c after the DTCs are registered and before
+ * dtc_mirror_load(), from the YAML's aging_threshold.
+ *
+ * @param[in] threshold  1..DTC_AGING_THRESHOLD_MAX; 0 = never ages (the
+ *                       default). Changing it resets the DTC's counter.
+ * @return UDS_STATUS_OK, UDS_STATUS_ERR_NOT_INITIALIZED,
+ *         UDS_STATUS_ERR_DID_NOT_FOUND (not registered),
+ *         UDS_STATUS_ERR_INVALID_PARAM (above the maximum) or
+ *         UDS_STATUS_ERR_BUFFER_OVERFLOW (DTC_AGING_MAX_DTCS already have one).
+ */
+uds_status_t dtc_database_set_aging_threshold(uint32_t dtc_code, uint8_t threshold);
+
+/**
+ * @brief Read a DTC's aging counter (and threshold).
+ * @return UDS_STATUS_OK, UDS_STATUS_ERR_NULL_PTR, UDS_STATUS_ERR_NOT_INITIALIZED
+ *         or UDS_STATUS_ERR_DID_NOT_FOUND.
+ */
+uds_status_t dtc_database_get_aging(uint32_t dtc_code, uint8_t *out_counter,
+                                    uint8_t *out_threshold);
+
+/**
+ * @brief For config/dtc_mirror.c: the aging counter of the DTC at index, for
+ *        the NVM_KEY_DTC_AGING record.
+ * @return UDS_STATUS_OK with *out_threshold 0 for a DTC that does not age,
+ *         UDS_STATUS_ERR_DID_NOT_FOUND past the last DTC, or
+ *         UDS_STATUS_ERR_NULL_PTR / UDS_STATUS_ERR_NOT_INITIALIZED.
+ */
+uds_status_t dtc_database_get_aging_by_index(uint16_t index, uint32_t *out_dtc_code,
+                                             uint8_t *out_counter, uint8_t *out_threshold);
+
+/**
+ * @brief For dtc_mirror_load() only: restore one counter (boot). Ignored for
+ *        a DTC without a threshold; held at the threshold.
+ */
+uds_status_t dtc_database_restore_aging(uint32_t dtc_code, uint8_t counter);
+
+/** @brief For dtc_mirror_load() only: the restore has run (whatever it found),
+ *         so dtc_database_operation_cycle_start() may now step the counters. */
+void dtc_database_note_mirror_loaded(void);
+
+#else /* !EDS_DTC_OPERATION_CYCLE: no operation cycles in this build */
+
+static inline uds_status_t dtc_database_operation_cycle_start(void)
+{
+    return UDS_STATUS_ERR_SERVICE_NOT_SUPPORTED;
+}
+static inline uds_status_t dtc_database_update_status(uint32_t dtc_code, uint8_t set_mask,
+                                                      uint8_t clear_mask)
+{
+    (void)dtc_code; (void)set_mask; (void)clear_mask;
+    return UDS_STATUS_ERR_SERVICE_NOT_SUPPORTED;
+}
+/* 0 (never ages) is what this build does; any other value is refused. */
+static inline uds_status_t dtc_database_set_aging_threshold(uint32_t dtc_code,
+                                                            uint8_t threshold)
+{
+    (void)dtc_code;
+    return (threshold == 0U) ? UDS_STATUS_OK : UDS_STATUS_ERR_INVALID_PARAM;
+}
+
+#endif /* EDS_DTC_OPERATION_CYCLE */
 
 /* --------------------------------------------------------------------------
  * [EDS#354] Optional lock callbacks

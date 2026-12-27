@@ -529,6 +529,20 @@ config EDS_DTC_CAPTURE_MAX_BYTES
 	  stack for it. A layout that needs more for one DTC is refused.
 	  Used only when a pool is configured. [EDS#388]
 
+config EDS_DTC_OPERATION_CYCLE
+	bool "DTC operation cycles and aging"
+	default n
+	help
+	  Core derives status bits 1, 4, 5 and 6 from each DTC report and
+	  dtc_database_operation_cycle_start() settles pendingDTC, steps the
+	  aging counters and restarts bits 1 and 6 (ISO 14229-1:2026 Annex
+	  D.2). Per-DTC aging thresholds come from the YAML (aging_threshold);
+	  the counters persist under NVM_KEY_DTC_AGING. Codegen prints this
+	  for a YAML with dtc_settings.operation_cycle: true. Off (the
+	  default): the application writes the whole status byte, as before,
+	  and the build is unchanged. RAM when on: 2 bytes per DTC
+	  (UDS_MAX_DTC_COUNT). [EDS#827]
+
 config EDS_FINGERPRINT_MAX_BYTES
 	int "Largest programming fingerprint (bytes)"
 	default 32

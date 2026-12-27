@@ -69,6 +69,15 @@ static uint32_t s_records[DTC_RECORD_COUNT];
  * changed on the monitor path) and has not written yet. Under the lock. */
 static bool s_unsaved = false;
 
+#if EDS_DTC_OPERATION_CYCLE
+/* [EDS#827] Per DTC, by table index: aging counter and threshold (0 = never
+ * ages). Under the lock. */
+static uint8_t s_aging_counter[UDS_MAX_DTC_COUNT];
+static uint8_t s_aging_threshold[UDS_MAX_DTC_COUNT];
+/* [EDS#827] dtc_mirror_load() has run: a cycle start may step the counters. */
+static bool s_mirror_loaded = false;
+#endif
+
 static dtc_database_lock_cb_t   s_dtc_lock_cb   = NULL;
 static dtc_database_unlock_cb_t s_dtc_unlock_cb = NULL;
 
@@ -118,6 +127,38 @@ static dtc_entry_t *dtc_find_internal(uint32_t dtc_code)
     return NULL;
 }
 
+#if EDS_DTC_OPERATION_CYCLE
+/* [EDS#827] Bits core owns with operation cycles on. */
+#define OC_CORE_BITS  ((uint8_t)(DTC_STATUS_TEST_FAILED_THIS_OPERATION_CYCLE | \
+                                 DTC_STATUS_TEST_NOT_COMPLETED_SINCE_LAST_CLEAR | \
+                                 DTC_STATUS_TEST_FAILED_SINCE_LAST_CLEAR | \
+                                 DTC_STATUS_TEST_NOT_COMPLETED_THIS_OP_CYCLE))
+
+/* [EDS#827] Bits a report keeps once set (until a cycle start / a clear). */
+#define OC_LATCHED_BITS  ((uint8_t)(DTC_STATUS_TEST_FAILED_THIS_OPERATION_CYCLE | \
+                                    DTC_STATUS_TEST_FAILED_SINCE_LAST_CLEAR))
+
+/* [EDS#827] Table index of an entry of s_dtc_table. */
+static uint16_t aging_index(const dtc_entry_t *entry)
+{
+    return (uint16_t)(entry - &s_dtc_table[0]);
+}
+
+/* [EDS#827] The status byte after a report: the application's bits from
+ * app_status; bits 4 and 6 cleared (a test result came in, Tables D.6/D.8);
+ * bits 1 and 5 kept from old_status and set by a failure (Tables D.3/D.7). */
+static uint8_t oc_derive(uint8_t old_status, uint8_t app_status)
+{
+    uint8_t out = (uint8_t)(app_status & (uint8_t)(~OC_CORE_BITS));
+
+    out |= (uint8_t)(old_status & OC_LATCHED_BITS);
+    if ((app_status & (uint8_t)DTC_STATUS_TEST_FAILED) != 0U) {
+        out |= OC_LATCHED_BITS;
+    }
+    return out;
+}
+#endif /* EDS_DTC_OPERATION_CYCLE */
+
 /* =============================================================================
  * Public API implementations
  * ============================================================================= */
@@ -142,6 +183,11 @@ uds_status_t dtc_database_init(void)
     s_functional_group     = 0U;
     s_functional_group_set = false;
     s_unsaved     = false;
+#if EDS_DTC_OPERATION_CYCLE
+    (void)memset(s_aging_counter, 0, sizeof(s_aging_counter));
+    (void)memset(s_aging_threshold, 0, sizeof(s_aging_threshold));
+    s_mirror_loaded = false;
+#endif
     s_initialized = true;
 
     return UDS_STATUS_OK;
@@ -286,6 +332,9 @@ static uds_status_t dtc_set_status_internal(uint32_t dtc_code, uint8_t status_by
             entry->fault_detection_counter = (uint8_t)0U;
             records_forget(dtc_code);
             dtc_data_store_clear_locked(dtc_code);   /* [EDS#388] §11.2.1 */
+#if EDS_DTC_OPERATION_CYCLE
+            s_aging_counter[aging_index(entry)] = 0U;   /* [EDS#827] §11.2.1 */
+#endif
         }
     }
     dtc_db_unlock();
@@ -315,6 +364,7 @@ static bool capture_due(uint32_t dtc_code, uint8_t status_byte)
     return due;
 }
 
+#if !EDS_DTC_OPERATION_CYCLE   /* [EDS#827] with cycles on: oc_monitor_write() */
 /* [EDS#388] Monitor path with a capture: cap was filled without the lock;
  * status and records are written in one critical section, and only if the
  * 0 -> 1 edge still holds (another thread may have set testFailed since). */
@@ -343,7 +393,269 @@ static uds_status_t set_status_with_capture(uint32_t dtc_code, uint8_t status_by
 
     return (entry != NULL) ? UDS_STATUS_OK : UDS_STATUS_ERR_DID_NOT_FOUND;
 }
+#endif /* !EDS_DTC_OPERATION_CYCLE */
 #endif /* EDS_DTC_DATA_STORE_ENABLED */
+
+#if EDS_DTC_OPERATION_CYCLE
+/* [EDS#827] The monitor path with operation cycles on, for set_status()
+ * (clear_mask 0xFF) and update_status(): read, modify, derive and write the
+ * status in one critical section. A capture [EDS#388] is filled first,
+ * without the lock, and committed only if testFailed still rises. The
+ * caller has checked ControlDTCSetting. */
+static uds_status_t oc_monitor_write(uint32_t dtc_code, uint8_t set_mask,
+                                     uint8_t clear_mask)
+{
+    dtc_entry_t *entry;
+#if EDS_DTC_DATA_STORE_ENABLED
+    dtc_data_capture_t cap;
+    bool captured = false;
+#endif
+
+    if (!s_initialized) {
+        return UDS_STATUS_ERR_NOT_INITIALIZED;
+    }
+#if EDS_DTC_DATA_STORE_ENABLED
+    if (capture_due(dtc_code, set_mask)) {
+        dtc_data_store_capture(dtc_code, &cap);
+        captured = true;
+    }
+#endif
+
+    dtc_db_lock();
+    entry = dtc_find_internal(dtc_code);
+    if (entry != NULL) {
+        uint8_t old_status = entry->status_byte;
+        uint8_t new_status = oc_derive(old_status,
+            (uint8_t)((uint8_t)(old_status & (uint8_t)(~clear_mask)) | set_mask));
+
+        records_note_transition(dtc_code, old_status, new_status);
+        if (((uint8_t)(old_status ^ new_status) &
+             (uint8_t)DTC_PERSIST_TRIGGER_MASK) != (uint8_t)0U) {
+            s_unsaved = true;
+        }
+        entry->status_byte = new_status;
+#if EDS_DTC_DATA_STORE_ENABLED
+        if (captured && ((old_status & (uint8_t)DTC_STATUS_TEST_FAILED) == 0U)
+                && ((new_status & (uint8_t)DTC_STATUS_TEST_FAILED) != 0U)) {
+            dtc_data_store_commit_locked(dtc_code, &cap);
+            s_unsaved = true;   /* the records are written with the mirror */
+        }
+#endif
+    }
+    dtc_db_unlock();
+
+    return (entry != NULL) ? UDS_STATUS_OK : UDS_STATUS_ERR_DID_NOT_FOUND;
+}
+
+uds_status_t dtc_database_update_status(uint32_t dtc_code, uint8_t set_mask,
+                                        uint8_t clear_mask)
+{
+    if (!uds_comm_control_dtc_setting_is_on()) {
+        return UDS_STATUS_ERR_CONDITIONS_NOT_MET;   /* [EDS#448] */
+    }
+    return oc_monitor_write(dtc_code, set_mask, clear_mask);
+}
+
+/* [EDS#827] Settle one DTC at a cycle start (see the header, steps 1-3).
+ * Caller holds the lock. Returns true if NVM must be written. */
+static bool oc_cycle_settle_locked(uint16_t idx)
+{
+    uint8_t  status    = s_dtc_table[idx].status_byte;
+    uint8_t  threshold = s_aging_threshold[idx];
+    uint8_t  counter   = s_aging_counter[idx];
+    bool     tested    = ((status & (uint8_t)DTC_STATUS_TEST_NOT_COMPLETED_THIS_OP_CYCLE) == 0U);
+    bool     failed    = ((status & (uint8_t)(DTC_STATUS_TEST_FAILED_THIS_OPERATION_CYCLE |
+                                              DTC_STATUS_TEST_FAILED)) != 0U);
+    uint8_t  new_status = status;
+    bool     persist;
+
+    /* 1. pendingDTC: a completed test that did not fail (Table D.4, Fig. D.3). */
+    if (tested && ((status & (uint8_t)DTC_STATUS_TEST_FAILED_THIS_OPERATION_CYCLE) == 0U)) {
+        new_status &= (uint8_t)(~(uint8_t)DTC_STATUS_PENDING_DTC);
+    }
+
+    /* 2. Aging (D.7, Fig. D.11; §11.3.1.1): counts tested, passed cycles
+     *    since the last failure, only while confirmed; holds at the threshold. */
+    if (threshold != 0U) {
+        if (failed) {
+            counter = 0U;
+        } else if (tested && ((status & (uint8_t)DTC_STATUS_CONFIRMED_DTC) != 0U)) {
+            if (counter < threshold) {
+                counter++;
+            }
+            if (counter >= threshold) {
+                counter = threshold;
+                new_status &= (uint8_t)(~(uint8_t)DTC_STATUS_CONFIRMED_DTC);
+            }
+        } else {
+            /* Untested, or not confirmed: the counter stays. */
+        }
+    }
+
+    /* 3. Restart: bit 1 to 0, bit 6 to 1 (Tables D.3, D.8). */
+    new_status &= (uint8_t)(~(uint8_t)DTC_STATUS_TEST_FAILED_THIS_OPERATION_CYCLE);
+    new_status |= (uint8_t)DTC_STATUS_TEST_NOT_COMPLETED_THIS_OP_CYCLE;
+
+    persist = (counter != s_aging_counter[idx])
+           || (((uint8_t)(status ^ new_status) &
+                (uint8_t)(DTC_STATUS_CONFIRMED_DTC |
+                          DTC_STATUS_TEST_FAILED_THIS_OPERATION_CYCLE)) != 0U);
+    s_aging_counter[idx]          = counter;
+    s_dtc_table[idx].status_byte  = new_status;
+    return persist;
+}
+
+uds_status_t dtc_database_operation_cycle_start(void)
+{
+    uint16_t i;
+    bool     persist = false;
+
+    if (!s_initialized) {
+        return UDS_STATUS_ERR_NOT_INITIALIZED;
+    }
+    /* Annex D.2.1: no status transition while ControlDTCSetting is off. */
+    if (!uds_comm_control_dtc_setting_is_on()) {
+        return UDS_STATUS_ERR_CONDITIONS_NOT_MET;
+    }
+
+    dtc_db_lock();
+    if (!s_mirror_loaded) {
+        dtc_db_unlock();
+        return UDS_STATUS_ERR_NOT_INITIALIZED;
+    }
+    for (i = (uint16_t)0U; i < s_dtc_count; i++) {
+        if (oc_cycle_settle_locked(i)) {
+            persist = true;
+        }
+    }
+    if (persist) {
+        s_unsaved = true;
+    }
+    dtc_db_unlock();
+
+    return UDS_STATUS_OK;
+}
+
+uds_status_t dtc_database_set_aging_threshold(uint32_t dtc_code, uint8_t threshold)
+{
+    const dtc_entry_t *entry;
+    uds_status_t rc = UDS_STATUS_OK;
+
+    if (!s_initialized) {
+        return UDS_STATUS_ERR_NOT_INITIALIZED;
+    }
+    if (threshold > (uint8_t)DTC_AGING_THRESHOLD_MAX) {
+        return UDS_STATUS_ERR_INVALID_PARAM;
+    }
+
+    dtc_db_lock();
+    entry = dtc_find_internal(dtc_code);
+    if (entry == NULL) {
+        rc = UDS_STATUS_ERR_DID_NOT_FOUND;
+    } else {
+        uint16_t idx = aging_index(entry);
+
+        if ((threshold != 0U) && (s_aging_threshold[idx] == 0U)) {
+            uint16_t i;
+            uint16_t with = (uint16_t)0U;
+
+            for (i = (uint16_t)0U; i < s_dtc_count; i++) {
+                if (s_aging_threshold[i] != 0U) {
+                    with++;
+                }
+            }
+            if (with >= (uint16_t)DTC_AGING_MAX_DTCS) {
+                rc = UDS_STATUS_ERR_BUFFER_OVERFLOW;
+            }
+        }
+        if (rc == UDS_STATUS_OK) {
+            s_aging_threshold[idx] = threshold;
+            s_aging_counter[idx]   = 0U;
+        }
+    }
+    dtc_db_unlock();
+
+    return rc;
+}
+
+uds_status_t dtc_database_get_aging(uint32_t dtc_code, uint8_t *out_counter,
+                                    uint8_t *out_threshold)
+{
+    const dtc_entry_t *entry;
+
+    if ((out_counter == NULL) || (out_threshold == NULL)) {
+        return UDS_STATUS_ERR_NULL_PTR;
+    }
+    if (!s_initialized) {
+        return UDS_STATUS_ERR_NOT_INITIALIZED;
+    }
+
+    dtc_db_lock();
+    entry = dtc_find_internal(dtc_code);
+    if (entry != NULL) {
+        *out_counter   = s_aging_counter[aging_index(entry)];
+        *out_threshold = s_aging_threshold[aging_index(entry)];
+    }
+    dtc_db_unlock();
+
+    return (entry != NULL) ? UDS_STATUS_OK : UDS_STATUS_ERR_DID_NOT_FOUND;
+}
+
+uds_status_t dtc_database_get_aging_by_index(uint16_t index, uint32_t *out_dtc_code,
+                                             uint8_t *out_counter, uint8_t *out_threshold)
+{
+    uds_status_t rc = UDS_STATUS_OK;
+
+    if ((out_dtc_code == NULL) || (out_counter == NULL) || (out_threshold == NULL)) {
+        return UDS_STATUS_ERR_NULL_PTR;
+    }
+    if (!s_initialized) {
+        return UDS_STATUS_ERR_NOT_INITIALIZED;
+    }
+
+    dtc_db_lock();
+    if (index >= s_dtc_count) {
+        rc = UDS_STATUS_ERR_DID_NOT_FOUND;
+    } else {
+        *out_dtc_code  = s_dtc_table[index].dtc_code;
+        *out_counter   = s_aging_counter[index];
+        *out_threshold = s_aging_threshold[index];
+    }
+    dtc_db_unlock();
+
+    return rc;
+}
+
+uds_status_t dtc_database_restore_aging(uint32_t dtc_code, uint8_t counter)
+{
+    const dtc_entry_t *entry;
+
+    if (!s_initialized) {
+        return UDS_STATUS_ERR_NOT_INITIALIZED;
+    }
+
+    dtc_db_lock();
+    entry = dtc_find_internal(dtc_code);
+    if (entry != NULL) {
+        uint16_t idx = aging_index(entry);
+
+        /* No threshold (any more): nothing to restore. A threshold lowered by
+         * a firmware update: hold at it, so the next tested cycle ages. */
+        s_aging_counter[idx] = (counter < s_aging_threshold[idx])
+                             ? counter : s_aging_threshold[idx];
+    }
+    dtc_db_unlock();
+
+    return (entry != NULL) ? UDS_STATUS_OK : UDS_STATUS_ERR_DID_NOT_FOUND;
+}
+
+void dtc_database_note_mirror_loaded(void)
+{
+    dtc_db_lock();
+    s_mirror_loaded = s_initialized;
+    dtc_db_unlock();
+}
+#endif /* EDS_DTC_OPERATION_CYCLE */
 
 uds_status_t dtc_database_set_status(uint32_t dtc_code, uint8_t status_byte)
 {
@@ -353,6 +665,11 @@ uds_status_t dtc_database_set_status(uint32_t dtc_code, uint8_t status_byte)
     if (!uds_comm_control_dtc_setting_is_on()) {
         return UDS_STATUS_ERR_CONDITIONS_NOT_MET;
     }
+#if EDS_DTC_OPERATION_CYCLE
+    /* [EDS#827] The whole byte is the application's report; core's bits are
+     * derived from it and from the old byte, in one critical section. */
+    return oc_monitor_write(dtc_code, status_byte, 0xFFU);
+#else
 #if EDS_DTC_DATA_STORE_ENABLED
     /* [EDS#388] Capture at testFailed 0 -> 1, in this (the monitor's) thread:
      * the DIDs are read into a stack buffer before the lock is taken, so no
@@ -365,6 +682,7 @@ uds_status_t dtc_database_set_status(uint32_t dtc_code, uint8_t status_byte)
     }
 #endif
     return dtc_set_status_internal(dtc_code, status_byte, false, true);
+#endif /* EDS_DTC_OPERATION_CYCLE */
 }
 
 uds_status_t dtc_database_restore_status(uint32_t dtc_code, uint8_t status_byte)
@@ -390,6 +708,9 @@ uds_status_t dtc_database_clear_all(void)
         s_dtc_table[i].status_byte             = (uint8_t)DTC_STATUS_INIT_AND_CLEARED; /* [EDS#448] */
         s_dtc_table[i].fault_detection_counter = (uint8_t)0U;                          /* [EDS#451] */
         dtc_data_store_clear_locked(s_dtc_table[i].dtc_code);                          /* [EDS#388] */
+#if EDS_DTC_OPERATION_CYCLE
+        s_aging_counter[i] = 0U;                                                       /* [EDS#827] */
+#endif
     }
     (void)memset(s_records, 0, sizeof(s_records));   /* [EDS#145] §11.3.1.12/13 */
     dtc_db_unlock();
@@ -505,6 +826,9 @@ uds_status_t dtc_database_clear_non_permanent(void)
              * the January scoping note, until Annex D's permanent-DTC rules
              * are read. */
             dtc_data_store_clear_locked(s_dtc_table[i].dtc_code);
+#if EDS_DTC_OPERATION_CYCLE
+            s_aging_counter[i] = 0U;   /* [EDS#827] a counter of the clear (§11.2.1) */
+#endif
         }
     }
     /* [EDS#145] A successful ClearDiagnosticInformation empties all four
@@ -654,6 +978,11 @@ void dtc_database_test_reset(void)
     s_functional_group_set = false;
     s_unsaved     = false;
     s_initialized = false;
+#if EDS_DTC_OPERATION_CYCLE
+    (void)memset(s_aging_counter, 0, sizeof(s_aging_counter));
+    (void)memset(s_aging_threshold, 0, sizeof(s_aging_threshold));
+    s_mirror_loaded = false;
+#endif
 #if EDS_DTC_DATA_STORE_ENABLED
     dtc_data_store_test_reset();   /* [EDS#388] its layout names these DTCs */
 #endif
