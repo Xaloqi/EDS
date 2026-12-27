@@ -21,10 +21,13 @@ fault and its heal without waiting for the ramp and without 0x14:
   6. 0x19 0x04 / 0x19 0x06 (EDS#756): the snapshot record holds 0xA003 and
      0xA000 in the order and widths eds_description.json gives (the
      description is built here with tools/codegen.py), 0xA003 = 100 degC, and
-     the occurrence counter is 1
+     the occurrence counter is 1; 0x19 0x05 (EDS#734): stored-data record 0x01
+     holds the same DIDs, laid out as the description's stored_data says, with
+     the snapshot's bytes (one capture)
   7. "off": the DTC heals: testFailed clears, 0x19 0x02 0x08 still lists it
      confirmed (status 0x2A), 0xA004 drops OVERTEMP
-  8. "on" again: status 0x2B, occurrence counter 2, snapshot updated (latest)
+  8. "on" again: status 0x2B, occurrence counter 2, snapshot updated (latest);
+     the stored-data record (first) keeps the first failure's bytes
 
 The interface must exist and be up before this runs:
     ip link add dev zcan0 type vcan && ip link set zcan0 up
@@ -174,6 +177,28 @@ def snapshot(sock, desc):
     return values
 
 
+def stored_data(sock, desc):
+    """[EDS#734] 0x19 0x05 for the DTC's one stored-data record, parsed with the
+    description's layout: {DID: bytes}."""
+    dtc_d = next(d for d in desc["dtcs"] if int(str(d["code"]), 0) == DTC)
+    dids = {int(str(d["id"]), 0): d for d in desc["dids"]}
+    assert len(dtc_d["stored_data"]) == 1, dtc_d
+    rec = dtc_d["stored_data"][0]
+    rn = int(str(rec["record_number"]), 0)
+    r = uds(sock, [0x19, 0x05, rn])
+    assert r[:6] == bytes([0x59, 0x05, rn, 0xA0, 0x01, 0x01]), r.hex()
+    assert r[7] == len(rec["dids"]), r.hex()
+    i, values = 8, {}
+    for did_text in rec["dids"]:
+        did = int(str(did_text), 0)
+        assert int.from_bytes(r[i:i + 2], "big") == did, (r.hex(), did_text)
+        n = dids[did]["length"]
+        values[did] = r[i + 2:i + 2 + n]
+        i += 2 + n
+    assert i == len(r), "bytes left over: %s" % r.hex()
+    return values
+
+
 def occurrences(sock):
     r = uds(sock, [0x19, 0x06, 0xA0, 0x01, 0x01, 0x01])
     assert r[:5] == b"\x59\x06\xA0\x01\x01" and r[6] == 0x01 and len(r) == 8, r.hex()
@@ -204,6 +229,10 @@ def fault_cycle(exe, iface):
             print("PASS 19 04: 0xA003 = 100 degC, 0xA000 = %d mdeg, laid out as the "
                   "description says; 19 06: occurrence counter 1"
                   % int.from_bytes(snap[0xA000], "big", signed=True))
+            first = stored_data(sock, desc)
+            assert first == snap, (first, snap)
+            print("PASS 19 05 01: the stored-data record holds the snapshot's bytes, "
+                  "laid out as the description says")
 
             Path(ctl).write_text("off\n")
             wait_for(lambda: DTC not in dtc_status(sock, 0x01), "testFailed clear on 'off'", 2.0)
@@ -217,7 +246,10 @@ def fault_cycle(exe, iface):
             Path(ctl).write_text("on\n")
             st = wait_for(lambda: dtc_status(sock, 0x01).get(DTC), "0xA00101 again", 2.0)
             assert st == 0x2B and occurrences(sock) == 2, (st,)
-            print("PASS on again: status 0x2B, occurrence counter 2")
+            again = stored_data(sock, desc)
+            assert again == first, (again, first)
+            print("PASS on again: status 0x2B, occurrence counter 2; 19 05 01 keeps the "
+                  "first failure")
         finally:
             ecu.terminate()
             ecu.wait(timeout=5)

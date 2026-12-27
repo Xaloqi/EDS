@@ -5,7 +5,7 @@
  *
  * ECU       : RobotArmJoint1
  * Version   : 1.0.0
- * Generated : 2026-12-27T14:58:40Z
+ * Generated : 2026-12-27T18:15:06Z
  *
  * PURPOSE: Generated UDS stack initialisation. Wires all sub-modules together
  *          using timing constants and database entries derived from YAML.
@@ -115,8 +115,11 @@ static bool s_initialized = false;
 #if (EDS_DTC_EXTDATA_POOL_BYTES < 2)
 #error "diagnostics_config.yaml: set CONFIG_EDS_DTC_EXTDATA_POOL_BYTES to at least 2 (EDS#388)"
 #endif
-#if (EDS_DTC_CAPTURE_MAX_BYTES < 5)
-#error "diagnostics_config.yaml: set CONFIG_EDS_DTC_CAPTURE_MAX_BYTES to at least 5 (EDS#388)"
+#if (EDS_DTC_CAPTURE_MAX_BYTES < 10)
+#error "diagnostics_config.yaml: set CONFIG_EDS_DTC_CAPTURE_MAX_BYTES to at least 10 (EDS#388)"
+#endif
+#if (EDS_DTC_STORED_DATA_POOL_BYTES < 6)
+#error "diagnostics_config.yaml: set CONFIG_EDS_DTC_STORED_DATA_POOL_BYTES to at least 6 (EDS#734)"
 #endif
 
 /* Snapshot DIDs, one array per dtc_snapshots entry, in record order. */
@@ -133,6 +136,15 @@ static const dtc_extdata_layout_t s_dtc_extdata_layout[2] = {
     { (uint32_t)0xA00101UL, (uint8_t)0x02U, DTC_EXTDATA_AGING_COUNTER, (uint16_t)0U, (uint16_t)1U },
 };
 
+/* [Xaloqi/EDS#734] Stored-data DIDs (0x19 0x05), one array per
+ * dtc_stored_data entry, in record order. */
+static const uint16_t s_dtc_stored_dids_01[2] = { 0xA003U, 0xA000U };
+
+/* { DTC, record number, update rule, DID count, DIDs, pool offset, data bytes } */
+static const dtc_stored_data_layout_t s_dtc_stored_data_layout[1] = {
+    { (uint32_t)0xA00101UL, (uint8_t)0x01U, DTC_SNAPSHOT_UPDATE_FIRST, (uint8_t)2U, s_dtc_stored_dids_01, (uint16_t)0U, (uint16_t)5U },
+};
+
 static const dtc_data_store_layout_t s_dtc_data_layout = {
     .snapshots         = s_dtc_snapshot_layout,
     .snapshot_count    = (uint16_t)1U,
@@ -140,6 +152,9 @@ static const dtc_data_store_layout_t s_dtc_data_layout = {
     .extdata           = s_dtc_extdata_layout,
     .extdata_count     = (uint16_t)2U,
     .extdata_persist   = true,
+    .stored_data         = s_dtc_stored_data_layout,
+    .stored_data_count   = (uint16_t)1U,
+    .stored_data_persist = true,
 };
 /* ── [Xaloqi/EDS#827] Operation cycles and aging ────────────────────────────
  *

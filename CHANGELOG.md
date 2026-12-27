@@ -89,6 +89,20 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   the pool is the largest of the three (the save buffer grows with it): going from 64 to 128 bytes adds 128 bytes
   RAM and no flash on both boards. New test module `test_dtc_stored_data_off` (81 modules).
 
+- **DTC stored data, part 2: the robot example and the end-to-end check** (Refs #734). `robot_joint_controller_ecu`
+  gives 0xA00101 stored-data record 0x01 (`update: first`, 0xA003 motor temperature and 0xA000 position; its snapshot
+  0x01 stays `latest`, and the record copies the snapshot's reads), `prj.conf` sets
+  `CONFIG_EDS_DTC_STORED_DATA_POOL_BYTES=6`; the three `robot_arm_three_joints` joints share the YAML and are
+  regenerated. `19 05 01` answers `59 05 01` until the first failure, then the record; later failures leave it until
+  0x14. New `scripts/e2e_dtc_stored_data.py` (CI, next to `e2e_dtc_aging.py`, native_sim with NVS): the answers before
+  any failure (echo, 0x31 for 0x02 and 0x00, 0x13, the suppress bit), the capture equal to the snapshot's bytes, first
+  against latest at a second failure, a power cut, 0x14 and a new capture after it. `smoke_robot_joint_ecu.py`
+  checks 19 05 against `eds_description.json`. `build_harness.sh` sizes the stored-data pool from
+  `GEN_DTC_STORED_DATA_POOL_BYTES` in `dtc_config.h` (the harness, Professional, answers 0x05 as the firmware does).
+  The generated `uds_init.c` / `dtc_config.h` come from the EDS-toolchain templates of the same change. Size, robot
+  example, against main: +2,100 bytes flash and +64 bytes RAM on the NUCLEO-H753ZI (126,564 to 128,664 / 58,500 to
+  58,564), +1,568 bytes flash and +16 bytes RAM on the FRDM-MCXN947 (119,456 to 121,024 / 63,232 to 63,248).
+
 - **Two more WCET probes on the DoIP path, and a code-placement option for measurement builds** (Refs #830).
   `doip_pre` (frame received up to posted to the executor, which includes the DoIP ACK) and `doip_post` (response
   handed to the TCP stack up to `doip_handle_frame()`'s return) split `doip_forward` around `exec_path`;

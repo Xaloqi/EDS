@@ -4,7 +4,7 @@
 #
 # ECU       : RobotJointController
 # Version   : 1.0.0
-# Generated : 2026-12-27T14:58:39Z
+# Generated : 2026-12-27T18:15:07Z
 #
 # PURPOSE: UDS service-level and ISO-TP transport tests derived from
 #          diagnostics_config.yaml.
@@ -440,6 +440,50 @@ class TestReadDTCInformation:
         assert dtc_section_len % 4 == 0, (
             f"DTC section length {dtc_section_len} must be a multiple of 4"
         )
+
+    # [Xaloqi/EDS#734] Sub 0x05 reportDTCStoredDataByRecordNumber, ISO 14229-1:2026
+    # §11.3.1.5-7: [0x59, 0x05, {recNo, dtc3B, status, nIds, {DID, data}...}...],
+    # or [0x59, 0x05, recNo] when nothing is stored for a supported number.
+    _STORED_DIDS = {0x01: ((0xA003, 1),(0xA000, 4),), }
+    _STORED_RECORDS = ((0xA00101, 0x01),)
+
+    def _stored_records(self, pdu: bytes, rec: int) -> list:
+        """Parse a positive 0x05 answer into [(recNo, DTC)]; [] for the echo alone."""
+        assert pdu[:2] == bytes([0x59, 0x05]), pdu.hex(" ")
+        if pdu == bytes([0x59, 0x05, rec]):
+            return []
+        out, i = [], 2
+        while i < len(pdu):
+            r, code, n = pdu[i], int.from_bytes(pdu[i + 1:i + 4], "big"), pdu[i + 5]
+            assert rec in (0xFF, r) and (code, r) in self._STORED_RECORDS, pdu.hex(" ")
+            assert n == len(self._STORED_DIDS[r]), f"record 0x{r:02X}: {n} DIDs: {pdu.hex(' ')}"
+            i += 6
+            for did, length in self._STORED_DIDS[r]:
+                assert int.from_bytes(pdu[i:i + 2], "big") == did, pdu.hex(" ")
+                i += 2 + length
+            out.append((r, code))
+        assert i == len(pdu), f"trailing bytes: {pdu.hex(' ')}"
+        return out
+
+    def test_report_stored_data_sub05_supported_record(self, uds_bus: IsoTpTransport) -> None:
+        """Sub 0x05 for stored-data record 0x01: positive, its records or the number alone."""
+        pdu = uds_bus.request(bytes([SID_READ_DTC_INFO, 0x05, 0x01]))
+        assert pdu is not None
+        self._stored_records(pdu, 0x01)
+
+    def test_report_stored_data_sub05_all_records(self, uds_bus: IsoTpTransport) -> None:
+        """Sub 0x05 with 0xFF (all): positive; records in layout order, or 0xFF alone."""
+        pdu = uds_bus.request(bytes([SID_READ_DTC_INFO, 0x05, 0xFF]))
+        assert pdu is not None
+        got = self._stored_records(pdu, 0xFF)
+        assert got == [(r, c) for c, r in self._STORED_RECORDS if (r, c) in got], pdu.hex(" ")
+
+    @pytest.mark.parametrize("rec", [0x02, 0x00])
+    def test_report_stored_data_sub05_unsupported_nrc_31(self, uds_bus: IsoTpTransport, rec: int) -> None:
+        """Sub 0x05 for a number no DTC has (0x00, the legislated record, included) → NRC 0x31."""
+        pdu = uds_bus.request(bytes([SID_READ_DTC_INFO, 0x05, rec]))
+        assert pdu == bytes([SID_NEGATIVE_RESPONSE, SID_READ_DTC_INFO, NRC_REQUEST_OUT_OF_RANGE]), \
+            None if pdu is None else pdu.hex(" ")
 
     def test_report_wwhobd_permanent_sub55_without_group_nrc_12(self, uds_bus: IsoTpTransport) -> None:
         """No wwh_obd.functional_group in the YAML → sub 0x55 is not supported, NRC 0x12 (Xaloqi/EDS#602)."""

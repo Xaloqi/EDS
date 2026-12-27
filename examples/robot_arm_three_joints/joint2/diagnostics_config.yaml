@@ -282,7 +282,8 @@ dids:
         1: RELEASED
 
 # =============================================================================
-# DTC records — snapshot (0x19 0x03/0x04) and extended data (0x19 0x06)
+# DTC records — snapshot (0x19 0x03/0x04), extended data (0x19 0x06) and
+# stored data (0x19 0x05)
 #
 # [EDS#756] Captured when 0xA00101's testFailed rises, inside the
 # dtc_database_set_status() call of src/joint_sim.c (the diag task's 100 ms
@@ -293,6 +294,10 @@ dids:
 #   0x01  occurrence counter: testFailed 0->1 since the last clear (1 byte)
 #   0x02  aging counter (EDS#827): operation cycles since the DTC last failed,
 #         read live (1 byte, no pool byte); at 3 confirmedDTC clears
+#   stored 0x01 (EDS#734, first) motor temperature and position at the first
+#         failure since the last clear (5 bytes). Its own number space: 19 05 01
+#         is this record, 19 04 A00101 01 the snapshot. Both DIDs are copied
+#         from the snapshot's capture, not read again.
 #
 # On native_sim, -joint_fault_file (EDS#755) heals and re-sets the fault, so the
 # counter can be seen to count. Codegen prints the Kconfig pool sizes this
@@ -310,6 +315,11 @@ dtc_extended_data:
     content: occurrence_counter
   - record_number: "0x02"
     content: aging_counter
+
+dtc_stored_data:
+  - record_number: "0x01"
+    update: first
+    dids: ["0xA003", "0xA000"]
 
 # =============================================================================
 # Operation cycles and aging [EDS#827]
@@ -344,6 +354,7 @@ dtcs:
     severity:    "immediate_display"
     snapshots:   [joint]
     extended_data: ["0x01", "0x02"]
+    stored_data: ["0x01"]
     aging_threshold: 3
 
   - code:        "0xA00201"

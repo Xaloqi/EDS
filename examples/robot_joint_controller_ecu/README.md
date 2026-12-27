@@ -49,12 +49,15 @@ robot_joint_controller_ecu/
 
 **DTCs (5):** 0xA00101 motor over-temperature, 0xA00201 drive over-current, 0xA00103
 encoder signal loss, 0xA00301 positive soft limit, 0xA00302 negative soft limit.
-Only 0xA00101 is driven by the simulation. It stores a snapshot and an occurrence counter (EDS#756):
+Only 0xA00101 is driven by the simulation. It stores a snapshot and an occurrence counter (EDS#756), its aging
+counter (EDS#827) and a stored-data record (EDS#734):
 
 | Record | Holds | `0x19` |
 |---|---|---|
 | snapshot 0x01 `joint` (latest) | 0xA003 motor temperature, then 0xA000 position, at the most recent failure | `19 04 A0 01 01 01` |
 | extended data 0x01 | occurrence counter: testFailed 0→1 since the last clear | `19 06 A0 01 01 01` |
+| extended data 0x02 | aging counter: operation cycles since the last failure, read live | `19 06 A0 01 01 02` |
+| stored data 0x01 (first) | 0xA003 then 0xA000 at the first failure since the last clear (copied from the snapshot's read) | `19 05 01` |
 
 **Routines (3):** `HomeAxis0` (0xFF00), `ApplyCalibration` (0xFF01),
 `ClearFaultHistory` (0xFF02). These are the generated stubs; extended session and security
@@ -179,6 +182,7 @@ Things to try, in order:
 | `19 02 01` | at boot `59 02 FF` (no DTC with testFailed set); after 56 s `59 02 FF A0 01 01 2B` |
 | `19 04 A0 01 01 01` | after the DTC: `59 04 A0 01 01 2B 01 02 A0 03 <temp> A0 00 <position>` |
 | `19 06 A0 01 01 01` | `59 06 A0 01 01 2B 01 01`: one occurrence |
+| `19 05 01` | at boot `59 05 01` (nothing stored); after the DTC `59 05 01 A0 01 01 2B 02 A0 03 <temp> A0 00 <position>`, kept at later failures until `14 FF FF FF` |
 | `2E A0 10 …` in the default session | negative response `7F 2E 7F` |
 | `10 03`, then `2E A0 10 00 00 00 64` | `7F 2E 33`, security access denied |
 | `27 01`, `27 02 <key>`, then the `2E` again | `6E A0 10`; `22 A0 10` reads back `00 00 00 64` |
@@ -191,7 +195,7 @@ example ships with (`xaloqi.tester` derives it); the ECU logs
 "Placeholder AES keys active". Production firmware must inject real keys.
 
 `scripts/smoke_robot_joint_ecu.py` automates the first three rows, then runs the ECU again with
-`-joint_fault_file` (set, read `19 04` / `19 06` against `eds_description.json`, heal, set again), and
+`-joint_fault_file` (set, read `19 04` / `19 06` / `19 05` against `eds_description.json`, heal, set again), and
 `scripts/smoke_robot_periodic_2a.py` the periodic rows (rates, the 0x5E8 frame format, stop,
 session gate, independence from ISO-TP); CI runs both (`example-robot-runtime`):
 
