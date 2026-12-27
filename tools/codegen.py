@@ -2061,6 +2061,16 @@ def _description_dtc_records(cfg: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
             "snapshots": sorted(snapshots, key=lambda r: r["record_number"]),
             "extended_data": sorted(extended, key=lambda r: r["record_number"]),
         }
+    # [EDS#734] Stored-data records (0x19 0x05), by record number.
+    stored_defs, stored_per_dtc, _ = _dtc_stored_data_check(cfg)
+    for idx, rows in stored_per_dtc.items():
+        dtc = (cfg.get("dtcs") or [])[idx]
+        out[_normalise_hex(dtc["code"])]["stored_data"] = [{
+            "record_number": _hex2(r["record_number"]),
+            "update": "first" if r["update"] == _DTC_SNAPSHOT_UPDATES["first"] else "latest",
+            "dids": [f"0x{x:04X}" for x in r["dids"]],
+            "data_length": r["length"],
+        } for r in rows]
     return out
 
 
@@ -2166,7 +2176,8 @@ def build_description(cfg: Dict[str, Any]) -> Dict[str, Any]:
     1.1.0 adds `services` (the default access table) and the DIDs the stack
     serves itself (`served_by: "stack"`), both from tools/uds_services.yaml.
     1.2.0 adds each DID's `category` (did_category()).
-    1.3.0 adds each DTC's `aging_threshold`, when it ages (EDS#827).
+    1.3.0 adds each DTC's `aging_threshold`, when it ages (EDS#827), and its
+    `stored_data` records, when it has any (EDS#734).
 
     Every string is the raw config value; json.dumps owns the escaping (the
     build_sovd_cda() lesson, tests/test_codegen_structured_output_fidelity.py).
@@ -2261,6 +2272,8 @@ def build_description(cfg: Dict[str, Any]) -> Dict[str, Any]:
             entry["text"] = dtc["text"]
         if code in aging_thresholds:   # [EDS#827] description 1.3.0
             entry["aging_threshold"] = aging_thresholds[code]
+        if records[code].get("stored_data"):   # [EDS#734] description 1.3.0
+            entry["stored_data"] = records[code]["stored_data"]
         dtc_entries.append(entry)
 
     routine_entries = []
@@ -2456,15 +2469,194 @@ def _dtc_record_number(raw: Any, where: str) -> int:
     return int(raw, 16)
 
 
+#: [EDS#734] Keys of one dtc_stored_data entry.
+_DTC_STORED_DATA_KEYS = ("record_number", "update", "dids")
+
+
+def _dtc_stored_data_check(cfg: Dict[str, Any]) -> Tuple[Dict[int, Dict[str, Any]],
+                                                        Dict[int, List[Dict[str, Any]]],
+                                                        List[str]]:
+    """Stored-data records [EDS#734]: (definitions, per-DTC rows, problems).
+
+    YAML:
+      dtc_stored_data:           [{record_number, update: latest|first, dids: [...]}]
+      dtcs[].stored_data:        ["0x01", ...]
+      dtc_data_persist.stored_data: true    (default true, as the other pools)
+
+    A stored-data record is captured as a snapshot is (testFailed 0 -> 1, the
+    same read_cb thread contract) and answered by 0x19 0x05, but its record
+    numbers are their own space (ISO 14229-1:2026 §11.3.1.5 note 1, §11.3.1.6):
+    a snapshot 0x01 and a stored-data 0x01 are two records. Numbers 0x01-0xFE:
+    0x00 is the legislated record (EDS has none) and 0xFF means all.
+
+    Definitions are keyed by record number; per-DTC rows (by DTC index in
+    'dtcs') are in ascending record order. Refused here, with the
+    dtc_data_store_set_layout() rules that need nothing else: unknown keys, a
+    number outside 0x01-0xFE or declared twice, no 'update', a DID that is not
+    a declared readable DID or is served by the stack, a DID twice in one
+    record, an undeclared reference or one listed twice, a pool over the
+    Kconfig range or (persisted) over one NVM record, and a 0x05 response for
+    0xFF over UDS_MAX_PAYLOAD_LEN. The per-DTC limits shared with snapshots and
+    extended data (records, capture bytes) are _dtc_data_layout()'s.
+    Messages carry no "VALIDATION:" prefix.
+    """
+    errors: List[str] = []
+    defs: Dict[int, Dict[str, Any]] = {}
+    per_dtc: Dict[int, List[Dict[str, Any]]] = {}
+    raw = cfg.get("dtc_stored_data")
+    if raw is None:
+        raw = []
+    if not isinstance(raw, list):
+        return defs, per_dtc, ["'dtc_stored_data' must be a list."]
+
+    dids_by_id: Dict[int, Dict[str, Any]] = {}
+    for did in cfg.get("dids") or []:
+        if isinstance(did, dict) and isinstance(did.get("id"), str) \
+                and _DID_PATTERN.match(did["id"]):
+            dids_by_id[int(did["id"], 16)] = did
+
+    def record_number(value: Any, where: str) -> Optional[int]:
+        if not isinstance(value, str) or not _DTC_RECORD_PATTERN.match(value):
+            errors.append(f"{where}: record number must be a hex byte such as "
+                          f"\"0x01\", got: {value!r}")
+            return None
+        return int(value, 16)
+
+    # ── definitions ─────────────────────────────────────────────────────────
+    for idx, rec_def in enumerate(raw):
+        where = f"dtc_stored_data[{idx}]"
+        if not isinstance(rec_def, dict):
+            errors.append(f"{where}: each stored-data record must be a YAML mapping.")
+            continue
+        unknown = set(rec_def) - set(_DTC_STORED_DATA_KEYS)
+        if unknown:
+            errors.append(f"{where}: unknown key(s) {sorted(unknown)}. "
+                          f"Keys: {', '.join(_DTC_STORED_DATA_KEYS)}.")
+        rec = record_number(rec_def.get("record_number"), where)
+        if rec is None:
+            continue
+        if rec in (0x00, 0xFF):
+            errors.append(f"{where}: stored-data record number 0x{rec:02X} is not "
+                          "available: 0x00 is the legislated record and 0xFF means all "
+                          "records (ISO 14229-1:2026 Table 318). Use 0x01-0xFE.")
+            continue
+        if rec in defs:
+            errors.append(f"{where}: stored-data record number 0x{rec:02X} is already "
+                          f"declared by dtc_stored_data[{defs[rec]['idx']}].")
+            continue
+        update = rec_def.get("update")
+        if update not in _DTC_SNAPSHOT_UPDATES:
+            errors.append(f"{where}: 'update' must be 'latest' (each new failure "
+                          "overwrites) or 'first' (keep the first capture until 0x14), "
+                          f"got: {update!r}. The standard leaves the choice to the "
+                          "manufacturer, so there is no default.")
+        dids = rec_def.get("dids")
+        did_ints: List[int] = []
+        length = 0
+        if not isinstance(dids, list) or not dids:
+            errors.append(f"{where}: 'dids' must be a non-empty list of DIDs.")
+            dids = []
+        elif len(dids) > 255:
+            errors.append(f"{where}: {len(dids)} DIDs; a stored-data record holds at "
+                          "most 255.")
+        for d in dids:
+            if not isinstance(d, str) or not _DID_PATTERN.match(d):
+                errors.append(f"{where}: DID {d!r} must be a 4-digit hex string such "
+                              "as \"0x0100\".")
+                continue
+            did_int = int(d, 16)
+            label = f"0x{did_int:04X}"
+            entry = dids_by_id.get(did_int)
+            if did_int in did_ints:
+                errors.append(f"{where}: DID {label} is listed twice.")
+            elif did_int in _CORE_SERVED_DIDS:
+                errors.append(f"{where}: DID {label} is served by the stack "
+                              "(core/uds_core_dids.c), not from the DID table, so a "
+                              "stored-data record cannot read it.")
+            elif entry is None:
+                errors.append(f"{where}: DID {label} is not declared in 'dids'.")
+            elif "read" not in (entry.get("access") or []):
+                errors.append(f"{where}: DID {label} is not readable (no 'read' in its "
+                              "access); a stored-data record reads it at capture.")
+            else:
+                did_ints.append(did_int)
+                length += int(entry.get("data_length", 1))
+        defs[rec] = {"idx": idx, "record_number": rec,
+                     "c_array": f"s_dtc_stored_dids_{rec:02x}",
+                     "update": _DTC_SNAPSHOT_UPDATES.get(update, ""),
+                     "dids": did_ints, "length": length, "used": False}
+
+    # ── per-DTC references ──────────────────────────────────────────────────
+    for idx, dtc in enumerate(cfg.get("dtcs") or []):
+        if not isinstance(dtc, dict) or "stored_data" not in dtc:
+            continue
+        where = f"dtcs[{idx}] ({dtc.get('code')})"
+        refs = dtc["stored_data"]
+        if not isinstance(refs, list):
+            errors.append(f"{where}: 'stored_data' must be a list, got: {refs!r}")
+            continue
+        rows: List[Dict[str, Any]] = []
+        for ref in refs:
+            rec = record_number(ref, f"{where} stored_data")
+            if rec is None:
+                continue
+            if rec not in defs:
+                errors.append(f"{where}: stored-data record 0x{rec:02X} is not declared "
+                              "in 'dtc_stored_data'.")
+            elif any(r is defs[rec] for r in rows):
+                errors.append(f"{where}: stored-data record 0x{rec:02X} is listed twice.")
+            else:
+                rows.append(defs[rec])
+        if len(rows) > DTC_DATA_MAX_RECORDS_PER_DTC:
+            errors.append(f"{where}: {len(rows)} stored-data records; one DTC may have "
+                          f"at most {DTC_DATA_MAX_RECORDS_PER_DTC} records (snapshot + "
+                          "extended data + stored data).")
+        for r in rows:
+            r["used"] = True
+        per_dtc[idx] = sorted(rows, key=lambda r: r["record_number"])
+
+    # ── pool and the 0x05 response for 0xFF ─────────────────────────────────
+    persist_raw = cfg.get("dtc_data_persist")
+    persist = persist_raw.get("stored_data", True) if isinstance(persist_raw, dict) else True
+    all_rows = [r for rows in per_dtc.values() for r in rows]
+    pool = sum(1 + r["length"] for r in all_rows)
+    if pool > DTC_DATA_POOL_MAX_BYTES:
+        errors.append(f"the stored-data pool needs {pool} bytes; the most "
+                      "CONFIG_EDS_DTC_STORED_DATA_POOL_BYTES allows is "
+                      f"{DTC_DATA_POOL_MAX_BYTES}.")
+    elif persist is True and pool > DTC_DATA_NVM_POOL_MAX_BYTES:
+        errors.append(f"the stored-data pool needs {pool} bytes; a persisted pool is one "
+                      f"NVM record and holds at most {DTC_DATA_NVM_POOL_MAX_BYTES} "
+                      f"({pool - DTC_DATA_NVM_POOL_MAX_BYTES} bytes over). Drop records, "
+                      "or set dtc_data_persist.stored_data: false to keep this pool in "
+                      "RAM only.")
+    rsp_05 = 2 + sum(6 + 2 * len(r["dids"]) + r["length"] for r in all_rows)
+    if rsp_05 > UDS_MAX_PAYLOAD_LEN:
+        errors.append(f"the 0x19 0x05 response for all records (0xFF) could be {rsp_05} "
+                      f"bytes, over the {UDS_MAX_PAYLOAD_LEN}-byte maximum (no NRC 0x14 "
+                      "for 0x19, ISO 14229-1:2026 Table 336). Drop records or DIDs.")
+    return defs, per_dtc, errors
+
+
+def dtc_stored_data_errors(cfg: Dict[str, Any]) -> List[str]:
+    """Every problem with dtc_stored_data / stored_data [EDS#734], for
+    config_parser.py. An empty list means valid."""
+    return _dtc_stored_data_check(cfg)[2]
+
+
 def _dtc_data_layout(cfg: Dict[str, Any], warn: bool = False) -> Optional[Dict[str, Any]]:
     """Validate the DTC record blocks and build the store layout [EDS#388].
 
     YAML:
       dtc_snapshots:      [{name, record_number, update: latest|first, dids: [...]}]
       dtc_extended_data:  [{record_number, content: occurrence_counter|app|aging_counter, length}]
-      dtc_data_persist:   {snapshots: true, extended_data: true}   (both default true)
+      dtc_data_persist:   {snapshots: true, extended_data: true, stored_data: true}
+                          (all default true)
+      dtc_stored_data:    [{record_number, update, dids}]   [EDS#734], see
+                          _dtc_stored_data_check()
       dtcs[].snapshots:      [<snapshot name>, ...]
       dtcs[].extended_data:  ["0x01", ...]
+      dtcs[].stored_data:    ["0x01", ...]                   [EDS#734]
 
     warn: report definitions no DTC uses (validate_config() only, so the
     warning is printed once). Returns None when no DTC references a record (no store: the ECU answers
@@ -2472,6 +2664,8 @@ def _dtc_data_layout(cfg: Dict[str, Any], warn: bool = False) -> Optional[Dict[s
     and extended-data layout rows, per DTC contiguous and in ascending record
     order, offsets packed from 0 (each record is 1 "stored" byte + data);
     both pool sizes, the largest per-DTC capture and the persist flags.
+    [EDS#734] The same for stored-data records (third pool); the keys are
+    always there ([] / 0 without stored data).
 
     Refuses everything dtc_data_store_set_layout() refuses at boot, and the
     YAML mistakes it cannot see. Record numbers: snapshot 0x01-0xEF and
@@ -2488,12 +2682,13 @@ def _dtc_data_layout(cfg: Dict[str, Any], warn: bool = False) -> Optional[Dict[s
     if not isinstance(ext_raw, list):
         _fatal("VALIDATION: 'dtc_extended_data' must be a list.")
 
-    persist = {"snapshots": True, "extended_data": True}
+    persist = {"snapshots": True, "extended_data": True, "stored_data": True}
     if persist_raw is not None:
         if not isinstance(persist_raw, dict) or not set(persist_raw) <= set(persist) \
                 or not all(isinstance(v, bool) for v in persist_raw.values()):
             _fatal("VALIDATION: 'dtc_data_persist' must be {snapshots: true|false, "
-                   f"extended_data: true|false}}, got: {persist_raw!r}")
+                   "extended_data: true|false, stored_data: true|false}, "
+                   f"got: {persist_raw!r}")
         persist.update(persist_raw)
 
     dids_by_id: Dict[int, Dict[str, Any]] = {}
@@ -2608,11 +2803,18 @@ def _dtc_data_layout(cfg: Dict[str, Any], warn: bool = False) -> Optional[Dict[s
                          "app": content == "app", "aging": content == "aging_counter",
                          "length": length, "used": False}
 
+    # ── [EDS#734] stored-data definitions and references ────────────────────
+    stored_defs, stored_per_dtc, stored_errors = _dtc_stored_data_check(cfg)
+    if stored_errors:
+        _fatal("VALIDATION: " + "\n       VALIDATION: ".join(stored_errors))
+
     # ── per-DTC references -> layout rows ───────────────────────────────────
     snapshots: List[Dict[str, Any]] = []
     extdata: List[Dict[str, Any]] = []
+    stored_data: List[Dict[str, Any]] = []
     snap_off = 0
     ext_off = 0
+    stored_off = 0
     capture_max = 0
     for idx, dtc in enumerate(dtcs):
         if not isinstance(dtc, dict):
@@ -2650,11 +2852,13 @@ def _dtc_data_layout(cfg: Dict[str, Any], warn: bool = False) -> Optional[Dict[s
             rows_e.append(ext_defs[rec])
         rows_e.sort(key=lambda r: r["record_number"])
 
-        n_records = len(rows_s) + len(rows_e)
+        rows_d = stored_per_dtc.get(idx, [])   # [EDS#734]
+        n_records = len(rows_s) + len(rows_e) + len(rows_d)
         if n_records > DTC_DATA_MAX_RECORDS_PER_DTC:
             _fatal(f"VALIDATION: {where}: {n_records} records; one DTC may have at most "
-                   f"{DTC_DATA_MAX_RECORDS_PER_DTC} (snapshot + extended data).")
-        capture = sum(r["length"] for r in rows_s) + sum(r["length"] for r in rows_e if r["app"])
+                   f"{DTC_DATA_MAX_RECORDS_PER_DTC} (snapshot + extended data + stored data).")
+        capture = sum(r["length"] for r in rows_s) + sum(r["length"] for r in rows_e if r["app"]) \
+            + sum(r["length"] for r in rows_d)
         if capture > DTC_DATA_CAPTURE_MAX_BYTES:
             _fatal(f"VALIDATION: {where}: one capture is {capture} bytes on the monitor's "
                    f"stack; the most CONFIG_EDS_DTC_CAPTURE_MAX_BYTES allows is "
@@ -2687,6 +2891,14 @@ def _dtc_data_layout(cfg: Dict[str, Any], warn: bool = False) -> Optional[Dict[s
             })
             if not r["aging"]:
                 ext_off += 1 + r["length"]
+        for r in rows_d:
+            stored_data.append({
+                "dtc_code_int": code, "record_number": r["record_number"],
+                "update_rule": r["update"], "did_count": len(r["dids"]),
+                "dids_array": r["c_array"],
+                "offset": stored_off, "length": r["length"],
+            })
+            stored_off += 1 + r["length"]
 
     for name, d in snap_defs.items():
         if warn and not d["used"]:
@@ -2694,10 +2906,13 @@ def _dtc_data_layout(cfg: Dict[str, Any], warn: bool = False) -> Optional[Dict[s
     for rec, d in ext_defs.items():
         if warn and not d["used"]:
             _warn(f"dtc_extended_data[{d['idx']}] (0x{rec:02X}): no DTC uses it.")
+    for rec, d in stored_defs.items():
+        if warn and not d["used"]:
+            _warn(f"dtc_stored_data[{d['idx']}] (0x{rec:02X}): no DTC uses it.")
 
-    if not snapshots and not extdata:
+    if not snapshots and not extdata and not stored_data:
         return None
-    if snap_off == 0 and ext_off == 0:
+    if snap_off == 0 and ext_off == 0 and stored_off == 0:
         # [EDS#827] Only aging counters: they take no pool bytes, but the store
         # (and so 0x19 06) is compiled in only with a pool (dtc_data_store.h
         # EDS_DTC_DATA_STORE_ENABLED). One byte keeps it in; nothing uses it.
@@ -2730,6 +2945,11 @@ def _dtc_data_layout(cfg: Dict[str, Any], warn: bool = False) -> Optional[Dict[s
         {"c_array": d["c_array"], "dids": [f"0x{x:04X}U" for x in d["dids"]]}
         for d in snap_defs.values() if d["used"]
     ]
+    # [EDS#734] One const DID array per stored-data definition a DTC uses.
+    stored_data_dids = [
+        {"c_array": d["c_array"], "dids": [f"0x{x:04X}U" for x in d["dids"]]}
+        for d in stored_defs.values() if d["used"]
+    ]
     return {
         "snapshot_dids":       snapshot_dids,
         "snapshots":           snapshots,
@@ -2740,6 +2960,11 @@ def _dtc_data_layout(cfg: Dict[str, Any], warn: bool = False) -> Optional[Dict[s
         "snapshots_persist":   persist["snapshots"],
         "extdata_persist":     persist["extended_data"],
         "has_app_extdata":     any(e["content"] == "DTC_EXTDATA_APP" for e in extdata),
+        # [EDS#734] stored-data records (0x19 0x05), the third pool.
+        "stored_data_dids":       stored_data_dids,
+        "stored_data":            stored_data,
+        "stored_data_pool_bytes": stored_off,
+        "stored_data_persist":    persist["stored_data"],
     }
 
 
@@ -3542,6 +3767,19 @@ def render_and_write(
             _fatal("VALIDATION: the YAML sets aging thresholds, but the uds_init.c "
                    f"template in {template_dir} does not set them (it predates "
                    "EDS#827). Update the toolchain templates.")
+        # [EDS#734] Likewise stored-data records: a template that leaves them
+        # out builds an ECU that answers 0x19 0x05 with NRC 0x12 or 0x31 to
+        # records its YAML declares (uds_init.c), or a harness whose layout
+        # differs from the firmware's (dtc_config.h).
+        dtc_data = context.get("dtc_data") if isinstance(context, dict) else None
+        stored_marker = {"uds_init.c": "stored_data_count",
+                         "dtc_config.h": "GEN_DTC_STORED_DATA_POOL_BYTES"}.get(output_name)
+        if stored_marker and dtc_data and dtc_data.get("stored_data") \
+                and stored_marker not in rendered:
+            _fatal("VALIDATION: the YAML declares DTC stored-data records "
+                   f"(dtc_stored_data), but the {output_name} template in {template_dir} "
+                   "does not emit them (it predates EDS#734). Update the toolchain "
+                   "templates.")
 
         out_path = output_dir / output_name
         out_path.write_text(rendered, encoding="utf-8")
@@ -4871,6 +5109,11 @@ def main() -> None:
               f"CONFIG_EDS_DTC_SNAPSHOT_POOL_BYTES>={dtc_data['snapshot_pool_bytes']}, "
               f"CONFIG_EDS_DTC_EXTDATA_POOL_BYTES>={dtc_data['extdata_pool_bytes']}, "
               f"CONFIG_EDS_DTC_CAPTURE_MAX_BYTES>={dtc_data['capture_bytes']}.")
+        if dtc_data["stored_data"]:
+            # [EDS#734] The third pool, sized the same way.
+            print(f"[2/5] DTC stored data: {len(dtc_data['stored_data'])} record(s). "
+                  "The build needs CONFIG_EDS_DTC_STORED_DATA_POOL_BYTES>="
+                  f"{dtc_data['stored_data_pool_bytes']}.")
     dtc_aging = _dtc_aging(cfg)
     if dtc_aging is not None:
         # [EDS#827] Core owns status bits 1, 4, 5, 6 only in that build.

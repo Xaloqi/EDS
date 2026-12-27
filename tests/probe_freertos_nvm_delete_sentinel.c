@@ -88,7 +88,7 @@
  * of the platform-init glue code, not of application/UDS-layer code. */
 void freertos_nvm_register_ops(const eds_nvm_ops_t *ops);
 
-#define PROBE_SLOTS (12U)   /* [EDS#827] erase_all writes one more key */
+#define PROBE_SLOTS (13U)   /* [EDS#827], [EDS#734]: erase_all writes one more key each */
 
 typedef struct {
     uint16_t key;
@@ -304,7 +304,8 @@ int main(void)
     /* [EDS#388] ...and the snapshot and extended-data records. */
     {
         static const uint16_t keys[] = { NVM_KEY_DTC_SNAPSHOTS, NVM_KEY_DTC_EXTDATA,
-                                         NVM_KEY_DTC_AGING /* [EDS#827] */ };
+                                         NVM_KEY_DTC_AGING /* [EDS#827] */,
+                                         NVM_KEY_DTC_STORED_DATA /* [EDS#734] */ };
         uint8_t data[4] = { 1U, 2U, 3U, 4U };
         size_t  k;
 

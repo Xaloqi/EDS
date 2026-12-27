@@ -209,7 +209,7 @@ Start from [`examples/basic_ecu/CMakeLists.txt`](examples/basic_ecu/CMakeLists.t
 
 | Capability | Detail |
 |---|---|
-| **UDS stack** | 20 services: 0x10 0x11 0x14 0x19 0x22 **0x23** 0x27 0x28 0x29 **0x2A** 0x2E 0x2F 0x31 0x34 0x35 0x36 0x37 **0x3D** 0x3E 0x85 · SID 0x23: direct memory read · SID 0x29: authentication, opt-in with `CONFIG_EDS_AUTH` (see Security) · SID 0x2A: periodic push (SLOW/MEDIUM/FAST) · SID 0x3D: direct memory write · DIDs served by the stack: 0xF186 (active session), 0xF184 (programming fingerprint, when configured), 0xFF00 (`3.0.0.0`: names the ISO 14229-1 edition implemented, not a conformance claim) · SID 0x19 sub-functions (18): 0x01-0x04 0x06-0x0E 0x14-0x16 0x1A 0x55 (0x16 and 0x1A with an extended-data layout); not served: 0x05 (no stored-data records separate from snapshot records; record 0x00 is legislated), 0x17-0x19 (user-defined memory), 0x42 (WWH-OBD), 0x56 (readiness groups); 0x0F-0x13 are not defined in ISO 14229-1:2026 |
+| **UDS stack** | 20 services: 0x10 0x11 0x14 0x19 0x22 **0x23** 0x27 0x28 0x29 **0x2A** 0x2E 0x2F 0x31 0x34 0x35 0x36 0x37 **0x3D** 0x3E 0x85 · SID 0x23: direct memory read · SID 0x29: authentication, opt-in with `CONFIG_EDS_AUTH` (see Security) · SID 0x2A: periodic push (SLOW/MEDIUM/FAST) · SID 0x3D: direct memory write · DIDs served by the stack: 0xF186 (active session), 0xF184 (programming fingerprint, when configured), 0xFF00 (`3.0.0.0`: names the ISO 14229-1 edition implemented, not a conformance claim) · SID 0x19 sub-functions (19): 0x01-0x0E 0x14-0x16 0x1A 0x55 (0x16 and 0x1A with an extended-data layout, 0x05 with stored-data records); not served: 0x17-0x19 (user-defined memory), 0x42 (WWH-OBD), 0x56 (readiness groups); 0x0F-0x13 are not defined in ISO 14229-1:2026 |
 | **ISO-TP transport** | SF / FF / CF / FC · N_As / N_Bs / N_Cr timing · STmin sub-ms range |
 | **DoIP transport** | DoIP diagnostic server subset (ISO 13400-2 routing activation + diagnostic messaging) — Routing Activation · DiagnosticMessage dispatch · Positive/Negative Ack · Alive Check · UDP discovery (on by default) · Zephyr (zsock_*) and FreeRTOS+LwIP bindings · same UDS core, no code changes. UDP vehicle identification (0x0001–0x0003), vehicle announcement, entity status and diagnostic power mode are implemented; the DoIP Feature Matrix in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) §6.2 lists what is not (OEM activation type, several TCP clients, TLS, IPv6). **Running DoIP next to a tick task, or next to CAN?** Run the diagnostic executor (`eds_doip_set_executor()`): one thread owns the UDS server and each transport posts its requests to it; [`examples/dual_transport_ecu`](examples/dual_transport_ecu/) is the CAN + DoIP reference and [`docs/threading_guide.md`](docs/threading_guide.md) "Dual-Transport Concurrency" explains it. `eds_doip_set_lock_callbacks()` is deprecated (see [`docs/INTEGRATION_GUIDE.md`](docs/INTEGRATION_GUIDE.md) §5b); production builds need the executor or, for this release, the callbacks. |
 | **ASIL-B-oriented safety chain** | 5-step DID validation enforced at codegen time — cannot be bypassed at runtime |
@@ -390,7 +390,7 @@ claim that EDS is "the" SoDeV diagnostics layer.
 ### Run the test suite
 
 ```bash
-# 80 Unity unit tests (host-native, no Zephyr SDK needed)
+# 81 Unity unit tests (host-native, no Zephyr SDK needed)
 bash build_tests.sh
 
 # 68 harness integration tests (Professional tier — requires harness/ sources)
@@ -505,7 +505,7 @@ at all is refused before this chain, by the service access table (NRC 0x7F or
 | `ide/vscode-extension/` | YAML validation, hover docs, Run Codegen command *(Developer/Professional tier)* |
 | `examples/` | basic\_ecu · basic\_ecu\_doip · basic\_ecu\_freertos · basic\_ecu\_doip\_freertos · basic\_ecu\_cda\_demo · sensor\_ecu · sensor\_ecu\_freertos · safeboot\_ecu · safeboot\_freertos\_ecu · robot\_joint\_controller\_ecu · canfd\_ecu · vehicle\_state\_ecu · bms\_ecu · motor\_controller\_ecu · dual\_transport\_ecu · ardep\_ecu (16) · each with its own `generated/` subfolder |
 | `gui/` | React/TypeScript configurator + live dashboard *(Developer/Professional tier)* |
-| `tests/` | 80 Unity unit tests, harness, Python integration tests |
+| `tests/` | 81 Unity unit tests, harness, Python integration tests |
 
 ---
 

@@ -518,15 +518,26 @@ config EDS_DTC_EXTDATA_POOL_BYTES
 	  As EDS_DTC_SNAPSHOT_POOL_BYTES, for extended-data records
 	  (ReadDTCInformation 0x06). [EDS#388]
 
+config EDS_DTC_STORED_DATA_POOL_BYTES
+	int "DTC stored-data record pool (bytes)"
+	default 0
+	range 0 4096
+	help
+	  As EDS_DTC_SNAPSHOT_POOL_BYTES, for stored-data records
+	  (ReadDTCInformation 0x05, their own record numbers 0x01-0xFE).
+	  0 (the default) compiles no stored data: 0x05 answers NRC 0x12 as
+	  before. A persisted pool holds at most 499 bytes. [EDS#734]
+
 config EDS_DTC_CAPTURE_MAX_BYTES
 	int "DTC capture buffer on the monitor's stack (bytes)"
 	default 64
 	range 1 1024
 	help
 	  Bytes of the stack buffer dtc_database_set_status() fills, in the
-	  caller's thread, with one DTC's snapshot DIDs and application
-	  extended data when its testFailed rises. Size the monitor thread's
-	  stack for it. A layout that needs more for one DTC is refused.
+	  caller's thread, with one DTC's snapshot DIDs, application
+	  extended data and stored-data DIDs [EDS#734] when its testFailed
+	  rises. Size the monitor thread's stack for it. A layout that
+	  needs more for one DTC is refused.
 	  Used only when a pool is configured. [EDS#388]
 
 config EDS_DTC_OPERATION_CYCLE

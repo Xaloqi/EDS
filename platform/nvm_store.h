@@ -24,6 +24,7 @@
  *            0x0009  NVM_KEY_DTC_EXTDATA       DTC extended-data records (EDS#388)
  *            0x000A  NVM_KEY_SW_FINGERPRINT    Programming fingerprint, F184 (EDS#651)
  *            0x000B  NVM_KEY_DTC_AGING         DTC aging counters (EDS#827)
+ *            0x000C  NVM_KEY_DTC_STORED_DATA   DTC stored-data records (EDS#734)
  *
  *          [EDS#211] 0x0002 (formerly NVM_KEY_SEC_LOCKOUT_MS) is
  *          deliberately retired, not reused: the failed-attempt counter
@@ -122,6 +123,12 @@ extern "C" {
  *  ignores it, a missing or bad record loads as all counters 0, and
  *  NVM_SCHEMA_VERSION is not bumped. */
 #define NVM_KEY_DTC_AGING          ((uint16_t)0x000BU)
+
+/** [EDS#734] DTC stored-data pool (0x19 0x05; config/dtc_data_store.h), the
+ *  same record format as NVM_KEY_DTC_SNAPSHOTS, written only when a layout
+ *  persists stored data. A new key, as above: NVM_SCHEMA_VERSION is not
+ *  bumped, and a missing record means "no records". */
+#define NVM_KEY_DTC_STORED_DATA    ((uint16_t)0x000CU)
 
 /** Current NVM schema version. Increment when layout changes.
  *  [EDS#211] Bumped 0x0003 -> 0x0004: NVM_KEY_SEC_ATTEMPT_CTR/
@@ -339,9 +346,10 @@ uds_status_t nvm_store_delete(uint16_t key);
  * unreachable, until its next rewrite erases that bank. The built-in Zephyr
  * NVS backend deletes the EDS keys NVM_KEY_DTC_MIRROR,
  * NVM_KEY_SESSION_STATS, NVM_KEY_LIFECYCLE_CNT, NVM_KEY_DTC_RECORDS,
- * NVM_KEY_DTC_SNAPSHOTS, NVM_KEY_DTC_EXTDATA and NVM_KEY_DTC_AGING, not keys
+ * NVM_KEY_DTC_SNAPSHOTS, NVM_KEY_DTC_EXTDATA, NVM_KEY_DTC_AGING and
+ * NVM_KEY_DTC_STORED_DATA, not keys
  * an application adds. The customer-ops paths (Zephyr and FreeRTOS)
- * overwrite the same seven keys, rewrite the schema version,
+ * overwrite the same eight keys, rewrite the schema version,
  * and likewise leave an application's own keys.
  *
  * An integrator who keeps keys of their own in the built-in NVS or a
