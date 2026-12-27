@@ -204,33 +204,26 @@ it. The two configurations are the same apart from their tables. The network buf
 thread stacks are at the same addresses in both images. The cause is not known yet. The figures
 above are what was measured.
 
-**What the evening bench found.** The difference belongs to these images' code, not to the bench,
-and not to where code or data sit. Five facts:
+**Cause: code layout (EDS#830, second bench of 2026-12-26).** The difference comes from where the
+code linked after `doip_server.c` sits: EDS's Zephyr platform glue and all of Zephyr. Shifting that
+code by a few bytes, with no code change, switches the gap on and off.
 
-- **It reproduces.** Rebuilt from the `605800f` sources, the own-table image is byte-identical to
-  the 12:48 hex, and so is one built from v1.37.0's `main`. Flashed again at 17:14, it was as slow as
-  before: `doip_forward` min 649,196, average 808,601 / 815,401 cycles, against 448,508 and
-  586,712 / 573,574 for the ceiling image of the same sitting.
-- **It goes away with the probes of EDS#830.** The measurement build with `doip_pre` and `doip_post`
-  (EDS `e8086b1`, no other change) has no gap: `doip_forward` average 560,833 / 559,025 cycles with
-  the own table. With the rest of EDS#832 as well (EDS `fe8a32f`), own and ceiling agree (table
-  below).
-- **Not the data layout.** The probes add three variables, and most of RAM moves by 64 to 80 bytes.
-  An 80-byte unused array in the v1.37.0 sources moves RAM the same way and leaves the code at the
-  same addresses. That image is still slow: min 590,200, max 874,488 cycles.
-- **Not the placement of the code after `doip_server.c`.** The probes also move 834 functions after
-  it by 68 bytes. `-DDIAG_WCET_TEXT_PAD=68` on the v1.37.0 sources does the same without the
-  probes. That image is still slow: min 617,526, max 861,840 cycles.
-- **Not the placement of Zephyr's code.** In the `fe8a32f` build, Zephyr's code moved up by 5,896
-  bytes (the ceiling's addresses), 8,192 bytes (the same I-cache sets) and 8 bytes (the ceiling's line
-  offset) changes nothing: `doip_forward` average 554,590 to 574,144 cycles in all three.
-
-What remains is the code of the DoIP thread's own loop in `doip_server.c`: the probes add a few
-instructions there, and with them the own-table build runs as fast as the ceiling build. That loop
-is the same in shipped builds and the measurement builds apart from the probes. The mechanism, a
-timing interaction between the DoIP thread, the executor and the network stack, is not identified.
-Since shipped builds have no probes, nothing here says which of the two behaviours a shipped image
-has. The maxima above are therefore kept as measured: the slower image's figures stand.
+- **Size.** About 200,000–260,000 cycles (~0.47 ms at 480 MHz) per UDS request. It sits in
+  `doip_pre`, after the DoIP ACK is handed to the stack and before the request is posted to the
+  executor. The host sees the ACK at the same time in slow and fast images, and the response
+  ~0.47 ms later in the slow ones. The routing-activation frame does not have it.
+- **What shows that.** `-DDIAG_WCET_HEAD_PAD=<bytes>` (measurement builds only, §8) moves all of
+  EDS's code and Zephyr's. On the v1.37.0 sources, 136 bytes removes the gap; 32 and 68 do not. In
+  the other direction, the fast sources with the probes become slow when that code is put back on
+  the slow image's I-cache sets (8,056) or its 32-byte line offset (28). Every image measured so far
+  is slow when that code sits at offset 0 or 4 within a 32-byte line, and fast at 8, 12, 16, 24 or 28.
+  The probes were fast only because they move that code by 136 bytes.
+- **Shipped images.** Measured from the host (request to response, 300 requests, twice per image),
+  the shipped `basic_ecu_doip` builds of v1.37.0 and of `af780a6` both answer like the fast image:
+  response median 1,721 and 1,683 µs, against 1,737 µs fast and 2,210 µs slow.
+- **Not identified:** which code in that range is sensitive to its line offset. Another build, board
+  or toolchain can land on either side. The maxima above are therefore kept as measured: the slower
+  image's figures stand.
 
 **EDS `fe8a32f` (EDS#832: the probes and #662), 17:05 sitting**, two runs each, the probes'
 maxima over both runs:
@@ -352,9 +345,9 @@ own table, is 1,850 µs against a P2 of 25 ms.
   (response pending) meanwhile. That is the designed path, and it is not timed here.
 - **Not canaries off.** Every figure is with stack canaries on, as the NUCLEO board configurations
   build them. The only canary-off data is the 2026-10 campaign's (§4).
-- **Not explained in full.** The DoIP own-table figures are higher than the ceiling's. The
-  difference follows the code of the DoIP thread's loop, not code or data placement, and its
-  mechanism is not known (EDS#830, §3).
+- **Not layout-independent.** The DoIP own-table figures include a code-layout effect of about
+  0.47 ms per request: the code after `doip_server.c` at one 32-byte line offset or another (EDS#830,
+  §3). The shipped images measured were on the fast side, but the maxima keep the slow image's figures.
 - **Not the static stack estimate re-derived** (§5.1).
 
 ## 8. Reproducing this campaign
@@ -373,7 +366,8 @@ west build -b nucleo_h753zi -d build-wcet-can examples/safeboot_ecu -- \
 # sign it and flash it with MCUboot as examples/safeboot_ecu/README.md documents.
 
 # DoIP path (doip_forward, doip_pre, exec_wait, exec_path, exec_pass, doip_post): flashed directly.
-# EDS#830's placement controls add -DDIAG_WCET_TEXT_PAD=<bytes, a multiple of 4> (§3).
+# EDS#830's placement controls add -DDIAG_WCET_HEAD_PAD=<bytes> (all code) or
+# -DDIAG_WCET_TEXT_PAD=<bytes> (code after the app), each a multiple of 4 (§3).
 D=$PWD/examples/basic_ecu_doip/boards/nucleo_h753zi
 west build -b nucleo_h753zi -d build-wcet-doip examples/basic_ecu_doip -- \
     -DDIAG_SKIP_CODEGEN=ON -DDIAG_WCET_MEASURE=1 \

@@ -39,15 +39,19 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   `scripts/wcet_bench.py` expects them and prints the three parts' averages under its table.
   `-DDIAG_WCET_TEXT_PAD=<bytes>` (`cmake/eds_wcet.cmake`, measurement builds only) links that many bytes of unused
   code after the application's sources, so the code after them moves up by that much. Shipped builds are unchanged.
+- **`docs/PERFORMANCE.md`: #830 is a code-layout effect** (Refs #830). The slower v1.37.0 own-table DoIP
+  measurement image loses about 0.47 ms per request when the code linked after `doip_server.c` (EDS's Zephyr
+  platform glue and Zephyr) sits at one 32-byte line offset. The same sources linked 136 bytes higher are fast. The
+  shipped `basic_ecu_doip` images of v1.37.0 and `af780a6`, measured from the host, answer like the fast image. The
+  published maxima stay the slower image's. New measurement-only option `-DDIAG_WCET_HEAD_PAD=<bytes>`
+  (`cmake/eds_wcet.cmake`, called by `basic_ecu_doip`) links unused code before the application's first source, so
+  all code moves. Shipped builds are unchanged (byte-identical hex).
 - **`docs/PERFORMANCE.md`: a third DoIP sitting and what #830 is not** (Refs #830). The v1.37.0 DoIP images ran
   again on 2026-12-26, 17:14: 6 runs per DoIP row now. Three maxima rose: `doip_forward` 887,896 cycles with the
   own table (was 876,178) and 880,162 at the ceiling (was 878,948), `exec_path` 646,146 at the ceiling (was
   645,684); the margin to P2 stays ~13x. The own-table image is still slower than the ceiling's, and it is
-  reproducible from source (byte-identical rebuild). It is not the data layout, nor where the code after
-  `doip_server.c` or Zephyr's code sits: controls with an 80-byte data pad and with `DIAG_WCET_TEXT_PAD` of 8, 68,
-  5,896 and 8,192 bytes leave each image as it was. The gap goes away with the `doip_pre`/`doip_post` probes in
-  the DoIP thread's loop, where own and ceiling agree (`doip_forward` average about 560,000 to 580,000 cycles); its
-  mechanism is not known. §3 keeps the slower image's maxima.
+  reproducible from source (byte-identical rebuild). It is not the data layout; the cause is code layout (entry
+  above). §3 keeps the slower image's maxima.
 
 ## [1.37.0] — 2026-12-26
 
