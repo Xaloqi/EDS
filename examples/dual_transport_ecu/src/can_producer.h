@@ -44,12 +44,16 @@ typedef struct can_producer_stats {
     uint32_t local_busy;    /**< 7F sid 21 answered by the producer itself.             */
     uint32_t dropped;       /**< Functional requests dropped while busy, and 0x21
                                  answers beyond CAN_PRODUCER_NRC_QUEUE.                 */
-    uint32_t pushed;        /**< Routed frames sent: job frames and periodic messages.  */
+    uint32_t pushed;        /**< Routed frames sent: job frames, periodic messages and
+                                 [EDS#828] events.                                      */
     uint32_t bus_off;       /**< can_transport_receive() reported bus-off.              */
 } can_producer_stats_t;
 
 /** 7F sid 21 answers held while ISO-TP is busy sending; more are dropped (counted). */
 #define CAN_PRODUCER_NRC_QUEUE  (4U)
+
+/** [EDS#828] Longest ResponseOnEvent event the producer copies and sends. */
+#define CAN_PRODUCER_EVENT_MAX  (16U)
 
 typedef struct can_producer {
     uds_exec_t           *ex;
@@ -62,6 +66,12 @@ typedef struct can_producer {
     uint8_t               nrc[CAN_PRODUCER_NRC_QUEUE][3]; /* 7F sid 21 not yet sent   */
     uint8_t               nrc_head;
     uint8_t               nrc_count;
+#if EDS_ROE_ENABLED
+    /* [EDS#828] The event being sent: ISO-TP keeps a pointer to a
+     * multi-frame payload, and the executor reuses its push buffer once the
+     * event is reported. The longest is C6 01 FF 02 <mask> <STRT 6>. */
+    uint8_t               event[CAN_PRODUCER_EVENT_MAX];
+#endif
     can_producer_stats_t  stats;
 } can_producer_t;
 

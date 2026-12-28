@@ -48,10 +48,21 @@
  *    uds_exec_push_frame() / uds_exec_push_done()
  *                         a frame the executor routes to this producer: a
  *                         pending job's 7F sid 78 keepalive or final
- *                         response, or a periodic message it subscribed.
+ *                         response, a periodic message it subscribed, or
+ *                         [EDS#828] a ResponseOnEvent event of its client.
  *                         A job's frame is the server's own (its tx_buf,
- *                         unchanged until push_done); a periodic message is
- *                         the executor's copy (EDS_EXEC_PERIODIC_TX).
+ *                         unchanged until push_done); a periodic message or
+ *                         an event is in the executor's push_buf (one
+ *                         uds_msg_buf_t, held when EDS_EXEC_PERIODIC_TX or
+ *                         EDS_ROE_ENABLED).
+ *    uds_exec_push_is_event() / uds_exec_push_take_event()
+ *                         [EDS#828] the routed frame is an event; take it
+ *                         to send it (copy it first: push_buf is reused once
+ *                         push_done is called). uds_exec_push_frame() takes
+ *                         an event too. An event no producer takes
+ *                         within EDS_EXEC_EVENT_TTL_MS is dropped, and one
+ *                         not sent (push_done(false)) is dropped too:
+ *                         fire-and-forget, no retry (ISO 14229-5 §8.8.2).
  *    uds_exec_job_pending()
  *                         true while a job this producer's request started
  *                         may still send it a frame.
@@ -66,7 +77,12 @@
  *    2. posted slots, round-robin, one per slot per pass;
  *    3. uds_server_poll(), its frame routed to the job's source;
  *    4. uds_periodic_pop_due_src(), routed to the subscriber's source;
+ *       4b, before it: [EDS#828] uds_roe_pop_due_src(), routed to the
+ *       event's client, only while no slot is in use and no job is pending
+ *       (ISO 14229-1:2026 §9.9.1 rule b): events go before periodic messages;
  *    5. a pending ECUReset, once its source released the response.
+ *  [EDS#828] Step 1 also runs uds_roe_tick_1ms() per tick, and step 4b
+ *  first drops an event no producer has taken within EDS_EXEC_EVENT_TTL_MS.
  *
  * SAFETY  : No malloc. No recursion. No RTOS call. The critical section
  *           guards only this module's own small state, never a dispatch.
@@ -107,6 +123,25 @@
 #  else
 #    define EDS_EXEC_PERIODIC_TX  (1)
 #  endif
+#endif
+
+/*
+ * [EDS#828] The executor holds push_buf for periodic messages and for
+ * ResponseOnEvent events. With EDS_EXEC_PERIODIC_TX 0 and ROE off it holds
+ * none.
+ */
+#if (EDS_EXEC_PERIODIC_TX != 0) || EDS_ROE_ENABLED
+#  define EDS_EXEC_PUSH_BUF  (1)
+#else
+#  define EDS_EXEC_PUSH_BUF  (0)
+#endif
+
+#if EDS_ROE_ENABLED
+/** [EDS#828] An event no producer takes within this many ms is dropped, so it
+ *  cannot hold the one push slot (roe.event_ttl_ms). */
+#ifndef EDS_EXEC_EVENT_TTL_MS
+#define EDS_EXEC_EVENT_TTL_MS   (50U)
+#endif
 #endif
 
 /** Most 1 ms ticks one pass runs; the rest carries over (eds_elapsed). */
@@ -155,6 +190,11 @@ typedef struct uds_exec_stats {
     uint32_t dropped;           /**< DROPPED requests.                                 */
     uint32_t periodic_dropped;  /**< Periodic frames for a source with no producer.   */
     uint32_t max_queue_wait_ms; /**< Longest submit-to-dispatch wait.                  */
+#if EDS_ROE_ENABLED
+    uint32_t event_sent;        /**< [EDS#828] Events a producer reported sent.        */
+    uint32_t event_dropped;     /**< [EDS#828] Events not sent: no producer for the
+                                 *   client, TTL, push_done(false), a gone source.     */
+#endif
 } uds_exec_stats_t;
 
 /** @cond INTERNAL */
@@ -180,7 +220,8 @@ typedef struct uds_exec_slot {
 typedef enum uds_exec_push_kind {
     UDS_EXEC_PUSH_NONE     = 0U,
     UDS_EXEC_PUSH_JOB      = 1U,
-    UDS_EXEC_PUSH_PERIODIC = 2U
+    UDS_EXEC_PUSH_PERIODIC = 2U,
+    UDS_EXEC_PUSH_EVENT    = 3U   /* [EDS#828] a ResponseOnEvent event */
 } uds_exec_push_kind_t;
 /** @endcond */
 
@@ -199,8 +240,12 @@ typedef struct uds_exec {
     uint8_t              push_src;
     uint8_t              push_state;  /* idle, ready, sent or failed           */
     const uds_msg_buf_t *push_frame;  /* the frame in flight [EDS#662]         */
-#if (EDS_EXEC_PERIODIC_TX != 0)
-    uds_msg_buf_t        push_buf;    /* a periodic message in flight          */
+#if (EDS_EXEC_PUSH_BUF != 0)
+    uds_msg_buf_t        push_buf;    /* a periodic message or an event in flight */
+#endif
+#if EDS_ROE_ENABLED
+    uint32_t             push_ready_ms; /* [EDS#828] when the event was routed   */
+    bool                 push_taken;    /* [EDS#828] a producer took the event    */
 #endif
     uds_exec_stats_t     stats;
     bool                 initialized;
@@ -254,16 +299,35 @@ void uds_exec_release(uds_exec_t *ex, uint8_t src);
  *        then call uds_exec_push_done(). The same frame is returned until then.
  * @param[out] periodic  Optional (NULL): true for a periodic message (on CAN
  *                       a UUDT frame on its own ID), false for a job's frame
- *                       (a 7F sid 78 or the final response, on the channel).
+ *                       (a 7F sid 78 or the final response, on the channel)
+ *                       or an event [EDS#828], which this call takes.
  */
 const uds_msg_buf_t *uds_exec_push_frame(uds_exec_t *ex, uint8_t src, bool *periodic);
 
 /**
  * @brief Producer: the routed frame was sent (sent = true) or could not be
  *        (false: a job frame is offered again on the next pass; a periodic
- *        frame waits for its next period).
+ *        frame waits for its next period; an event is dropped [EDS#828]).
  */
 void uds_exec_push_done(uds_exec_t *ex, uint8_t src, bool sent);
+
+#if EDS_ROE_ENABLED
+/**
+ * @brief [EDS#828] Producer: true if the frame routed to it is a
+ *        ResponseOnEvent event (uds_exec_push_frame() reports it with
+ *        periodic = false: on CAN it is a USDT message on the response ID).
+ */
+bool uds_exec_push_is_event(uds_exec_t *ex, uint8_t src);
+
+/**
+ * @brief [EDS#828] Producer: take the event routed to it, to send it now.
+ *        After this the TTL no longer drops it: the producer must call
+ *        uds_exec_push_done(). Copy the frame before sending it if the
+ *        transport keeps a pointer to it (ISO-TP does for multi-frame).
+ * @return The event, or NULL if the routed frame is not an event for src.
+ */
+const uds_msg_buf_t *uds_exec_push_take_event(uds_exec_t *ex, uint8_t src);
+#endif
 
 /**
  * @brief Producer: true while a job its request started can still route it a

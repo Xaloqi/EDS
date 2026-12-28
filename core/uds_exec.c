@@ -21,6 +21,9 @@
 #include "uds_exec.h"
 #include "uds_periodic.h"
 #include "eds_race_point.h"
+#if EDS_ROE_ENABLED
+#include "uds_roe.h"   /* [EDS#828] */
+#endif
 
 #include <stddef.h>
 #include <string.h>
@@ -55,6 +58,12 @@ static void s_step_job(uds_exec_t *ex);
 #if (EDS_EXEC_PERIODIC_TX != 0)
 static void s_pop_periodic(uds_exec_t *ex);
 static void s_route_periodic(uds_exec_t *ex, uint8_t psrc);
+#endif
+#if EDS_ROE_ENABLED
+static void s_expire_event(uds_exec_t *ex);
+static bool s_idle_for_event(const uds_exec_t *ex);
+static void s_pop_event(uds_exec_t *ex);
+static void s_route_event(uds_exec_t *ex, uint8_t esrc);
 #endif
 static void s_do_reset(uds_exec_t *ex);
 static bool s_is_response_pending(const uds_msg_buf_t *resp);
@@ -107,6 +116,9 @@ static void s_run_ticks(uds_exec_t *ex)
     while (n > 0U) {
         (void)uds_server_tick_1ms(ex->cfg.srv);
         (void)uds_periodic_tick_1ms();
+#if EDS_ROE_ENABLED
+        uds_roe_tick_1ms();   /* [EDS#828] the ResponseOnEvent scheduler */
+#endif
         n--;
     }
 }
@@ -121,6 +133,16 @@ static void s_finish_push(uds_exec_t *ex)
     state = ex->push_state;
     kind  = ex->push_kind;
     if ((state == (uint8_t)EXEC_PUSH_SENT) || (state == (uint8_t)EXEC_PUSH_FAILED)) {
+#if EDS_ROE_ENABLED
+        /* [EDS#828] Fire-and-forget: an event not sent is dropped, no retry. */
+        if (kind == UDS_EXEC_PUSH_EVENT) {
+            if (state == (uint8_t)EXEC_PUSH_SENT) {
+                ex->stats.event_sent++;
+            } else {
+                ex->stats.event_dropped++;
+            }
+        }
+#endif
         ex->push_state = (uint8_t)EXEC_PUSH_IDLE;
         ex->push_kind  = UDS_EXEC_PUSH_NONE;
         ex->push_src   = EXEC_SRC_NONE;
@@ -145,6 +167,11 @@ static void s_drop_gone(uds_exec_t *ex)
     ex->gone_mask = (uint8_t)0U;
     if ((gone != (uint8_t)0U) && (ex->push_state == (uint8_t)EXEC_PUSH_READY) &&
         ((gone & (uint8_t)(1U << ex->push_src)) != (uint8_t)0U)) {
+#if EDS_ROE_ENABLED
+        if (ex->push_kind == UDS_EXEC_PUSH_EVENT) {
+            ex->stats.event_dropped++;   /* [EDS#828] */
+        }
+#endif
         ex->push_state = (uint8_t)EXEC_PUSH_IDLE;
         ex->push_kind  = UDS_EXEC_PUSH_NONE;
         ex->push_src   = EXEC_SRC_NONE;
@@ -344,6 +371,85 @@ static void s_route_periodic(uds_exec_t *ex, uint8_t psrc)
     }
 }
 #endif /* EDS_EXEC_PERIODIC_TX */
+
+#if EDS_ROE_ENABLED
+/* [EDS#828] An event no producer took within EDS_EXEC_EVENT_TTL_MS is
+ * dropped, so a client with no connection (or a busy producer) cannot hold
+ * the one push slot and starve periodic messages. A taken event is the
+ * producer's until it calls push_done. */
+static void s_expire_event(uds_exec_t *ex)
+{
+    uint32_t now = ex->cfg.now_ms();
+
+    ex->cfg.enter();
+    if ((ex->push_state == (uint8_t)EXEC_PUSH_READY) &&
+        (ex->push_kind == UDS_EXEC_PUSH_EVENT) && !ex->push_taken &&
+        ((uint32_t)(now - ex->push_ready_ms) >= (uint32_t)EDS_EXEC_EVENT_TTL_MS)) {
+        ex->push_state = (uint8_t)EXEC_PUSH_IDLE;
+        ex->push_kind  = UDS_EXEC_PUSH_NONE;
+        ex->push_src   = EXEC_SRC_NONE;
+        ex->stats.event_dropped++;
+    }
+    ex->cfg.exit();
+}
+
+/* Rule b (ISO 14229-1:2026 §9.9.1): no request posted, running or waiting
+ * to be collected, no pending job, the mailbox free. Caller holds the lock. */
+static bool s_idle_for_event(const uds_exec_t *ex)
+{
+    uint8_t i;
+    bool    idle = (ex->push_state == (uint8_t)EXEC_PUSH_IDLE) &&
+                   (ex->job_src == EXEC_SRC_NONE) &&
+                   (ex->reset_type == (uint8_t)0U);
+
+    for (i = (uint8_t)0U; i < ex->cfg.producer_count; i++) {
+        if (ex->slots[i].state != UDS_EXEC_SLOT_FREE) {
+            idle = false;
+        }
+    }
+    return idle;
+}
+
+/* 4b. One due event, routed to the client whose logic it is. */
+static void s_pop_event(uds_exec_t *ex)
+{
+    uint8_t esrc = EXEC_SRC_NONE;
+    bool    idle;
+
+    ex->cfg.enter();
+    idle = s_idle_for_event(ex);
+    ex->cfg.exit();
+
+    if (idle && (uds_roe_pop_due_src(&ex->push_buf, &esrc) == UDS_STATUS_OK)) {
+        s_route_event(ex, esrc);
+    }
+}
+
+/* Hand a popped event to its client's producer, or count it dropped. */
+static void s_route_event(uds_exec_t *ex, uint8_t esrc)
+{
+    uint8_t  idx = s_index(ex, esrc);
+    uint32_t now = ex->cfg.now_ms();
+
+    ex->cfg.enter();
+    if (idx < ex->cfg.producer_count) {
+        ex->push_frame    = &ex->push_buf;
+        ex->push_kind     = UDS_EXEC_PUSH_EVENT;
+        ex->push_src      = esrc;
+        ex->push_ready_ms = now;
+        ex->push_taken    = false;
+        ex->push_state    = (uint8_t)EXEC_PUSH_READY;
+    } else {
+        ex->stats.event_dropped++;
+        idx = ex->cfg.producer_count;
+    }
+    ex->cfg.exit();
+
+    if (idx < ex->cfg.producer_count) {
+        s_notify(ex, idx);
+    }
+}
+#endif /* EDS_ROE_ENABLED */
 
 /* 5. The ECUReset, once its source has released (sent) the response. */
 static void s_do_reset(uds_exec_t *ex)
@@ -586,6 +692,13 @@ const uds_msg_buf_t *uds_exec_push_frame(uds_exec_t *ex, uint8_t src, bool *peri
         if ((ex->push_state == (uint8_t)EXEC_PUSH_READY) && (ex->push_src == src)) {
             frame       = ex->push_frame;
             is_periodic = (ex->push_kind == UDS_EXEC_PUSH_PERIODIC);
+#if EDS_ROE_ENABLED
+            /* [EDS#828] A producer that has the frame owns it until
+             * push_done: the event TTL no longer applies. */
+            if (ex->push_kind == UDS_EXEC_PUSH_EVENT) {
+                ex->push_taken = true;
+            }
+#endif
         }
         ex->cfg.exit();
     }
@@ -612,6 +725,37 @@ void uds_exec_push_done(uds_exec_t *ex, uint8_t src, bool sent)
         s_wake(ex);
     }
 }
+
+#if EDS_ROE_ENABLED
+bool uds_exec_push_is_event(uds_exec_t *ex, uint8_t src)
+{
+    bool is_event = false;
+
+    if (s_ready(ex)) {
+        ex->cfg.enter();
+        is_event = (ex->push_state == (uint8_t)EXEC_PUSH_READY) && (ex->push_src == src) &&
+                   (ex->push_kind == UDS_EXEC_PUSH_EVENT);
+        ex->cfg.exit();
+    }
+    return is_event;
+}
+
+const uds_msg_buf_t *uds_exec_push_take_event(uds_exec_t *ex, uint8_t src)
+{
+    const uds_msg_buf_t *frame = NULL;
+
+    if (s_ready(ex)) {
+        ex->cfg.enter();
+        if ((ex->push_state == (uint8_t)EXEC_PUSH_READY) && (ex->push_src == src) &&
+            (ex->push_kind == UDS_EXEC_PUSH_EVENT)) {
+            ex->push_taken = true;
+            frame = ex->push_frame;
+        }
+        ex->cfg.exit();
+    }
+    return frame;
+}
+#endif /* EDS_ROE_ENABLED */
 
 bool uds_exec_job_pending(uds_exec_t *ex, uint8_t src)
 {
@@ -648,6 +792,10 @@ bool uds_exec_run_once(uds_exec_t *ex)
         s_drop_gone(ex);
         s_serve_slots(ex);
         s_poll_job(ex);
+#if EDS_ROE_ENABLED
+        s_expire_event(ex);
+        s_pop_event(ex);      /* 4b, before periodic [EDS#828] */
+#endif
 #if (EDS_EXEC_PERIODIC_TX != 0)
         s_pop_periodic(ex);
 #endif

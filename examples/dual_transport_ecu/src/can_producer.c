@@ -137,6 +137,38 @@ static void send_response(can_producer_t *p)
     }
 }
 
+#if EDS_ROE_ENABLED
+/* [EDS#828] A ResponseOnEvent event: a USDT message on the response ID. It
+ * waits while ISO-TP is receiving a request or still sending (ISO 14229-1:2026
+ * §9.9.1 rule b; the executor drops it after EDS_EXEC_EVENT_TTL_MS). Taken,
+ * it is copied (ISO-TP keeps a pointer for a multi-frame one) and sent once;
+ * not sent, it is dropped (fire-and-forget). */
+static void send_event(can_producer_t *p)
+{
+    const uds_msg_buf_t *f;
+    isotp_state_t        rx = ISOTP_STATE_IDLE;
+    isotp_state_t        tx = ISOTP_STATE_IDLE;
+    uds_status_t         rc = UDS_STATUS_ERR_INVALID_PARAM;
+
+    (void)isotp_get_rx_state(p->tp, &rx);
+    (void)isotp_get_tx_state(p->tp, &tx);
+    if ((rx == ISOTP_STATE_IDLE) &&
+        ((tx == ISOTP_STATE_IDLE) || (tx == ISOTP_STATE_ERROR))) {
+        f = uds_exec_push_take_event(p->ex, p->src);
+        if (f != NULL) {
+            if (f->length <= (uint16_t)CAN_PRODUCER_EVENT_MAX) {
+                (void)memcpy(p->event, f->data, (size_t)f->length);
+                rc = isotp_transmit(p->tp, p->event, (uint32_t)f->length);
+            }
+            if (rc == UDS_STATUS_OK) {
+                p->stats.pushed++;
+            }
+            uds_exec_push_done(p->ex, p->src, rc == UDS_STATUS_OK);
+        }
+    }
+}
+#endif
+
 /* A frame the executor routed here: a job's 7F sid 78 or final response on
  * the ISO-TP channel, or a periodic message as a UUDT frame (EDS#546). Not
  * sent: offered again (a job frame) or skipped until its next period. */
@@ -146,6 +178,12 @@ static void send_pushed(can_producer_t *p)
     bool                 periodic = false;
     uds_status_t         rc;
 
+#if EDS_ROE_ENABLED
+    if (uds_exec_push_is_event(p->ex, p->src)) {
+        send_event(p);
+        return;
+    }
+#endif
     f = uds_exec_push_frame(p->ex, p->src, &periodic);
     if (f != NULL) {
         rc = periodic ? isotp_transmit_uudt(p->tp, f->data, (uint32_t)f->length)
