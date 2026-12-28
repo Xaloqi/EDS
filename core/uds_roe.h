@@ -190,6 +190,13 @@ void uds_roe_clear(uint8_t src);
 bool uds_roe_get_activated(uint8_t src, uint8_t *out_mask, uint8_t *out_strt,
                            uint8_t *out_len);
 
+/**
+ * @brief [EDS#828] True if src's logic is set up and started: an event can
+ *        become due for it. Takes the DTC lock, so a producer's thread may
+ *        call it (doip_server.c shortens its idle wait while it is true).
+ */
+bool uds_roe_is_started(uint8_t src);
+
 /** @brief Rule e: a DiagnosticSessionControl into a non-default session. */
 void uds_roe_on_non_default_session(void);
 

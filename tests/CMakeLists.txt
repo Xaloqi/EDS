@@ -785,6 +785,12 @@ add_diag_test(test_doip_lifecycle
     SOURCES
         "${TEST_UNIT_DIR}/test_doip_lifecycle.c"
 )
+add_diag_test(test_doip_roe
+    SOURCES
+        "${TEST_UNIT_DIR}/test_doip_roe.c"
+    DEFINES
+        EDS_ROE_ENABLED=1
+)
 
 # [EDS#777] The one DoIP protocol version is a build option; this build uses 0x04.
 add_diag_test(test_doip_protocol_version

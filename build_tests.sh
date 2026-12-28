@@ -321,6 +321,11 @@ extra_flags_for_test() {
             # [EDS#828] The executor's step 4b (events), with periodic TX.
             echo "-DEDS_ROE_ENABLED=1"
             ;;
+        test_doip_roe)
+            # [EDS#828] The DoIP server's event path and its sliced idle wait,
+            # on the executor (same archive as test_uds_exec_roe).
+            echo "-DEDS_ROE_ENABLED=1"
+            ;;
         test_uds_exec_roe_no_periodic)
             # [EDS#828] Events in a build without periodic TX.
             echo "-DEDS_ROE_ENABLED=1 -DEDS_EXEC_PERIODIC_TX=0"
@@ -533,6 +538,7 @@ TESTS=(
     # itself (inactivity bounds, the EDS#193/#218 guards at loop level,
     # supervision check-in) -- the two modules above never enter the loop.
     test_doip_lifecycle
+    test_doip_roe
     # [EDS#777] The one DoIP protocol version is a build option; this module
     # is built with version 4 (see extra_flags_for_test).
     test_doip_protocol_version

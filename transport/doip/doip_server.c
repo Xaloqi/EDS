@@ -38,6 +38,9 @@
 #include "uds_types.h"
 #include "eds_elapsed.h"      /* [EDS#412] connection lifetime */
 #include "uds_security_algo.h" /* [EDS#358] EDS_BUILD_IS_PRODUCTION (SEC-BUILD-MODE-01) */
+#if EDS_ROE_ENABLED
+#include "uds_roe.h"          /* [EDS#828] uds_roe_is_started() */
+#endif
 
 /* [#31] WCET measurement scaffolding — see platform/zephyr/zephyr_wcet.h's
  * header comment. DIAG_WCET_MEASURE is never defined by any real build; this
@@ -904,6 +907,57 @@ static uds_status_t doip_exec_run_job(doip_server_state_t *s,
     }
     return rc;
 }
+
+#if EDS_ROE_ENABLED
+/* [EDS#828] True while this server's source has a started event logic (and
+ * the executor routes events): the idle wait then runs in DOIP_EVENT_POLL_MS
+ * slices. */
+static bool doip_event_started(void)
+{
+    return (s_exec != NULL) && uds_roe_is_started(DOIP_SRC);
+}
+
+/* [EDS#828] A ResponseOnEvent event the executor routed to this source.
+ * Called between frames only, after a wait with nothing received, so no
+ * request is being received on this connection (ISO 14229-1:2026 §9.9.1
+ * rule b; the executor itself waits for every slot to be free). Taken, it
+ * is copied into tx_buf as a 0x8001 diagnostic message to the tester's
+ * logical address and sent once (fire-and-forget, ISO 14229-5 §8.8.2).
+ * Without routing active it is dropped: there is no tester address to send
+ * it to. Either way the executor is told (event_sent / event_dropped). */
+static void doip_exec_send_event(doip_server_state_t *s)
+{
+    const uds_msg_buf_t *f;
+    uds_status_t         rc = UDS_STATUS_ERR_CONDITIONS_NOT_MET;
+    uint32_t             payload_len;
+
+    if ((s_exec == NULL) || !uds_exec_push_is_event(s_exec, DOIP_SRC)) {
+        return;
+    }
+    f = uds_exec_push_take_event(s_exec, DOIP_SRC);
+    if (f == NULL) {
+        return;
+    }
+    payload_len = (uint32_t)f->length + 4U;
+    if (s->routing_active && (f->length > 0U) &&
+        (payload_len <= (uint32_t)(DOIP_MAX_PDU_SIZE - DOIP_HEADER_LEN))) {
+        (void)doip_encode_header(s->tx_buf, DOIP_PT_DIAGNOSTIC_MSG, payload_len);
+        s->tx_buf[DOIP_HEADER_LEN + 0U] = (uint8_t)((s->logical_address >> 8U) & 0xFFU);
+        s->tx_buf[DOIP_HEADER_LEN + 1U] = (uint8_t)(s->logical_address & 0xFFU);
+        s->tx_buf[DOIP_HEADER_LEN + 2U] = (uint8_t)((s->tester_address >> 8U) & 0xFFU);
+        s->tx_buf[DOIP_HEADER_LEN + 3U] = (uint8_t)(s->tester_address & 0xFFU);
+        (void)memcpy(&s->tx_buf[DOIP_HEADER_LEN + 4U], f->data, (size_t)f->length);
+        rc = doip_send_all(s, s->tx_buf, (size_t)(DOIP_HEADER_LEN + payload_len));
+    }
+    if (rc == UDS_STATUS_OK) {
+        s->frames_sent++;
+        s->events_sent++;
+    } else {
+        s->events_dropped++;
+    }
+    uds_exec_push_done(s_exec, DOIP_SRC, rc == UDS_STATUS_OK);
+}
+#endif /* EDS_ROE_ENABLED */
 
 /* The executor path: no UDS call on this thread. */
 static uds_status_t doip_exec_exchange(doip_server_state_t *s,
@@ -1913,9 +1967,15 @@ uds_status_t eds_doip_server_run(doip_server_state_t *s,
         eds_elapsed_t conn_age;
         eds_elapsed_init(&conn_age, s_ops->uptime_ms());
 
+#if EDS_ROE_ENABLED
+        /* [EDS#828] Idle ms on this connection in the waits before this one:
+         * with event slices, the bounds are counted in elapsed ms. */
+        uint32_t conn_idle_ms = 0U;
+#else
         /* [EDS#400] Idle polls on this connection so far, in total — see
          * DOIP_INITIAL_INACTIVITY_POLLS / DOIP_MAX_CONNECTION_IDLE_POLLS. */
         uint32_t conn_idle_polls = 0U;
+#endif
 
         /* [EDS#409] An alive check of this connection is running. */
         bool          alive_check = false;
@@ -1941,12 +2001,25 @@ uds_status_t eds_doip_server_run(doip_server_state_t *s,
              * bound is spent. Only DOIP_TCP_RECV_TIMEOUT is silence; any
              * other non-positive return is a closed or dead socket. */
             uint8_t hdr_buf[DOIP_HEADER_LEN];
+#if EDS_ROE_ENABLED
+            /* [EDS#828] This wait's idle time, in ms, as of its last quiet
+             * poll (an alive check's wait is not counted, as before). */
+            eds_elapsed_t idle_age;
+            uint32_t      idle_ms = 0U;
+            eds_elapsed_init(&idle_age, s_ops->uptime_ms());
+#else
             uint32_t idle_polls = 0U;
+#endif
             int first = 0;
 
             for (;;) {
                 uint32_t wait_ms = (uint32_t)DOIP_IDLE_POLL_MS;
 
+#if EDS_ROE_ENABLED
+                if (doip_event_started()) {
+                    wait_ms = (uint32_t)DOIP_EVENT_POLL_MS;   /* [EDS#828] */
+                }
+#endif
                 if (alive_check) {
                     /* [EDS#409] The current tester has until
                      * DOIP_ALIVE_CHECK_TIMEOUT_MS to send anything. */
@@ -1954,7 +2027,13 @@ uds_status_t eds_doip_server_run(doip_server_state_t *s,
                     if (spent >= (uint32_t)DOIP_ALIVE_CHECK_TIMEOUT_MS) {
                         goto connection_closed;   /* the waiting tester takes over */
                     }
+#if EDS_ROE_ENABLED
+                    if (((uint32_t)DOIP_ALIVE_CHECK_TIMEOUT_MS - spent) < wait_ms) {
+                        wait_ms = (uint32_t)DOIP_ALIVE_CHECK_TIMEOUT_MS - spent;
+                    }
+#else
                     wait_ms = (uint32_t)DOIP_ALIVE_CHECK_TIMEOUT_MS - spent;
+#endif
                 }
 
                 /* [EDS#392] With discovery on, a poll that passes on the
@@ -1972,9 +2051,29 @@ uds_status_t eds_doip_server_run(doip_server_state_t *s,
                 if (first != DOIP_TCP_RECV_TIMEOUT) {
                     break;
                 }
+#if EDS_ROE_ENABLED
+                doip_exec_send_event(s);   /* [EDS#828] nothing is being received */
+#endif
                 if (alive_check) {
                     continue;   /* the check's wait is not idleness */
                 }
+#if EDS_ROE_ENABLED
+                /* [EDS#828] The same bounds as the poll counts below, in ms:
+                 * a 10 ms slice is not a 1000 ms poll. */
+                idle_ms = eds_elapsed_since(&idle_age, s_ops->uptime_ms());
+                if (!s->routing_active &&
+                    ((conn_idle_ms + idle_ms) >=
+                     ((uint32_t)DOIP_INITIAL_INACTIVITY_POLLS * (uint32_t)DOIP_IDLE_POLL_MS))) {
+                    goto connection_closed;
+                }
+                if (idle_ms >= ((uint32_t)DOIP_GENERAL_INACTIVITY_POLLS * (uint32_t)DOIP_IDLE_POLL_MS)) {
+                    goto connection_closed;
+                }
+                if ((conn_idle_ms + idle_ms) >=
+                    ((uint32_t)DOIP_MAX_CONNECTION_IDLE_POLLS * (uint32_t)DOIP_IDLE_POLL_MS)) {
+                    goto connection_closed;
+                }
+#else
                 idle_polls++;
                 conn_idle_polls++;
                 if (!s->routing_active &&
@@ -1987,6 +2086,7 @@ uds_status_t eds_doip_server_run(doip_server_state_t *s,
                 if (conn_idle_polls >= (uint32_t)DOIP_MAX_CONNECTION_IDLE_POLLS) {
                     goto connection_closed;
                 }
+#endif
                 if (doip_lifetime_spent(s, &conn_age)) {
                     goto connection_closed;
                 }
@@ -1999,6 +2099,9 @@ uds_status_t eds_doip_server_run(doip_server_state_t *s,
                     alive_check = true;
                 }
             }
+#if EDS_ROE_ENABLED
+            conn_idle_ms += idle_ms;
+#endif
             if (first <= 0) {
                 goto connection_closed;
             }

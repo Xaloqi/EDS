@@ -272,6 +272,18 @@ extern "C" {
 #define DOIP_MAX_CONNECTION_IDLE_POLLS (1800U)
 #endif
 
+/** [EDS#828] With ResponseOnEvent (EDS_ROE_ENABLED): while this server's
+ * source has a started event logic, the wait between frames runs in slices
+ * of this many ms, so an event goes out within about one slice. The
+ * inactivity bounds above are then counted in elapsed ms (their poll count
+ * times DOIP_IDLE_POLL_MS), not in polls, so they hold at any slice. */
+#ifndef DOIP_EVENT_POLL_MS
+#define DOIP_EVENT_POLL_MS (10U)
+#endif
+#if (DOIP_EVENT_POLL_MS == 0U) || (DOIP_EVENT_POLL_MS > DOIP_IDLE_POLL_MS)
+#error "DOIP_EVENT_POLL_MS must be 1..DOIP_IDLE_POLL_MS"
+#endif
+
 /**
  * [SEC-DOIP-SEND-01] Send timeout in ms that both platform bindings set
  * (SO_SNDTIMEO) on every accepted connection. Without it a blocking
@@ -746,6 +758,12 @@ typedef struct doip_server_state {
     uint32_t testers_replaced;    /**< Current tester closed, waiting one adopted. */
     uint32_t testers_refused;     /**< Waiting tester answered 0x01 and closed. */
     uint32_t waiting_dropped;     /**< Waiting tester closed: no valid routing activation. */
+#if EDS_ROE_ENABLED
+    /** [EDS#828] ResponseOnEvent events (executor builds). Diagnostic
+     * counters, never reset except at init. */
+    uint32_t events_sent;         /**< Sent as 0x8001 to the tester. */
+    uint32_t events_dropped;      /**< Taken, not sent: no routing active, or a send error. */
+#endif
 } doip_server_state_t;
 
 /* ============================================================================

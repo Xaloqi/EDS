@@ -377,6 +377,19 @@ bool uds_roe_get_activated(uint8_t src, uint8_t *out_mask, uint8_t *out_strt,
     return found;
 }
 
+bool uds_roe_is_started(uint8_t src)
+{
+    bool         started = false;
+    roe_logic_t *l       = s_logic_of(src);
+
+    if (l != NULL) {
+        dtc_database_lock();
+        started = l->setup && l->active;
+        dtc_database_unlock();
+    }
+    return started;
+}
+
 void uds_roe_on_non_default_session(void)
 {
     uint8_t i;
