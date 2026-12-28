@@ -1,0 +1,93 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/Xaloqi/EDS/main/schema/evidence.schema.json",
+  "$comment": "SPDX-License-Identifier: Apache-2.0. Copyright (c) 2026 Xaloqi. This file is licensed Apache-2.0, not GPL-2.0-only like the runtime: a tool that checks a release's evidence may vendor it. Written by scripts/gen_evidence_manifest.py (EDS#835).",
+  "title": "Xaloqi EDS release evidence manifest",
+  "description": "One file per EDS release (evidence.json, attached to the GitHub Release) that lists the release's evidence files and the SHA-256 of each: the release-gate summary, the MISRA C:2012 report, the line-coverage report, the mutation-testing floor, the conformance-vector results, sbom.json, the SPDX documents and docs/PERFORMANCE.md, all from one commit. The manifest records what was produced. It does not certify the result: each file holds its own result. `gen_evidence_manifest.py --verify evidence.json` hashes each file again and fails on a mismatch or a missing file. Readers of a 1.x manifest must ignore keys they do not know: a minor version only adds optional keys.",
+  "type": "object",
+  "required": ["manifest_version", "generator", "product", "version", "commit", "generated_at", "evidence"],
+  "properties": {
+    "manifest_version": {
+      "description": "Version of this format, MAJOR.MINOR. A new major version may remove or change keys; a new minor version only adds optional keys.",
+      "type": "string",
+      "pattern": "^1\\.[0-9]+$"
+    },
+    "generator": {
+      "description": "The tool that wrote the manifest.",
+      "type": "string",
+      "minLength": 1
+    },
+    "product": {
+      "description": "The product the evidence is for.",
+      "const": "Xaloqi EDS"
+    },
+    "version": {
+      "description": "The release version, without the leading v, for example 1.37.0. A dry run may use a suffix, for example 1.38.0-dryrun.",
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?$"
+    },
+    "commit": {
+      "description": "The full SHA-1 of the EDS commit the evidence was produced from: the commit the release tag points at.",
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$"
+    },
+    "generated_at": {
+      "description": "When the manifest was written, UTC, RFC 3339 with a Z suffix. With SOURCE_DATE_EPOCH set, that time, so two runs over the same files write the same bytes.",
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+    },
+    "evidence": {
+      "description": "One entry per file, sorted by kind, then path. Every kind in $defs/kind appears at least once: a manifest that lacks one is not valid.",
+      "type": "array",
+      "items": {"$ref": "#/$defs/entry"},
+      "allOf": [
+        {"contains": {"properties": {"kind": {"const": "gate_summary"}}}},
+        {"contains": {"properties": {"kind": {"const": "misra_report"}}}},
+        {"contains": {"properties": {"kind": {"const": "coverage_report"}}}},
+        {"contains": {"properties": {"kind": {"const": "mutation_floor"}}}},
+        {"contains": {"properties": {"kind": {"const": "conformance_results"}}}},
+        {"contains": {"properties": {"kind": {"const": "sbom"}}}},
+        {"contains": {"properties": {"kind": {"const": "spdx"}}}},
+        {"contains": {"properties": {"kind": {"const": "performance"}}}}
+      ]
+    }
+  },
+  "$defs": {
+    "kind": {
+      "description": "What the file is. gate_summary: the release gate's summary (toolchain scripts/release_gate.sh). misra_report: misra_analysis.py's report for the commit. coverage_report: the host suite's lcov tracefile or check_coverage.py's summary. mutation_floor: tests/mutation/floor.tsv, the declared mutation-score floor. conformance_results: the results of the ISO 15765-2, ISO 14229-1 and ISO 13400-2 conformance-vector tests (tests/unit_runnable/test_*_conformance_vectors.c). sbom: sbom.json (CycloneDX). spdx: one SPDX tarball from scripts/build_spdx.sh; a release has one per reference build. performance: docs/PERFORMANCE.md at the commit.",
+      "enum": [
+        "gate_summary",
+        "misra_report",
+        "coverage_report",
+        "mutation_floor",
+        "conformance_results",
+        "sbom",
+        "spdx",
+        "performance"
+      ]
+    },
+    "entry": {
+      "type": "object",
+      "required": ["kind", "path", "sha256", "size"],
+      "properties": {
+        "kind": {"$ref": "#/$defs/kind"},
+        "path": {
+          "description": "The file's path relative to the manifest's base directory, with forward slashes. Never absolute and never with a .. component.",
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^(?!/)(?!.*(^|/)\\.\\.(/|$))[^\\\\]+$"
+        },
+        "sha256": {
+          "description": "SHA-256 of the file's bytes, lowercase hex.",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "size": {
+          "description": "The file's size in bytes.",
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    }
+  }
+}
