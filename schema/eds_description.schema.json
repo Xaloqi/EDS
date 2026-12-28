@@ -3,7 +3,7 @@
   "$id": "https://raw.githubusercontent.com/Xaloqi/EDS/main/schema/eds_description.schema.json",
   "$comment": "SPDX-License-Identifier: Apache-2.0. Copyright (c) 2026 Xaloqi. This file is licensed Apache-2.0, not GPL-2.0-only like the runtime: a host tool may vendor it. The JSON that codegen --description writes is the output of the user's own configuration.",
   "title": "Xaloqi EDS ECU description",
-  "description": "A machine-readable description of one ECU, written by codegen --description from diagnostics_config.yaml: identity, transport, timing, sessions, security levels, DIDs with typed encodings, DTCs with their snapshot and extended-data records, and routines with typed parameters. It is not ODX and not an ASAM SOVD capability description. Since 1.1.0 it also lists the services the ECU serves (the default access table) and the DIDs the stack serves itself (0xF186, 0xFF00, and 0xF184 with a programming fingerprint). Since 1.2.0 each DID has a data category. Since 1.3.0 a DTC that ages has its aging threshold, an extended data record can be an aging counter, and a DTC can have stored-data records (0x19 0x05). Readers of a 1.x description must ignore keys they do not know: a minor version only adds optional keys.",
+  "description": "A machine-readable description of one ECU, written by codegen --description from diagnostics_config.yaml: identity, transport, timing, sessions, security levels, DIDs with typed encodings, DTCs with their snapshot and extended-data records, and routines with typed parameters. It is not ODX and not an ASAM SOVD capability description. Since 1.1.0 it also lists the services the ECU serves (the default access table) and the DIDs the stack serves itself (0xF186, 0xFF00, and 0xF184 with a programming fingerprint). Since 1.2.0 each DID has a data category. Since 1.3.0 a DTC that ages has its aging threshold, an extended data record can be an aging counter, and a DTC can have stored-data records (0x19 0x05). Since 1.4.0 the services list 0x86 ResponseOnEvent (CONFIG_EDS_ROE) when the YAML sets uds_settings.roe. Readers of a 1.x description must ignore keys they do not know: a minor version only adds optional keys.",
   "type": "object",
   "required": [
     "description_version",
@@ -1130,7 +1130,7 @@
         "kconfig": {
           "type": "string",
           "pattern": "^CONFIG_[A-Z0-9_]+$",
-          "description": "Present when the service is compiled only with this Kconfig option (0x29: CONFIG_EDS_AUTH). The description lists it because the config enables the feature; a build without the option answers NRC 0x11."
+          "description": "Present when the service is compiled only with this Kconfig option (0x29: CONFIG_EDS_AUTH; since 1.4.0, 0x86: CONFIG_EDS_ROE). The description lists it because the config enables the feature; a build without the option answers NRC 0x11."
         },
         "item_access": {
           "type": "string",
