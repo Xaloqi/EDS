@@ -65,3 +65,14 @@ set(EDS_SERVICE_SRCS
     ${_EDS_ROOT}/core/uds_services/service_0x37.c   # RequestTransferExit
     ${_EDS_ROOT}/core/uds_services/service_0x3D.c   # WriteMemoryByAddress
 )
+
+# [EDS#828] SID 0x86 ResponseOnEvent, only in a build that turns it on
+# (Zephyr: CONFIG_EDS_ROE; any other build: -DEDS_ROE_ENABLED=1 on the
+# compiler command line and EDS_ROE_ENABLED set for CMake). A build without it
+# compiles neither file, so it is unchanged.
+if(CONFIG_EDS_ROE OR EDS_ROE_ENABLED)
+    list(APPEND EDS_SERVICE_SRCS
+        ${_EDS_ROOT}/core/uds_roe.c                 # event logic, trigger, scheduler
+        ${_EDS_ROOT}/core/uds_services/service_0x86.c   # ResponseOnEvent
+    )
+endif()

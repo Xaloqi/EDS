@@ -390,6 +390,8 @@ STACK_SRCS=(
     "${ROOT}/core/eds_auth_crypto.c"              # [EDS#52 A1] SID 0x29 crypto provider dispatch
     "${ROOT}/core/eds_auth_cert.c"                # [EDS#52 A2] SID 0x29 certificate parser
     "${ROOT}/core/uds_services/service_0x29.c"   # [EDS#52 A3] SID 0x29 (empty unless EDS_AUTH_ENABLED)
+    "${ROOT}/core/uds_roe.c"                      # [EDS#828] SID 0x86 event logic (empty unless EDS_ROE_ENABLED)
+    "${ROOT}/core/uds_services/service_0x86.c"   # [EDS#828] SID 0x86 (empty unless EDS_ROE_ENABLED)
     "${ROOT}/platform/uds_mcuboot_image.c"        # [#232 Phase 2] MCUboot hdr/TLV parser
     "${ROOT}/platform/uds_mcuboot_image_policy.c" # [EDS#319] MCUboot image policy (Zephyr + FreeRTOS)
     # Transport

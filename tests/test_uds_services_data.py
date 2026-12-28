@@ -28,7 +28,7 @@ sys.path.insert(0, str(_REPO_ROOT / "tools"))
 import codegen  # noqa: E402
 
 # The C preprocessor gates the data file may name, and their Kconfig option.
-_GATES = {"EDS_AUTH_ENABLED": "CONFIG_EDS_AUTH"}
+_GATES = {"EDS_AUTH_ENABLED": "CONFIG_EDS_AUTH", "EDS_ROE_ENABLED": "CONFIG_EDS_ROE"}
 
 _MASK_SESSIONS = {
     "UDS_ACL_SESSION_DEFAULT": ["default"],
@@ -136,11 +136,12 @@ def test_parsers_find_every_row() -> None:
     src = _c_sources()
     sids = _sid_values(src["types"])
     table = parse_access_table(src["table"], sids, _security_levels(src["security"]))
-    # UDS_ACCESS_TABLE_DEFAULT_COUNT: 19 without 0x29, 20 with it.
+    # UDS_ACCESS_TABLE_DEFAULT_COUNT: 19 without 0x29 and 0x86 (EDS#828),
+    # one more for each.
     assert len([r for r in table if r["kconfig"] is None]) == 19
-    assert len(table) == 20
-    assert [r["sid"] for r in table if r["kconfig"]] == [0x29]
-    assert len(parse_registration(src["registration"], sids)) == 20
+    assert len(table) == 21
+    assert [r["sid"] for r in table if r["kconfig"]] == [0x29, 0x86]
+    assert len(parse_registration(src["registration"], sids)) == 21
     assert set(parse_core_dids(src["core_dids"])) == {0xF184, 0xF186, 0xFF00}
 
 

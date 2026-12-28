@@ -35,8 +35,12 @@ extern "C" {
 
 /** Maximum number of registered service handlers. */
 #ifndef UDS_SERVER_MAX_HANDLERS
-#if EDS_AUTH_ENABLED
+#if EDS_AUTH_ENABLED && EDS_ROE_ENABLED
+#define UDS_SERVER_MAX_HANDLERS (21U)   /* + SID 0x29 and SID 0x86 */
+#elif EDS_AUTH_ENABLED
 #define UDS_SERVER_MAX_HANDLERS (20U)   /* [EDS#52 A3] + SID 0x29 */
+#elif EDS_ROE_ENABLED
+#define UDS_SERVER_MAX_HANDLERS (20U)   /* [EDS#828] + SID 0x86 */
 #else
 #define UDS_SERVER_MAX_HANDLERS (19U)
 #endif

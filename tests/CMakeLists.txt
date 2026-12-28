@@ -393,6 +393,8 @@ set(DIAG_STACK_SRCS
     "${DIAG_CORE}/eds_auth_crypto.c"       # [EDS#52 A1] SID 0x29 crypto provider dispatch
     "${DIAG_CORE}/eds_auth_cert.c"         # [EDS#52 A2] SID 0x29 certificate parser
     "${DIAG_SERVICES}/service_0x29.c"     # [EDS#52 A3] SID 0x29 (empty unless EDS_AUTH_ENABLED)
+    "${DIAG_CORE}/uds_roe.c"               # [EDS#828] SID 0x86 event logic (empty unless EDS_ROE_ENABLED)
+    "${DIAG_SERVICES}/service_0x86.c"     # [EDS#828] SID 0x86 (empty unless EDS_ROE_ENABLED)
     "${DIAG_PLATFORM}/uds_mcuboot_image.c" # [#232 Phase 2] MCUboot hdr/TLV parser
     "${DIAG_PLATFORM}/uds_mcuboot_image_policy.c" # [EDS#319] MCUboot image policy (Zephyr + FreeRTOS)
     # Transport
