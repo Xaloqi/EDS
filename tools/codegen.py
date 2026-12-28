@@ -2467,6 +2467,8 @@ def build_dtc_config_context(cfg: Dict[str, Any]) -> Dict[str, Any]:
         # [EDS#827] the harness turns on operation cycles and sets the aging
         # thresholds as uds_init.c does (Step 5.3); same builder.
         "dtc_aging": _dtc_aging(cfg),
+        # [EDS#828] build_harness.sh builds 0x86 in with the YAML's settings.
+        "roe": _roe(cfg),
     }
 
 

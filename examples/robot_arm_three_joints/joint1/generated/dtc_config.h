@@ -5,7 +5,7 @@
  *
  * ECU       : RobotArmJoint1
  * Version   : 1.0.0
- * Generated : 2026-12-27T18:15:06Z
+ * Generated : 2026-12-28T16:46:15Z
  *
  * PURPOSE: Per-example DTC table, exposed as an X-macro list so any
  *          translation unit that already links against this example's
@@ -69,6 +69,17 @@
 #define GEN_DTC_OPERATION_CYCLE 1
 #define GEN_DTC_AGING_TABLE(X) \
     X((uint32_t)0xA00101UL, (uint8_t)3U)
+
+/* [Xaloqi/EDS#828] uds_settings.roe: SID 0x86 ResponseOnEvent. Firmware
+ * builds it with CONFIG_EDS_ROE=y and the CONFIG_ lines codegen prints (the
+ * generated uds_init.c checks them); build_harness.sh builds the harness
+ * with EDS_ROE_ENABLED=1 and each GEN_ROE_CFLAG_<macro> below. */
+#define GEN_ROE_ENABLED 1
+#define GEN_ROE_CFLAG_EDS_ROE_CLIENT_MASK 0xFF
+#define GEN_ROE_CFLAG_EDS_ROE_SCHEDULER_RATE_MS 10
+#define GEN_ROE_CFLAG_EDS_ROE_MAX_STRT_RESPONSE 7
+#define GEN_ROE_CFLAG_EDS_ROE_FIFO_DEPTH 8
+#define GEN_ROE_CFLAG_EDS_EXEC_EVENT_TTL_MS 50
 
 /* [Xaloqi/EDS#769] DTC snapshot / extended-data layout, as uds_init.c
  * (Step 5.4, Xaloqi/EDS#388) registers it with dtc_data_store_set_layout();
