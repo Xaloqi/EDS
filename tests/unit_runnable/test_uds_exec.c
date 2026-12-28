@@ -42,6 +42,7 @@
  *     - test_roe_taken_event_is_not_expired
  *     - test_roe_event_for_gone_source_is_discarded
  *     - test_roe_event_waits_for_request_in_progress (rule b)
+ *     - test_roe_event_for_source_without_producer_is_dropped
  *   Calls, order, counters, configuration:
  *     - test_call_runs_on_executor
  *     - test_round_robin_and_queue_wait
@@ -1174,6 +1175,42 @@ ZTEST(uds_exec_suite, test_roe_event_waits_for_request_in_progress)
     zassert_equal(uds_exec_push_frame(&g_ex, SRC_CAN, NULL)->data[6] & 0x01U, 0x00U, "passed");
     uds_exec_push_done(&g_ex, SRC_CAN, true);
 }
+/** TC-EXEC-ROE-008: an event for a client with no producer in this
+ *  executor (the logic set up through the server directly) is dropped and
+ *  counted, not routed to another producer. */
+ZTEST(uds_exec_suite, test_roe_event_for_source_without_producer_is_dropped)
+{
+    static const uint8_t setup_req[] = { 0x86U, 0x01U, 0x02U, 0x01U, 0x19U, 0x0DU };
+    static const uint8_t start_req[] = { 0x86U, 0x05U, 0x02U };
+    uds_exec_cfg_t   c;
+    uds_exec_stats_t st;
+    uds_msg_buf_t    req;
+    uds_msg_buf_t    resp;
+    uint32_t         i;
+
+    setup();
+    prod_reset();
+    c = exec_cfg();
+    c.producer_count = 1U;                       /* CAN only */
+    zassert_equal(uds_exec_init(&g_ex, &c), UDS_STATUS_OK, "");
+    memcpy(req.data, setup_req, sizeof(setup_req));
+    req.length = (uint16_t)sizeof(setup_req);
+    zassert_equal(uds_server_process_request_src(&g_srv, &req, &resp, UDS_ADDRESSING_PHYSICAL, SRC_DOIP),
+                  UDS_STATUS_OK, "");
+    zassert_equal(resp.data[0], 0xC6U, "C6 01");
+    memcpy(req.data, start_req, sizeof(start_req));
+    req.length = (uint16_t)sizeof(start_req);
+    (void)uds_server_process_request_src(&g_srv, &req, &resp, UDS_ADDRESSING_PHYSICAL, SRC_DOIP);
+    zassert_equal(dtc_database_set_status(ROE_DTC, 0x01U), UDS_STATUS_OK, "");
+    for (i = 0U; i < 30U; i++) {
+        g_now++;
+        (void)uds_exec_run_once(&g_ex);
+        zassert_is_null(uds_exec_push_frame(&g_ex, SRC_CAN, NULL), "not to CAN");
+    }
+    (void)uds_exec_get_stats(&g_ex, &st);
+    zassert_equal(st.event_dropped, 1U, "dropped");
+    zassert_equal(st.event_sent, 0U, "");
+}
 #endif /* EDS_ROE_ENABLED */
 
 /* =========================================================================
@@ -1435,6 +1472,7 @@ void run_all_tests(void)
     RUN_TEST(uds_exec_suite__test_roe_taken_event_is_not_expired);
     RUN_TEST(uds_exec_suite__test_roe_event_for_gone_source_is_discarded);
     RUN_TEST(uds_exec_suite__test_roe_event_waits_for_request_in_progress);
+    RUN_TEST(uds_exec_suite__test_roe_event_for_source_without_producer_is_dropped);
 #endif
     RUN_TEST(uds_exec_suite__test_reset_waits_for_release);
     RUN_TEST(uds_exec_suite__test_release_before_run_withdraws_the_request);

@@ -643,6 +643,29 @@ void test_scheduler_runs_every_rate_ms(void)
     TEST_ASSERT_EQUAL(UDS_STATUS_ERR_NULL_PTR, uds_roe_pop_due_src(&g_ev, NULL));
 }
 
+void test_bad_arguments_are_refused(void)
+{
+    static const uint8_t strt[7] = { 0x22U, 0xF1U, 0x90U, 0xF1U, 0x91U, 0xF1U, 0x92U };
+    uds_msg_buf_t req;
+    uint32_t      code = 0U;
+    uint8_t       st   = 0U;
+
+    TEST_ASSERT_EQUAL(UDS_STATUS_ERR_INVALID_PARAM, uds_roe_setup(SRC0, TF, NULL, 2U));
+    TEST_ASSERT_EQUAL(UDS_STATUS_ERR_INVALID_PARAM, uds_roe_setup(SRC0, TF, strt, 0U));
+    TEST_ASSERT_EQUAL(UDS_STATUS_ERR_INVALID_PARAM, uds_roe_setup(SRC0, TF, strt, 7U));
+    TEST_ASSERT_EQUAL(UDS_STATUS_ERR_INVALID_PARAM,
+                      uds_roe_setup((uint8_t)EDS_ROE_MAX_CLIENTS, TF, strt, 3U));
+    memset(&req, 0, sizeof(req));
+    TEST_ASSERT_EQUAL(UDS_STATUS_ERR_NULL_PTR, uds_service_0x86_handler(NULL, &req, &g_resp));
+    TEST_ASSERT_EQUAL(UDS_STATUS_ERR_NULL_PTR, dtc_database_get_by_index_locked(0U, NULL, &st));
+    TEST_ASSERT_EQUAL(UDS_STATUS_ERR_NULL_PTR, dtc_database_get_by_index_locked(0U, &code, NULL));
+    TEST_ASSERT_EQUAL(UDS_STATUS_ERR_DID_NOT_FOUND, dtc_database_get_by_index_locked(99U, &code, &st));
+    TEST_ASSERT_EQUAL(UDS_STATUS_OK, dtc_database_get_by_index_locked(0U, &code, &st));
+    TEST_ASSERT_EQUAL(DTC_A, code);
+    dtc_database_test_reset();
+    TEST_ASSERT_EQUAL(UDS_STATUS_ERR_NOT_INITIALIZED, dtc_database_get_by_index_locked(0U, &code, &st));
+}
+
 void run_all_tests(void)
 {
     RUN_TEST(test_masked_change_sends_one_event_naming_the_dtc);
@@ -670,4 +693,5 @@ void run_all_tests(void)
     RUN_TEST(test_s3_expires_while_events_flow_and_default_logic_restarts);
     RUN_TEST(test_each_client_gets_only_its_own_events);
     RUN_TEST(test_scheduler_runs_every_rate_ms);
+    RUN_TEST(test_bad_arguments_are_refused);
 }

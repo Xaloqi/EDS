@@ -31,6 +31,7 @@ core/uds_core_dids.c	ratchet	92.0
 core/uds_exec.c	ratchet	97.7	
 core/uds_io_control.c	ratchet	100.0	
 core/uds_periodic.c	ratchet	94.9	
+core/uds_roe.c	ratchet	99.6	
 core/uds_security.c	ratchet	91.3	
 core/uds_security_algo.c	ratchet	94.0	
 core/uds_security_nvm.c	ratchet	90.1	
@@ -56,6 +57,7 @@ core/uds_services/service_0x37.c	ratchet	99.1
 core/uds_services/service_0x3D.c	ratchet	90.3	
 core/uds_services/service_0x3E.c	ratchet	95.4	
 core/uds_services/service_0x85.c	ratchet	90.9	
+core/uds_services/service_0x86.c	ratchet	99.0	
 core/uds_services/service_registration.c	ratchet	100.0	
 core/uds_services/service_transfer_common.h	ratchet	94.0	
 core/uds_session.c	ratchet	89.6	
