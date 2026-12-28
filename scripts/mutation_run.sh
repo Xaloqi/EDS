@@ -78,7 +78,14 @@ tail -3 "$OUT/ctest.log"
 mapfile -t TESTS < <(ctest --test-dir "$BUILD" -N | sed -nE 's/^ *Test +#[0-9]+: +([^ ]+)$/\1/p')
 [ "${#TESTS[@]}" -gt 0 ] || blocked "ctest lists no tests"
 ORDERED=(test_uds_server test_uds_session test_uds_security)
+# Not run under Mull: test_doip_roe steps about 5 million 1 ms executor ticks
+# of virtual time (the 300 s and 1800 s DoIP inactivity budgets). That is
+# 0.13 s plain and 6.4 s instrumented, and Mull's warm-up run times out at
+# 3 s whatever --minimum-timeout says (run 52356264519, #828). It runs in the
+# baseline ctest above. It exercises transport/doip, outside the slice.
+SKIP_MULL=(test_doip_roe)
 for t in "${TESTS[@]}"; do
+    case " ${SKIP_MULL[*]} " in *" $t "*) continue ;; esac
     case " ${ORDERED[*]} " in *" $t "*) ;; *) ORDERED+=("$t") ;; esac
 done
 

@@ -764,6 +764,56 @@ void test_pop_due_copy_refuses_bad_arguments(void)
     uds_roe_bind_server(&g_srv);
 }
 
+/* -- Survivor tests (weekly Mull run 52364303182): the handler's view of an event -- */
+
+static uint8_t  g_seen_src;
+static uint16_t g_seen_len;
+
+static uds_status_t spy_handler(uds_server_ctx_t *ctx, const uds_msg_buf_t *req,
+                                uds_msg_buf_t *resp)
+{
+    (void)req;
+    g_seen_src = ctx->rx_src;
+    g_seen_len = resp->length;
+    resp->data[0] = 0x62U;
+    resp->length  = (uint16_t)1U;
+    return UDS_STATUS_OK;
+}
+
+/* The handler sees the event's client as the request source and an empty
+ * response; the request source in force before is put back afterwards. */
+void test_event_handler_sees_the_client_and_an_empty_response(void)
+{
+    static const uds_service_entry_t spy_table[1] = {
+        { .service_id = 0x22U, .handler = spy_handler, .suppress_pos_response_supported = false },
+    };
+    const uds_service_entry_t *saved_table = g_srv.cfg.service_table;
+    uint8_t                    saved_count = g_srv.cfg.service_table_count;
+    uds_msg_buf_t              req;
+    uds_msg_buf_t              resp;
+
+    memset(&req, 0, sizeof(req));
+    memset(&resp, 0, sizeof(resp));
+    req.data[0] = 0x22U;
+    req.length  = (uint16_t)1U;
+    resp.length = (uint16_t)5U;          /* stale content the handler must not see */
+    g_srv.cfg.service_table       = spy_table;
+    g_srv.cfg.service_table_count = 1U;
+    g_srv.rx_src                  = 7U;
+    g_seen_src = 0xFFU;
+    g_seen_len = 0xFFFFU;
+
+    TEST_ASSERT_EQUAL(UDS_STATUS_OK, uds_server_run_event_strt(&g_srv, &req, &resp, 3U));
+
+    g_srv.cfg.service_table       = saved_table;
+    g_srv.cfg.service_table_count = saved_count;
+    TEST_ASSERT_EQUAL_UINT8(3U, g_seen_src);
+    TEST_ASSERT_EQUAL_UINT16(0U, g_seen_len);
+    TEST_ASSERT_EQUAL_UINT8(7U, g_srv.rx_src);
+    TEST_ASSERT_EQUAL_UINT16(1U, resp.length);
+    g_srv.rx_src = 0U;
+}
+
 void run_all_tests(void)
 {
     RUN_TEST(test_masked_change_sends_one_event_naming_the_dtc);
@@ -796,4 +846,5 @@ void run_all_tests(void)
     RUN_TEST(test_pop_due_copy_takes_the_11_byte_overflow_and_refuses_a_short_buffer);
     RUN_TEST(test_pop_due_copy_leaves_a_pending_jobs_tx_buf_alone);
     RUN_TEST(test_pop_due_copy_refuses_bad_arguments);
+    RUN_TEST(test_event_handler_sees_the_client_and_an_empty_response);
 }
