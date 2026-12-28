@@ -653,7 +653,7 @@ Want to test a UDS ECU before implementing one? →
 
 The runtime stack (`core/`, `transport/`, `config/`, `platform/`) is GPL v2.  
 ECU examples (`examples/`) are Apache 2.0.  
-The description schema (`schema/eds_description.schema.json`) is Apache 2.0.  
+The JSON Schemas in `schema/` (the description, `eds_description.schema.json`, and the release evidence manifest, `evidence.schema.json`) are Apache 2.0.  
 Code generation tools and Safety Manual require a commercial license.
 
 The runtime is GPL v2, so you can use it in a product under GPL v2's terms, including its source-disclosure obligations. Shipping it inside closed-source firmware needs a commercial license (see the open-core table above and [COMMERCIAL_NOTICE.md](COMMERCIAL_NOTICE.md)).

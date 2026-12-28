@@ -65,7 +65,9 @@ obligations.
 Schema of the file `codegen --description` writes, is licensed Apache 2.0. A
 host tool (a bridge, a test tool) may vendor it without a GPL question. The
 JSON that codegen writes from your configuration is the output of your own
-configuration.
+configuration. `schema/evidence.schema.json`, the JSON Schema of a release's
+evidence manifest (`evidence.json`), is licensed Apache 2.0 for the same
+reason: a tool that checks a release's evidence may vendor it.
 
 ---
 

@@ -33,6 +33,14 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **A release evidence manifest, `evidence.json`, and its schema** (Refs #835, part 1 of 2).
+  `scripts/gen_evidence_manifest.py` lists a release's evidence files with the SHA-256 and size of each and the EDS
+  commit: the release-gate summary, the MISRA report, the coverage report, the mutation floor
+  (`tests/mutation/floor.tsv`), the conformance-vector results, `sbom.json`, the SPDX tarballs and
+  `docs/PERFORMANCE.md`. Every kind is required, and the three tracked files must match the commit byte for byte, or
+  nothing is written. `--verify evidence.json` hashes each file again and fails on a changed, truncated or missing
+  file. The format is `schema/evidence.schema.json` (JSON Schema 2020-12, Apache-2.0). The release build does not
+  write the file yet: part 2 (EDS-toolchain) calls the script and attaches the manifest to the GitHub Release.
 - **DTC operation cycles and aging, part 1: core and YAML** (Refs #827). Opt-in: `dtc_settings.operation_cycle: true`
   in the YAML, `CONFIG_EDS_DTC_OPERATION_CYCLE=y` in the build (codegen prints it). With it on, core derives status
   bits 1, 4, 5 and 6 from each report (bit 1 stays set until the next cycle start, Table D.3), and the application
