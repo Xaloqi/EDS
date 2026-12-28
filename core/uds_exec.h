@@ -139,6 +139,9 @@
 #if EDS_ROE_ENABLED
 /** [EDS#828] An event no producer takes within this many ms is dropped, so it
  *  cannot hold the one push slot (roe.event_ttl_ms). */
+#if !defined(EDS_EXEC_EVENT_TTL_MS) && defined(CONFIG_EDS_EXEC_EVENT_TTL_MS)
+#define EDS_EXEC_EVENT_TTL_MS   (CONFIG_EDS_EXEC_EVENT_TTL_MS)
+#endif
 #ifndef EDS_EXEC_EVENT_TTL_MS
 #define EDS_EXEC_EVENT_TTL_MS   (50U)
 #endif

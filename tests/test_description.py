@@ -121,7 +121,7 @@ def test_schema_documents_every_field() -> None:
 def test_description_version_is_semver_and_matches_the_code() -> None:
     import re
     assert re.fullmatch(r"\d+\.\d+\.\d+", codegen.DESCRIPTION_VERSION)
-    assert codegen.DESCRIPTION_VERSION == "1.3.0"
+    assert codegen.DESCRIPTION_VERSION == "1.4.0"
 
 
 # ── every example ────────────────────────────────────────────────────────────
@@ -232,13 +232,24 @@ def test_authentication_lists_0x29_with_its_kconfig() -> None:
     assert len(services) == 20
 
 
-def test_response_on_event_is_not_described_yet() -> None:
-    # [EDS#828] 0x86 is in tools/uds_services.yaml behind CONFIG_EDS_ROE, but
-    # no project YAML can turn it on before the uds_settings.roe block: no
-    # description lists it, so every example description stays as it was.
+def test_response_on_event_follows_the_roe_block() -> None:
+    # [EDS#828] Description 1.4.0: 0x86 is listed, with CONFIG_EDS_ROE, only
+    # when the YAML sets uds_settings.roe; an example without it is unchanged.
     for name in ("basic_ecu", "basic_ecu_doip"):
         services = {s["sid"] for s in codegen.build_description(_load(name))["services"]}
         assert "0x86" not in services
+    cfg = _load("basic_ecu")
+    cfg["uds_settings"] = {"roe": {"fifo_depth": 4}}
+    desc = codegen.build_description(cfg)
+    _validate(desc)
+    services = {s["sid"]: s for s in desc["services"]}
+    assert services["0x86"] == {"sid": "0x86", "name": "ResponseOnEvent",
+                                "sessions": ["default", "programming", "extended"],
+                                "security_level": 0, "kconfig": "CONFIG_EDS_ROE"}
+    assert len(services) == 20
+    # an empty block turns it on too: every setting has its default
+    cfg["uds_settings"] = {"roe": {}}
+    assert "0x86" in {s["sid"] for s in codegen.build_description(cfg)["services"]}
 
 
 def test_stack_dids() -> None:

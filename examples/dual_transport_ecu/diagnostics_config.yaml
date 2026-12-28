@@ -124,6 +124,17 @@ routines:
     support:        ["start", "results"]
 
 # ---------------------------------------------------------------------------
+# [EDS#828] SID 0x86 ResponseOnEvent (onDTCStatusChange) on both transports:
+# each client (CAN source 0, DoIP source 1) has its own event logic, and its
+# events go to it alone. Over DoIP an event is a 0x8001 diagnostic message,
+# sent only while routing is active (fire-and-forget). Needs CONFIG_EDS_ROE=y
+# (prj.conf). Every key is the default. docs/INTEGRATION_GUIDE.md.
+# ---------------------------------------------------------------------------
+uds_settings:
+  roe:
+    event_ttl_ms: 50   # an event no producer takes (no DoIP tester connected) is dropped
+
+# ---------------------------------------------------------------------------
 # [EDS#52] SID 0x29 Authentication, APCE unidirectional (ECDSA P-256).
 # Compiled in only with CONFIG_EDS_AUTH (-DEXTRA_CONF_FILE=...;auth.conf);
 # without it the generated code builds exactly as before. The root is the

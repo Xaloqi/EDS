@@ -377,6 +377,19 @@ bool uds_roe_get_activated(uint8_t src, uint8_t *out_mask, uint8_t *out_strt,
     return found;
 }
 
+bool uds_roe_is_started(uint8_t src)
+{
+    bool         started = false;
+    roe_logic_t *l       = s_logic_of(src);
+
+    if (l != NULL) {
+        dtc_database_lock();
+        started = l->setup && l->active;
+        dtc_database_unlock();
+    }
+    return started;
+}
+
 void uds_roe_on_non_default_session(void)
 {
     uint8_t i;
@@ -480,6 +493,33 @@ uds_status_t uds_roe_pop_due(uds_msg_buf_t *out_frame)
     uint8_t src = (uint8_t)0U;
 
     return uds_roe_pop_due_src(out_frame, &src);
+}
+
+uds_status_t uds_roe_pop_due_copy(uint8_t *out, uint16_t cap, uint16_t *out_len)
+{
+    uds_status_t   status;
+    uds_msg_buf_t *scratch;
+
+    if ((out == NULL) || (out_len == NULL)) {
+        status = UDS_STATUS_ERR_NULL_PTR;
+    } else if (s_srv == NULL) {
+        status = UDS_STATUS_ERR_NOT_INITIALIZED;
+    } else {
+        /* tx_buf is free: uds_roe_pop_due_src() builds nothing while
+         * pending.active, the only time the server writes it. */
+        scratch = &s_srv->tx_buf;
+        status  = uds_roe_pop_due(scratch);
+        if (status == UDS_STATUS_OK) {
+            if (scratch->length > cap) {
+                status = UDS_STATUS_ERR_BUFFER_OVERFLOW;
+            } else {
+                (void)memcpy(out, scratch->data, (size_t)scratch->length);
+                *out_len = scratch->length;
+            }
+            scratch->length = (uint16_t)0U;
+        }
+    }
+    return status;
 }
 
 #if defined(EDS_TEST_HOOKS)

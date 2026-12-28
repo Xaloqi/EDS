@@ -376,6 +376,20 @@ UDS_MAX_PAYLOAD_LEN = 4095
 #: holds 9 + 4 x 125 = 509 bytes).
 DTC_AGING_THRESHOLD_MAX = 254
 DTC_AGING_MAX_DTCS = 125
+
+# [EDS#828] uds_settings.roe (SID 0x86 ResponseOnEvent). Each key is a
+# compile-time setting of core (core/uds_roe.h, core/uds_exec.h): the macro,
+# its Kconfig option, the core default and the range core accepts. The
+# generated uds_init.c stops the build when the build's value differs.
+ROE_MAX_CLIENTS = 2          # EDS_ROE_MAX_CLIENTS: sources 0..1 are clients
+ROE_SETTINGS = (
+    # key,               macro,                       default, lo, hi
+    ("scheduler_rate_ms", "EDS_ROE_SCHEDULER_RATE_MS", 10, 1, 65535),
+    ("max_strt_response", "EDS_ROE_MAX_STRT_RESPONSE", 7, 3, 16),
+    ("fifo_depth",        "EDS_ROE_FIFO_DEPTH",        8, 1, 255),
+    ("event_ttl_ms",      "EDS_EXEC_EVENT_TTL_MS",     50, 1, 65535),
+)
+ROE_CLIENT_MASK_DEFAULT = 0xFF   # EDS_ROE_CLIENT_MASK: every source
 _RID_PATTERN = re.compile(r"^0[xX][0-9A-Fa-f]{4}$")  # RID is 16-bit like DID
 _CAN_ID_PATTERN = re.compile(r"^0[xX][0-9A-Fa-f]{1,8}$")
 
@@ -1547,6 +1561,9 @@ def validate_config(cfg: Dict[str, Any]) -> None:
     # ── programming.fingerprint (optional) — 0x2E latch, F184 [EDS#651] ──
     _programming_fingerprint(cfg)
 
+    # ── uds_settings.roe (optional) — SID 0x86 ResponseOnEvent [EDS#828] ──
+    _roe(cfg)
+
     # ── authentication (optional) — SID 0x29 configuration [EDS#52 A4] ──
     _authentication(cfg)
 
@@ -1943,7 +1960,7 @@ def render_sovd_cda(cfg, output_dir):
 
 #: Semver of the eds_description.json FORMAT (not of EDS). A new optional key
 #: is a minor bump, a removed or re-typed key a major bump.
-DESCRIPTION_VERSION = "1.3.0"
+DESCRIPTION_VERSION = "1.4.0"
 DESCRIPTION_FILENAME = "eds_description.json"
 #: The JSON Schema of the format, relative to the repository root.
 DESCRIPTION_SCHEMA_PATH = "schema/eds_description.schema.json"
@@ -2099,9 +2116,10 @@ def _auth_enabled(cfg: Dict[str, Any]) -> bool:
 def _description_services(cfg: Dict[str, Any], data: Dict[str, Any]) -> List[Dict[str, Any]]:
     """The services the ECU serves, from the default access table.
 
-    A row compiled only under a Kconfig option (0x29: CONFIG_EDS_AUTH) is listed
-    when the YAML configures it (`authentication:` enabled) and carries the
-    option, since the build decides: the YAML cannot see prj.conf or auth.conf.
+    A row compiled only under a Kconfig option (0x29: CONFIG_EDS_AUTH, 0x86:
+    CONFIG_EDS_ROE) is listed when the YAML configures it (`authentication:`
+    enabled, `uds_settings.roe` set) and carries the option, since the build
+    decides: the YAML cannot see prj.conf or auth.conf.
     Sessions the ECU does not enable (safety_system) are left out of a row.
     """
     present = set(_description_sessions(cfg))
@@ -2110,9 +2128,8 @@ def _description_services(cfg: Dict[str, Any], data: Dict[str, Any]) -> List[Dic
         kconfig = row.get("kconfig")
         if kconfig == "CONFIG_EDS_AUTH" and not _auth_enabled(cfg):
             continue
-        if kconfig == "CONFIG_EDS_ROE":
-            # [EDS#828] No YAML turns 0x86 on yet (the uds_settings.roe block
-            # comes with the toolchain side), so no description lists it.
+        if kconfig == "CONFIG_EDS_ROE" and _roe(cfg) is None:
+            # [EDS#828] Listed when the YAML sets uds_settings.roe.
             continue
         entry: Dict[str, Any] = {
             "sid": row["sid"],
@@ -2182,6 +2199,8 @@ def build_description(cfg: Dict[str, Any]) -> Dict[str, Any]:
     1.2.0 adds each DID's `category` (did_category()).
     1.3.0 adds each DTC's `aging_threshold`, when it ages (EDS#827), and its
     `stored_data` records, when it has any (EDS#734).
+    1.4.0 lists 0x86 ResponseOnEvent, with its Kconfig option, when the YAML
+    sets `uds_settings.roe` (EDS#828).
 
     Every string is the raw config value; json.dumps owns the escaping (the
     build_sovd_cda() lesson, tests/test_codegen_structured_output_fidelity.py).
@@ -2448,6 +2467,8 @@ def build_dtc_config_context(cfg: Dict[str, Any]) -> Dict[str, Any]:
         # [EDS#827] the harness turns on operation cycles and sets the aging
         # thresholds as uds_init.c does (Step 5.3); same builder.
         "dtc_aging": _dtc_aging(cfg),
+        # [EDS#828] build_harness.sh builds 0x86 in with the YAML's settings.
+        "roe": _roe(cfg),
     }
 
 
@@ -3102,6 +3123,108 @@ def _dtc_aging_check(cfg: Dict[str, Any]) -> Tuple[Optional[Dict[str, Any]], Lis
     return {"thresholds": thresholds}, errors
 
 
+def _roe_check(cfg: Dict[str, Any]) -> Tuple[Optional[Dict[str, Any]], List[str]]:
+    """uds_settings.roe, SID 0x86 ResponseOnEvent [EDS#828]: (context or None, problems).
+
+    YAML (every key optional; the block itself turns the service on):
+      uds_settings:
+        roe:
+          clients: [0, 1]        # request sources that may use 0x86; default all
+          scheduler_rate_ms: 10  # ResponseOnEventSchedulerRate
+          max_strt_response: 7   # longest STRT response sent; longer -> 7F <sid> 14
+          fifo_depth: 8          # MaxNumberOfStoredDTCStatusChangedEvents per client
+          event_ttl_ms: 50       # an event no producer takes is dropped (executor)
+
+    The build needs CONFIG_EDS_ROE=y and, for a value that is not the
+    default, its CONFIG_ option (codegen prints them). The context is
+    {"macros": [{"name", "value", "kconfig", "default", "hex"}], "max_client"}:
+    the generated uds_init.c checks each against the build. A client source must be below
+    EDS_ROE_MAX_CLIENTS (ROE_MAX_CLIENTS): core has no logic for another, so
+    it would answer NRC 0x11. Messages carry no "VALIDATION:" prefix.
+    """
+    errors: List[str] = []
+    settings = cfg.get("uds_settings")
+    if settings is None:
+        return None, errors
+    if not isinstance(settings, dict):
+        return None, ["'uds_settings' must be a mapping, e.g. 'uds_settings: {roe: {}}'."]
+    unknown = set(settings) - {"roe"}
+    if unknown:
+        errors.append(f"uds_settings: unknown key(s) {sorted(unknown)}. Keys: roe.")
+    if "roe" not in settings:
+        return None, errors
+    roe = settings["roe"]
+    if roe is None:
+        roe = {}
+    if not isinstance(roe, dict):
+        return None, errors + ["uds_settings.roe must be a mapping (it may be empty: "
+                               "'roe: {}' turns SID 0x86 on with the defaults)."]
+    keys = {"clients"} | {k for k, _, _, _, _ in ROE_SETTINGS}
+    unknown = set(roe) - keys
+    if unknown:
+        errors.append(f"uds_settings.roe: unknown key(s) {sorted(unknown)}. "
+                      f"Keys: {', '.join(sorted(keys))}.")
+
+    def is_int(v: Any) -> bool:
+        return isinstance(v, int) and not isinstance(v, bool)
+
+    mask = ROE_CLIENT_MASK_DEFAULT
+    if "clients" in roe:
+        clients = roe["clients"]
+        if not isinstance(clients, list) or not clients \
+                or not all(is_int(c) for c in clients) or len(set(clients)) != len(clients):
+            errors.append("uds_settings.roe.clients must be a non-empty list of distinct "
+                          f"request sources (integers), got: {clients!r}")
+        else:
+            bad = [c for c in clients if not 0 <= c < ROE_MAX_CLIENTS]
+            if bad:
+                errors.append(f"uds_settings.roe.clients: source(s) {bad} not below "
+                              f"EDS_ROE_MAX_CLIENTS ({ROE_MAX_CLIENTS}): core keeps one event "
+                              f"logic per source 0..{ROE_MAX_CLIENTS - 1} and answers any other "
+                              "NRC 0x11.")
+            else:
+                mask = 0
+                for c in clients:
+                    mask |= 1 << c
+    macros = [{"name": "EDS_ROE_CLIENT_MASK", "value": mask, "kconfig": "CONFIG_EDS_ROE_CLIENT_MASK",
+               "default": ROE_CLIENT_MASK_DEFAULT, "hex": True}]
+    for key, macro, default, lo, hi in ROE_SETTINGS:
+        value = roe.get(key, default)
+        if not is_int(value) or not lo <= value <= hi:
+            errors.append(f"uds_settings.roe.{key} must be an integer {lo} to {hi}, got: {value!r}")
+            value = default
+        macros.append({"name": macro, "value": value, "kconfig": "CONFIG_" + macro,
+                       "default": default, "hex": False})
+    if errors:
+        return None, errors
+    sources = roe.get("clients", list(range(ROE_MAX_CLIENTS)))
+    return {"macros": macros, "max_client": max(sources)}, errors
+
+
+def roe_errors(cfg: Dict[str, Any]) -> List[str]:
+    """Every problem with uds_settings.roe [EDS#828], for config_parser.py.
+    An empty list means valid."""
+    return _roe_check(cfg)[1]
+
+
+def _roe(cfg: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """_roe_check()'s context; exits on the first problem."""
+    context, errors = _roe_check(cfg)
+    if errors:
+        _fatal("VALIDATION: " + "\n       VALIDATION: ".join(errors))
+    return context
+
+
+def _roe_kconfig_lines(roe: Dict[str, Any]) -> List[str]:
+    """The prj.conf lines a build with this uds_settings.roe needs."""
+    lines = ["CONFIG_EDS_ROE=y"]
+    for m in roe["macros"]:
+        if m["value"] != m["default"]:
+            value = f"0x{m['value']:02X}" if m["hex"] else str(m["value"])
+            lines.append(f"{m['kconfig']}={value}")
+    return lines
+
+
 def dtc_aging_errors(cfg: Dict[str, Any]) -> List[str]:
     """Every problem with dtc_settings / aging_threshold [EDS#827], for
     config_parser.py. An empty list means valid."""
@@ -3452,6 +3575,8 @@ def build_uds_init_context(cfg: Dict[str, Any]) -> Dict[str, Any]:
         "fingerprint":           _programming_fingerprint(cfg),
         # [EDS#52 A4] None unless the YAML enables 'authentication:' (SID 0x29).
         "authentication":        _authentication(cfg),
+        # [EDS#828] None unless the YAML sets uds_settings.roe (SID 0x86).
+        "roe":                   _roe(cfg),
     }
 
 
@@ -5124,6 +5249,11 @@ def main() -> None:
         print(f"[2/5] DTC operation cycles: {len(dtc_aging['thresholds'])} DTC(s) "
               "with an aging threshold. The build needs "
               "CONFIG_EDS_DTC_OPERATION_CYCLE=y.")
+    roe = _roe(cfg)
+    if roe is not None:
+        # [EDS#828] The service and its settings are build options (core/uds_roe.h).
+        print("[2/5] ResponseOnEvent (SID 0x86): on. The build needs "
+              + ", ".join(_roe_kconfig_lines(roe)) + ".")
 
     # ── Step 2B: Safety validation (Phase 3) ─────────────────────────────────
     if safety_wrappers:

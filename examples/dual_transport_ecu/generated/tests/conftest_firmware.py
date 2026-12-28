@@ -4,7 +4,7 @@
 #
 # ECU       : DualTransportECU
 # Version   : 1.0.0
-# Generated : 2026-11-28T07:21:46Z
+# Generated : 2026-12-28T16:46:13Z
 #
 # PURPOSE: pytest conftest for firmware-backed integration tests.
 #
@@ -128,6 +128,15 @@ def _decode_wire(raw: bytes) -> tuple:
 # ---------------------------------------------------------------------------
 # ISO-TP framing (mirrors conftest.py)
 # ---------------------------------------------------------------------------
+
+def _answers_request(pdu: bytes, rsp: bytes) -> bool:
+    """[Xaloqi/EDS#828] Is rsp the positive or negative response to pdu?"""
+    if not rsp or not pdu:
+        return False
+    if rsp[0] == 0x7F:
+        return len(rsp) >= 2 and rsp[1] == pdu[0]
+    return rsp[0] == ((pdu[0] + 0x40) & 0xFF)
+
 
 def _isotp_encode(payload: bytes) -> list:
     if len(payload) <= 7:
@@ -549,6 +558,18 @@ class FirmwareIsoTpTransport:
                     sn_sent = 0
 
         # Receive response
+        # [Xaloqi/EDS#828] SID 0x86: the harness sends a ResponseOnEvent event
+        # unsolicited, on the response ID. A message that does not answer this
+        # request is such an event: skip it and keep reading.
+        while True:
+            rsp = self._receive_message(deadline)
+            if rsp is None or _answers_request(pdu, rsp):
+                return rsp
+            log.debug("skipped an unsolicited message: %s", rsp.hex())
+
+    def _receive_message(self, deadline: float) -> Optional[bytes]:
+        """One message on the response ID (a single frame, or a first frame
+        and its consecutive frames after our flow control)."""
         remaining = deadline - time.monotonic()
         raw = self._recv_wire(max(remaining, 0.01))
         if raw is None:

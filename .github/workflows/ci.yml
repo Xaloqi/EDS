@@ -370,8 +370,8 @@ jobs:
         run: |
           result=$(bash build_tests.sh 2>&1 | tail -3)
           echo "$result"
-          echo "$result" | grep -q "85 passed, 0 failed" || \
-            (echo "ERROR: Expected '85 passed, 0 failed'" && exit 1)
+          echo "$result" | grep -q "86 passed, 0 failed" || \
+            (echo "ERROR: Expected '86 passed, 0 failed'" && exit 1)
 
       # [#119] Prose-side counterpart of the step above. The step above keeps
       # this workflow honest about the module count; nothing used to keep the
@@ -2753,6 +2753,16 @@ jobs:
           sudo ip link set up zcan0
           python3 EDS/scripts/e2e_io_control.py build/zephyr/zephyr.exe zcan0
 
+      # [EDS#828] SID 0x86 onDTCStatusChange over raw CAN: setup/start/report,
+      # one event per change, quiet when nothing changes, the event after a
+      # multi-frame response, stop/start, mask 0x08, sessions (rule e), clear.
+      - name: Runtime check — 0x86 ResponseOnEvent on CAN (EDS#828)
+        run: |
+          sudo ip link del zcan0 || true
+          sudo ip link add dev zcan0 type vcan
+          sudo ip link set up zcan0
+          python3 EDS/scripts/e2e_roe.py can build/zephyr/zephyr.exe zcan0
+
   # ──────────────────────────────────────────────────────────────────────────
   # Job: example-robot-arm-three-joints
   #
@@ -3402,6 +3412,12 @@ jobs:
           sudo ip addr add 192.0.2.2/24 dev zeth
           python3 EDS/scripts/smoke_dual_transport_ecu.py build-classic/zephyr/zephyr.exe
           python3 EDS/scripts/smoke_dual_transport_ecu.py build-fd/zephyr/zephyr.exe --fd
+
+      # [EDS#828] 0x86 on both transports: an event armed from CAN goes to CAN
+      # only, one armed from DoIP goes out as a 0x8001 to the tester, and with
+      # the DoIP connection closed it is dropped while CAN keeps answering.
+      - name: Runtime check — 0x86 ResponseOnEvent on CAN and DoIP (EDS#828)
+        run: python3 EDS/scripts/e2e_roe.py dual build-classic/zephyr/zephyr.exe zcan0
 
       # [EDS#52] A5: SID 0x29 end to end, the cases of TestLab's authentication
       # campaign with the same test-only certificates, over this job's vcan and

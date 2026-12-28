@@ -78,7 +78,8 @@ extern "C" {
 #endif
 
 /* --------------------------------------------------------------------------
- * Settings (compile-time; the uds_settings.roe YAML block comes later)
+ * Settings (compile-time; Zephyr: the CONFIG_ options of the same name,
+ * set from the YAML's uds_settings.roe block, which codegen checks)
  * -------------------------------------------------------------------------- */
 
 /** Event logics, one per request source 0..EDS_ROE_MAX_CLIENTS-1. Default 2
@@ -89,22 +90,34 @@ extern "C" {
 
 /** The clients that support ROE, by source bit (roe.clients). Default: all.
  *  Another source gets NRC 0x11 (§9.9.1). */
+#if !defined(EDS_ROE_CLIENT_MASK) && defined(CONFIG_EDS_ROE_CLIENT_MASK)
+#define EDS_ROE_CLIENT_MASK  (CONFIG_EDS_ROE_CLIENT_MASK)
+#endif
 #ifndef EDS_ROE_CLIENT_MASK
 #define EDS_ROE_CLIENT_MASK        (0xFFU)
 #endif
 
 /** ResponseOnEventSchedulerRate in ms (roe.scheduler_rate_ms). */
+#if !defined(EDS_ROE_SCHEDULER_RATE_MS) && defined(CONFIG_EDS_ROE_SCHEDULER_RATE_MS)
+#define EDS_ROE_SCHEDULER_RATE_MS  (CONFIG_EDS_ROE_SCHEDULER_RATE_MS)
+#endif
 #ifndef EDS_ROE_SCHEDULER_RATE_MS
 #define EDS_ROE_SCHEDULER_RATE_MS  (10U)
 #endif
 
 /** Longest STRT positive response sent (roe.max_strt_response): one
  *  classic CAN single frame. A longer one is sent as 7F <sid> 14. */
+#if !defined(EDS_ROE_MAX_STRT_RESPONSE) && defined(CONFIG_EDS_ROE_MAX_STRT_RESPONSE)
+#define EDS_ROE_MAX_STRT_RESPONSE  (CONFIG_EDS_ROE_MAX_STRT_RESPONSE)
+#endif
 #ifndef EDS_ROE_MAX_STRT_RESPONSE
 #define EDS_ROE_MAX_STRT_RESPONSE  (7U)
 #endif
 
 /** MaxNumberOfStoredDTCStatusChangedEvents per client (roe.fifo_depth). */
+#if !defined(EDS_ROE_FIFO_DEPTH) && defined(CONFIG_EDS_ROE_FIFO_DEPTH)
+#define EDS_ROE_FIFO_DEPTH  (CONFIG_EDS_ROE_FIFO_DEPTH)
+#endif
 #ifndef EDS_ROE_FIFO_DEPTH
 #define EDS_ROE_FIFO_DEPTH         (8U)
 #endif
@@ -177,6 +190,13 @@ void uds_roe_clear(uint8_t src);
 bool uds_roe_get_activated(uint8_t src, uint8_t *out_mask, uint8_t *out_strt,
                            uint8_t *out_len);
 
+/**
+ * @brief [EDS#828] True if src's logic is set up and started: an event can
+ *        become due for it. Takes the DTC lock, so a producer's thread may
+ *        call it (doip_server.c shortens its idle wait while it is true).
+ */
+bool uds_roe_is_started(uint8_t src);
+
 /** @brief Rule e: a DiagnosticSessionControl into a non-default session. */
 void uds_roe_on_non_default_session(void);
 
@@ -215,6 +235,32 @@ uds_status_t uds_roe_pop_due(uds_msg_buf_t *out_frame);
  *        caller sends it only to that client.
  */
 uds_status_t uds_roe_pop_due_src(uds_msg_buf_t *out_frame, uint8_t *out_src);
+
+/** Longest event frame: the overflow response C6 01 FF 02 <mask> <STRT>
+ *  (11 B), or a handler STRT's positive response, capped at
+ *  EDS_ROE_MAX_STRT_RESPONSE, if that is longer. 19 0D / 19 0E are 7 B. */
+#if (EDS_ROE_MAX_STRT_RESPONSE > (5U + EDS_ROE_STRT_MAX_LEN))
+#define UDS_ROE_EVENT_MAX_LEN      (EDS_ROE_MAX_STRT_RESPONSE)
+#else
+#define UDS_ROE_EVENT_MAX_LEN      (5U + EDS_ROE_STRT_MAX_LEN)
+#endif
+
+/**
+ * @brief [EDS#828] uds_roe_pop_due() for a single-loop integration, into a
+ *        small buffer of the caller's: the frame is built in the bound
+ *        server's tx_buf, which the server writes only while a
+ *        response-pending job runs (and no event is built then), and copied
+ *        out. The caller sends from its copy, so ISO-TP may keep the pointer
+ *        for a multi-frame event (up to UDS_ROE_EVENT_MAX_LEN bytes).
+ *        Not for the executor: it routes events with uds_roe_pop_due_src().
+ * @param[out] out     at least `cap` bytes.
+ * @param[in]  cap     size of out; UDS_ROE_EVENT_MAX_LEN always fits.
+ * @param[out] out_len the frame's length.
+ * @return UDS_STATUS_OK; ERR_NOT_FOUND if none is due; ERR_NULL_PTR;
+ *         ERR_NOT_INITIALIZED with no bound server; ERR_BUFFER_OVERFLOW if
+ *         the frame is longer than cap (it is dropped).
+ */
+uds_status_t uds_roe_pop_due_copy(uint8_t *out, uint16_t cap, uint16_t *out_len);
 
 #if defined(EDS_TEST_HOOKS)   /* test-only, absent from a production build */
 /** Test only: the FIFO length of src's logic. */

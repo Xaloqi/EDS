@@ -688,6 +688,7 @@ MISRA_DEVIATIONS: List[Dict[str, Any]] = [
             "core/uds_comm_control.h",
             "core/uds_core_dids.h",
             "core/uds_io_control.h",
+            "core/uds_roe.h",                     # [EDS#828] UDS_ROE_EVENT_MAX_LEN: the caller's buffer size
             "core/uds_transfer_ctx.h",
             "generated/generated_config.h",
             "generated/safety_config.h",
@@ -1603,6 +1604,7 @@ MISRA_DEVIATIONS: List[Dict[str, Any]] = [
             "uds_exec_push_is_event",            # [EDS#828] the example CAN producer
             "uds_exec_push_take_event",          # [EDS#828] the example CAN producer
             "uds_roe_pop_due",                   # [EDS#828] the single-loop drain (uds_roe.h)
+            "uds_roe_pop_due_copy",              # [EDS#828] the single-loop drain, caller's buffer (part 2)
             "uds_server_init",
             "uds_server_process_request",
             "uds_server_tick_1ms",

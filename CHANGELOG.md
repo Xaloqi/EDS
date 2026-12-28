@@ -31,6 +31,11 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   that has both commits. Other Ethernet drivers keep Zephyr's default (0); the NUCLEO-H753ZI's showed no loss in two
   30 minute soaks on 2026-12-04.
 
+- **`docs/threading_guide.md` "What is verified" now gives the `dual_transport_ecu` bench runs** (Fixes #841):
+  the FRDM-MCXN947 runs of 2026-11-28/29 and the NUCLEO-H753ZI 30 minute soak of 2026-12-04 (1,044,257 requests,
+  0 FAIL). It still says that one passing soak is weak evidence, and that the TSan tests are the evidence for the
+  race.
+
 ### Added
 
 - **SID 0x86 ResponseOnEvent, onDTCStatusChange, part 1: core** (Refs #828). Opt-in: `CONFIG_EDS_ROE=y` on Zephyr,
@@ -54,6 +59,36 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   (115,564 to 117,092 and 65,668 to 65,732), native_sim +1,776 bytes text and +128 bytes bss. New test modules
   `test_uds_roe`, `test_service_0x86`, `test_uds_exec_roe` and `test_uds_exec_roe_no_periodic`, and the TSan test
   `tsan_can_producer_roe`.
+- **SID 0x86 ResponseOnEvent, part 2: YAML, DoIP and the single loop** (Fixes #828).
+  - **YAML.** A `uds_settings.roe` block turns the service on: `clients`, `scheduler_rate_ms`, `max_strt_response`,
+    `fifo_depth`, `event_ttl_ms`, all optional. Codegen prints `CONFIG_EDS_ROE=y` and a `CONFIG_EDS_ROE_*` (or
+    `CONFIG_EDS_EXEC_EVENT_TTL_MS`) line for each value that is not the default. The generated `uds_init.c` stops
+    the build with `#error` when the build disagrees. Codegen refuses a client source of 2 or more
+    (`EDS_ROE_MAX_CLIENTS`). `config_parser.py` applies the same rules. `--description` lists 0x86 with
+    `kconfig: CONFIG_EDS_ROE` when the block is set (description 1.4.0, additive).
+  - **DoIP.** `doip_server.c` takes an event from the executor when no job is pending. It copies the event and
+    sends it as a 0x8001 to the tester's logical address, only with routing active; otherwise it drops and counts
+    it (`events_sent` / `events_dropped`). While the source owns a started logic, the idle wait runs in 10 ms slices
+    (`DOIP_EVENT_POLL_MS`) and the inactivity timers count elapsed ms. The general (300 s), initial and
+    per-connection bounds therefore hold; the new module `test_doip_roe` checks them. `dual_transport_ecu` turns
+    0x86 on.
+  - **Single loop.** `uds_roe_pop_due_copy()` builds the event in the server's `tx_buf`, which is free while no
+    request is pending, and copies it into an 11-byte caller buffer (`UDS_ROE_EVENT_MAX_LEN`). On the
+    NUCLEO-H753ZI that uses 4,096 bytes less RAM than a 4 KB frame of the loop's own, for 112 bytes more flash.
+    `robot_joint_controller_ecu` (and the three-joint arm built from it) turns 0x86 on and sends events after the
+    periodic drain, with ISO-TP idle.
+  - **Checks and docs.** `scripts/e2e_roe.py` runs CAN rows on the robot example and CAN + DoIP rows on
+    `dual_transport_ecu`, in their CI runtime jobs, with raw sockets. INTEGRATION_GUIDE gains a "ResponseOnEvent"
+    section: masks, the `86 04` heartbeat, sessions, fire-and-forget, and SID 0x29.
+  - **Bus load.** `scripts/measure_roe_busload.py`: 60 s on vcan with one fault set and cleared, every frame
+    counted. Bridge-style polling (`19 02 AF` + `22 F1 86` at 1 Hz) sends 240 frames (0.069 % of 500 kbit/s) and
+    sees the change after about 1 s. ROE with an `86 04` heartbeat every 10 s sends 26 frames (0.0075 %) and sees
+    it after 104 ms.
+  - **Size, NUCLEO-H753ZI, before and after this change.** `robot_joint_controller_ecu` flash 128,720 to 131,928
+    bytes (+3,208) and RAM 58,500 to 58,628 (+128). `dual_transport_ecu` flash 217,016 to 220,768 (+3,752) and RAM
+    113,164 to 113,292 (+128).
+  - **Harness.** The Professional harness builds 0x86 in when the generated `dtc_config.h` says so
+    (`build_harness.sh`).
 - **A release evidence manifest, `evidence.json`, and its schema** (Refs #835, part 1 of 2).
   `scripts/gen_evidence_manifest.py` lists a release's evidence files with the SHA-256 and size of each and the EDS
   commit: the release-gate summary, the MISRA report, the coverage report, the mutation floor

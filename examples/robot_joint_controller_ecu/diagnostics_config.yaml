@@ -331,6 +331,23 @@ dtc_settings:
   operation_cycle: true
 
 # =============================================================================
+# SID 0x86 ResponseOnEvent (EDS#828)
+#
+# The block turns the service on: a host arms onDTCStatusChange once
+# (86 01 02 <mask> <STRT>, then 86 05 02) and gets one unsolicited response
+# per DTC change instead of polling 0x19. Every key below is the default.
+# Needs CONFIG_EDS_ROE=y (prj.conf); a value that is not the default also
+# needs its CONFIG_ option (codegen prints them, the generated uds_init.c
+# stops the build if they differ). docs/INTEGRATION_GUIDE.md "ResponseOnEvent".
+# =============================================================================
+
+uds_settings:
+  roe:
+    scheduler_rate_ms: 10   # at most one event per client per 10 ms
+    max_strt_response: 7    # one classic CAN single frame
+    fifo_depth: 8           # DTC changes queued per client
+
+# =============================================================================
 # DTCs
 #
 # Format: 0xAXYYZZ

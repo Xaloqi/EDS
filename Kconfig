@@ -571,7 +571,57 @@ config EDS_ROE
 	  reportDTCRecordInformationOnDtcStatusChange. Off (the default): no
 	  0x86 code or state is compiled in, and the build is unchanged.
 	  core/uds_roe.h has the design and the compile-time settings.
-	  [EDS#828]
+	  Codegen prints this for a YAML with uds_settings.roe. [EDS#828]
+
+if EDS_ROE
+
+config EDS_ROE_CLIENT_MASK
+	hex "ResponseOnEvent clients (request source bits)"
+	default 0xFF
+	range 0x01 0xFF
+	help
+	  The request sources that may use SID 0x86, one bit per source
+	  (uds_settings.roe.clients). Another source gets NRC 0x11. Only
+	  sources below EDS_ROE_MAX_CLIENTS (2) have an event logic.
+	  Default: all. [EDS#828]
+
+config EDS_ROE_SCHEDULER_RATE_MS
+	int "ResponseOnEvent scheduler rate (ms)"
+	default 10
+	range 1 65535
+	help
+	  ResponseOnEventSchedulerRate: at most one event per client per this
+	  many ms (uds_settings.roe.scheduler_rate_ms). [EDS#828]
+
+config EDS_ROE_MAX_STRT_RESPONSE
+	int "Longest ResponseOnEvent STRT response (bytes)"
+	default 7
+	range 3 16
+	help
+	  An event's serviceToRespondToRecord response longer than this is
+	  sent as 7F <sid> 14 (uds_settings.roe.max_strt_response). 7 keeps
+	  every event a classic CAN single frame. [EDS#828]
+
+config EDS_ROE_FIFO_DEPTH
+	int "ResponseOnEvent changes queued per client"
+	default 8
+	range 1 255
+	help
+	  MaxNumberOfStoredDTCStatusChangedEvents: the DTC changes one client
+	  queues before the overflow response (uds_settings.roe.fifo_depth).
+	  RAM: 3 bytes per entry per client. [EDS#828]
+
+config EDS_EXEC_EVENT_TTL_MS
+	int "ResponseOnEvent event time to live in the executor (ms)"
+	default 50
+	range 1 65535
+	help
+	  An event no transport producer takes within this many ms is
+	  dropped, so it cannot hold the executor's one push slot
+	  (uds_settings.roe.event_ttl_ms). Single-loop builds do not use
+	  it. [EDS#828]
+
+endif # EDS_ROE
 
 config EDS_FINGERPRINT_MAX_BYTES
 	int "Largest programming fingerprint (bytes)"

@@ -164,6 +164,12 @@ target_compile_definitions(app PRIVATE
     EDS_MSG_BUF_MAX_STACK_BYTES=8192
 )
 
+# [EDS#828] native_sim: DTC 0xC00100 set and healed from the host
+# (-dtc_fault_file), for scripts/e2e_roe.py. Every other board leaves it out.
+if(CONFIG_BOARD_NATIVE_SIM)
+    target_sources(app PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/dtc_fault_native_sim.c)
+endif()
+
 # CAN FD (fd.conf): the FD code paths of ISO-TP, in every file that sees
 # isotp_cfg_t, and an FD channel in src/main.c.
 if(CONFIG_CAN_FD_MODE)

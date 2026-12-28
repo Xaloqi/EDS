@@ -60,7 +60,7 @@ The following table covers every service defined in ISO 14229-1:2020. "Implement
 | 0x3D | WriteMemoryByAddress | **Implemented** | Programming session + Level 1 security required (enforced by ACL table). Parses `addressAndLengthFormatIdentifier`, validates the address range against the registered writable memory map (`uds_flash_ops_t`) before invoking `write_cb`. Request length is validated exactly against address+size fields plus the declared data payload. An invalid `addressAndLengthFormatIdentifier` (a nibble of 0 or above 4) is answered NRC 0x31, checked before the length (0x13) and before the flash-ops check (0x22). |
 | 0x3E | TesterPresent | **Implemented** | Sub-fn 0x00 only (bits 6:0 must be 0x00). suppressPosRspMsgIndicationBit (bit 7) honoured. Resets S3Server session timeout. |
 | 0x85 | ControlDTCSetting | **Implemented** | Sub-fn 0x01 DTCSettingOn, 0x02 DTCSettingOff. dtcSettingControlOptionRecord bytes accepted but ignored (state is global). State auto-reset on return to Default Session. suppressPosRspMsgIndicationBit (bit 7) honoured (v1.7.0). |
-| 0x86 | ResponseOnEvent | **Out of scope** | — |
+| 0x86 | ResponseOnEvent | **onDTCStatusChange** (opt-in, `CONFIG_EDS_ROE`) | Off by default: NRC 0x11. With `uds_settings.roe` in the YAML: setup (0x01), start (0x05), stop (0x00), clear (0x06) and report (0x04), eventWindowTime 0x02 (infinite) only, no storeEvent (NRC 0x31). The STRT is a 0x19 report of fixed size or a 0x22 read, at most 6 B; `19 02` is refused. Other event types are NRC 0x12. See [ResponseOnEvent](#responseonevent-sid-0x86-optional-eds828). |
 | 0x87 | LinkControl | **Out of scope** | — |
 
 **0x2F and an application safe state.** `io_control_cb` runs for every `inputOutputControlParameter` of a request, including `returnControlToECU` (0x00) and `resetToDefault` (0x01), after the DID, session and security checks have passed (`core/uds_services/service_0x2F.c`). Whatever it returns is the answer: `UDS_STATUS_ERR_CONDITIONS_NOT_MET` becomes NRC 0x22 and the output is left alone. The one exception is `returnControlToECU` for a DID the tester does not control: it is answered positively (ISO 14229-1:2026 clause 12.2.1), a refusal is not an error there, and there is nothing to hand back. Since EDS#654 EDS keeps a record of which DIDs are under tester control (`core/uds_io_control.c`: set by a positive 0x01, 0x02 or 0x03, cleared by a positive 0x00; at most `EDS_IO_CONTROL_MAX_DIDS`, default 16, a request that would exceed it is NRC 0x22 before your callback runs) and **ends control itself**: on a return to the default session (`10 01`, the S3Server timeout, a transport disconnect that ends the session) and on ECUReset it calls `io_control_cb(0x00, NULL, 0, buf, &len)` once for every DID under control (ISO 14229-1:2026 clause 9.2.1: the server hands control back); on a change between two non-default sessions, which re-locks security, it does so for DIDs whose 0x2F access needs a security level (`write_security_level` above 0) and for DIDs the new session no longer allows 0x2F on (the access table's session mask for 0x2F, or the DID's minimum session), and other control continues; after a `0x27` unlock it does so for every DID the new level no longer allows, for example when level 3 is unlocked while level 1 holds an output (EDS#731). Control also ends with the `0x29` role that allowed it (deAuthenticate, inactivity timeout, a DoIP disconnect), for every DID that the session, the `0x27` level and the roles still held no longer allow (EDS#739). EDS forgets the DID whatever the callback returns, and there is no response to refuse: a refusal is counted (`uds_io_control_end_refusals()`) and reported to an optional `uds_io_control_set_end_notify()` callback. Your callback must therefore put the output back into a state your application keeps safe, not refuse and leave it: bringing the actual output back stays your obligation, EDS only ends its own record. It runs where 0x2F requests run (the executor thread, or under the transport lock), so do not call into the UDS server from it. A session your application changes by calling `uds_session_transition()` itself, outside the server, is not seen; an application that does that ends control itself. YAML: `io_control: true` on a `source: app` DID (extended session, security level at most 1) generates the `DID_ACCESS_IO_CONTROL` flag and the prototype `did_io_control_<name>()` you implement; `examples/robot_joint_controller_ecu` has one (0xA020). A 0x2F request in the default session, or without the DID's security level, never reaches the callback (NRC 0x7F and NRC 0x33).
@@ -979,6 +979,102 @@ threshold + 1 times.
 **The fault detection counter stays yours.** Core does not reset the FDC at a cycle start. Figure D.10 shows it at 0
 when a new cycle starts; that is an example, and resetting it is the manufacturer's choice
 (`dtc_database_set_fault_counter()`).
+
+### ResponseOnEvent (SID 0x86, optional, EDS#828)
+
+Instead of polling `19 02` once a second, a host can arm the ECU to send a report when a DTC status changes:
+onDTCStatusChange (ISO 14229-1:2026 §9.9). The ECU sends nothing while nothing changes.
+
+**Switch it on.** Add the block to the YAML (every key is optional; an empty `roe: {}` uses the defaults):
+
+```yaml
+uds_settings:
+  roe:
+    clients: [0, 1]         # request sources that may use 0x86 (default: all); each must be below 2
+    scheduler_rate_ms: 10   # ResponseOnEventSchedulerRate: how often changes are checked
+    max_strt_response: 7    # longest event response; a longer one is sent as 7F <sid> 14
+    fifo_depth: 8           # changes queued per client before the overflow report
+    event_ttl_ms: 50        # executor: an event no transport takes in time is dropped
+```
+
+Codegen prints `CONFIG_EDS_ROE=y`, plus a `CONFIG_` line for each value that is not the default. Add them to
+`prj.conf`. The generated `uds_init.c` stops the build with `#error` if the build and the YAML disagree. Codegen
+refuses a client source of 2 or more, because core keeps one event logic per source 0 and 1 and would answer any
+other with NRC 0x11. Without the block, 0x86 is not compiled and answers NRC 0x11. `--description` lists 0x86, with
+`kconfig: CONFIG_EDS_ROE`, only when the block is set.
+
+**Arming it.** From the host, in any session (the default session too, so the host needs no TesterPresent):
+
+```text
+86 01 02 09 19 0D   setup: eventWindowTime 02 (infinite), DTCStatusMask 09, STRT 19 0D  ->  C6 01 00 02 09 19 0D
+86 05 02            start                                                                  ->  C6 05 00 02
+                    ...each change: 59 0D <availability mask> <DTC 3 B> <status>, one frame
+86 04 02            report the active events                    ->  C6 04 01 01 02 09 19 0D  (C6 04 00 when none)
+86 00 02 / 86 06 02 stop / clear
+```
+
+An event is a change of `status & mask` on one DTC, in either direction. Each change gives one event per tick,
+oldest first. A change that comes back within a tick gives none. When more than `fifo_depth` changes are waiting,
+the queue is emptied and a single `C6 01 FF 02 <mask> <STRT>` is sent: re-read the DTCs with `19 02`. With STRT
+`19 0D` (testFailed) or `19 0E` (confirmedDTC) the event names the DTC that changed. Another STRT (a 0x19 report of
+fixed size, or `22` + DIDs) runs its handler and sends what it answers. Such an STRT run restarts no S3, changes no
+session owner, and is not counted in the request statistics.
+
+**The mask.** `0x09` (testFailed | confirmedDTC) reports a fault when it appears, when it is confirmed, and when it
+heals. With operation cycles on, avoid bits 1 and 6 (testFailedThisOperationCycle,
+testNotCompletedThisOperationCycle): the cycle start changes them, but a cycle start is never an event (nor is aging,
+0x14, or the restore at boot: Table 139). A host that masks them would miss those changes and believe stale bits. Bit
+3 cleared by aging is likewise not an event: re-read with `19 02` after you start a cycle.
+
+**The heartbeat.** No event is stored (storeEvent is NRC 0x31). An ECU reset or a power cut therefore ends the event
+silently, and on CAN the host cannot see a reset. Send `86 04 02` every 10 s. If it reports 0 events, re-arm (setup +
+start) and re-read with `19 02`. The answer is 8 B, so on classic CAN it is a first frame, a flow control and a
+consecutive frame.
+
+**Sessions and S3 (rule e).** A DiagnosticSessionControl into any non-default session, by any client, stops every
+client's event. On the return to the default session (`10 01`, the S3 timeout, a disconnect), the events that were
+started in the default session start again. One started in a non-default session stays stopped. So a tester
+that opens the extended session for a flash or a routine pauses the host's events, and they resume when the tester
+is done. `scripts/e2e_roe.py` shows both returns.
+
+**Transports.** On CAN the event is a normal diagnostic response on the physical response ID. It waits while a
+request is being received or a response is still being sent (rule b), so a multi-frame response always completes
+first. Over DoIP it is a 0x8001 diagnostic message from the ECU's logical address to the tester's, sent only with
+routing active. The logic belongs to the DoIP source, not to one TCP connection: it survives a reconnect. While it
+is started, the DoIP server's idle wait runs in 10 ms slices (`DOIP_EVENT_POLL_MS`) instead of 1 s, and the
+inactivity timers count elapsed time, so their bounds are unchanged. Every transport is **fire and forget**:
+
+- an event that cannot be sent is dropped and counted, with no retry;
+- DoIP drops it before routing activation (`doip_server_t.events_dropped`);
+- the executor drops one that no transport takes within `event_ttl_ms`, for example DoIP with no connection
+  (`uds_exec_stats_t.event_dropped`);
+- the single loop holds it while ISO-TP is busy (the next change waits behind it) and drops it only if
+  `isotp_transmit()` refuses it.
+
+The heartbeat and a `19 02` re-read after a reconnect are how the host recovers.
+
+**SID 0x29.** An event's STRT runs with the client's request source but without an authentication check: the access
+table is not consulted. The STRT services, 0x19 and 0x22, need no authentication in the default table, and 0x22
+still applies each DID's own gates. If your access table gives 0x19 or 0x22 an authentication role, an armed event
+still reads the data the role guards.
+
+**Integration.** With the executor (`examples/dual_transport_ecu`) nothing more is needed: the executor runs the
+scheduler and hands the event to the transport that owns the client. In a single loop
+(`examples/robot_joint_controller_ecu`), call `uds_roe_tick_1ms()` from your 1 ms tick. After the periodic drain,
+when ISO-TP is idle in both directions, call `uds_roe_pop_due_copy()` and send the frame with `isotp_transmit()`.
+It builds the event in the server's `tx_buf`, which is free whenever no request is pending, and copies it into your
+buffer of `UDS_ROE_EVENT_MAX_LEN` (11) bytes, so it needs no 4 KB frame of its own.
+
+**Bus load.** `scripts/measure_roe_busload.py`, `robot_joint_controller_ecu` on native_sim over a vcan, 60 s, one
+fault set at 20 s and cleared at 40 s. Every frame on the bus is counted, both directions:
+
+| Host | Frames | Payload bytes | Load at 500 kbit/s | Fault seen | Heal seen |
+|---|---|---|---|---|---|
+| Polling `19 02 AF` + `22 F1 86` at 1 Hz (the ROS 2 bridge today) | 240 | 1,176 | 0.069 % | 1,004 ms | 1,003 ms |
+| ROE `86 01 02 09 19 0D`, `86 05 02`, `86 04 02` every 10 s | 26 | 130 | 0.0075 % | 104 ms | 104 ms |
+
+ROE sends 9.2 times fewer frames, and the host sees a change about 100 ms after the fault (the example reads its fault input
+every 100 ms), instead of up to one polling period later. Bits are 47 + 8 × DLC per frame, without stuff bits.
 
 ---
 

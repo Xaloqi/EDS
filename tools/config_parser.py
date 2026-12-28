@@ -283,6 +283,27 @@ CONFIG_SCHEMA = {
             },
             "additionalProperties": False
         },
+        "uds_settings": {
+            "type": "object",
+            "description": (
+                "[EDS#828] Optional services. roe: SID 0x86 ResponseOnEvent "
+                "(build: CONFIG_EDS_ROE=y); an empty block uses the defaults."
+            ),
+            "properties": {
+                "roe": {
+                    "type": ["object", "null"],
+                    "properties": {
+                        "clients": {"type": "array", "items": {"type": "integer", "minimum": 0}},
+                        "scheduler_rate_ms": {"type": "integer", "minimum": 1, "maximum": 65535},
+                        "max_strt_response": {"type": "integer", "minimum": 3, "maximum": 16},
+                        "fifo_depth": {"type": "integer", "minimum": 1, "maximum": 255},
+                        "event_ttl_ms": {"type": "integer", "minimum": 1, "maximum": 65535}
+                    },
+                    "additionalProperties": False
+                }
+            },
+            "additionalProperties": False
+        },
         "dtc_settings": {
             "type": "object",
             "description": (
@@ -623,6 +644,11 @@ def validate_config(config: dict) -> list:
             isinstance(d, dict) and "aging_threshold" in d for d in config.get("dtcs") or []):
         from codegen import dtc_aging_errors
         errors.extend(dtc_aging_errors(config))
+
+    # [EDS#828] uds_settings.roe (SID 0x86): the rules codegen.py applies.
+    if "uds_settings" in config:
+        from codegen import roe_errors
+        errors.extend(roe_errors(config))
 
     # [EDS#734] dtc_stored_data / stored_data: the rules codegen.py applies.
     if "dtc_stored_data" in config or any(

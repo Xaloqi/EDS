@@ -186,8 +186,19 @@ and `freertos_exec_lend()` helpers of the pre-release work are gone and were nev
 The host ThreadSanitizer tests in `tests/concurrency/` run the example's two producers against the
 executor with no data race and no lost update (C2, C3), and show the earlier wiring racing (C2 with
 `-DC2_J1_WIRING=1`). `scripts/smoke_dual_transport_ecu.py` loads both transports of the native_sim
-build with a request mix that competes for the session, in CI (classic CAN and CAN FD). Nothing
-here has run on a board yet; the bench plan is in the knowledge base.
+build with a request mix that competes for the session, in CI (classic CAN and CAN FD).
+
+On boards (the example README's Hardware row has the details):
+
+- **FRDM-MCXN947, 2026-11-28/29.** The ownership campaign passed 10/10, and a 2,442-request mix on both
+  buses passed with `request_count` equal and p99 4.25 ms. The 30 minute soak first failed 3 of 3 runs
+  at about 15 minutes, from a net TX buffer leak (EDS#669). With `CONFIG_NET_TC_TX_COUNT=1` it passed
+  once: 504 rounds, 1,014,146 requests.
+- **NUCLEO-H753ZI, 2026-12-04.** A 30 minute soak on classic CAN + DoIP passed: 519 rounds,
+  1,044,257 requests, 0 FAIL.
+
+One passing soak per board is weak evidence for the absence of a race. The ThreadSanitizer tests above
+are the evidence for that; the soaks show that the wiring holds up under load on real hardware.
 
 **Known limits.** An ECUReset whose response failed to send is still performed on the executor path
 (the deprecated lock path skips it, EDS#434). Codegen emits no executor wiring for any transport

@@ -201,12 +201,14 @@ STACK_SRCS=(
     "$ROOT/core/uds_services/service_0x37.c"
     "$ROOT/core/uds_services/service_0x3E.c"
     "$ROOT/core/uds_services/service_0x85.c"
+    "$ROOT/core/uds_services/service_0x86.c"   # [EDS#828] empty without EDS_ROE_ENABLED
     "$ROOT/core/uds_services/service_0x23.c"
     "$ROOT/core/uds_services/service_0x2A.c"
     "$ROOT/core/uds_services/service_0x2F.c"
     "$ROOT/core/uds_services/service_0x35.c"
     "$ROOT/core/uds_services/service_0x3D.c"
     "$ROOT/core/uds_periodic.c"
+    "$ROOT/core/uds_roe.c"             # [EDS#828] ResponseOnEvent (empty without EDS_ROE_ENABLED)
     "$ROOT/core/uds_io_control.c"      # [EDS#654] I/O control state + hand-back
     "$ROOT/core/uds_exec.c"            # [EDS#197] the executor core (platform bindings: Zephyr, FreeRTOS)
     "$ROOT/core/uds_transfer_ctx.c"
@@ -294,6 +296,16 @@ done
 # CONFIG_EDS_DTC_OPERATION_CYCLE=y.
 if grep -q '^#define GEN_DTC_OPERATION_CYCLE  *1$' "${EXAMPLE_GENERATED}/dtc_config.h"; then
     CFLAGS+=("-DEDS_DTC_OPERATION_CYCLE=1")
+fi
+
+# [EDS#828] uds_settings.roe: SID 0x86, with the settings codegen wrote into
+# dtc_config.h (the firmware gets them from the CONFIG_ lines it prints).
+if grep -q '^#define GEN_ROE_ENABLED  *1$' "${EXAMPLE_GENERATED}/dtc_config.h"; then
+    CFLAGS+=("-DEDS_ROE_ENABLED=1")
+    while read -r name value; do
+        CFLAGS+=("-D${name}=${value}")
+    done < <(sed -n 's/^#define GEN_ROE_CFLAG_\(EDS_[A-Z0-9_]*\)  *\(0x[0-9A-Fa-f]*\|[0-9]*\)$/\1 \2/p' \
+             "${EXAMPLE_GENERATED}/dtc_config.h")
 fi
 
 if [[ $FAST_MODE -eq 0 ]]; then

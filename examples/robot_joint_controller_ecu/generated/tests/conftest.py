@@ -4,7 +4,7 @@
 #
 # ECU       : RobotJointController
 # Version   : 1.0.0
-# Generated : 2026-12-27T18:15:07Z
+# Generated : 2026-12-28T16:55:57Z
 #
 # PURPOSE: pytest conftest — shared fixtures backed by xaloqi-tester.
 #
@@ -175,6 +175,11 @@ _ACL: dict = {0x2A: (False, 0), 0x2F: (False, 1), 0x23: (True, 1), 0x3D: (True, 
               0x34: (True, 1), 0x35: (True, 1), 0x36: (True, 1), 0x37: (True, 1)}
 #: UDS_PERIODIC_MAX_SUBSCRIPTIONS (core/uds_periodic.h).
 _PERIODIC_MAX: int = 8
+#: [Xaloqi/EDS#828] uds_settings.roe: the request sources with SID 0x86
+#: (EDS_ROE_CLIENT_MASK). The model is the tester's source 0 (CAN).
+_ROE_CLIENT_MASK: int = 0xFF
+#: EDS_ROE_STRT_MAX_LEN (core/uds_roe.h): the longest STRT stored.
+_ROE_STRT_MAX_LEN: int = 6
 
 
 # ---------------------------------------------------------------------------
@@ -265,6 +270,12 @@ class _InlineEcuState:
         self.xfer: Optional[dict] = None
         self.flash: bytearray = bytearray(b"\xFF" * _MEM_SIZE)
         self.periodic: set = set()
+        # [Xaloqi/EDS#828] Source 0's ResponseOnEvent logic (core/uds_roe.c).
+        # The model sends no events: it has no fault monitor, and a
+        # request/response model has no unsolicited frames.
+        self.roe: dict = {"setup": False, "active": False, "mask": 0, "strt": b"",
+                          "was_active_in_default": False}
+        self.roe_paused: bool = False
         self.did_store: dict = {
             61840: bytearray([0xAA] * 17),
             61836: bytearray([0xAA] * 8),
@@ -368,6 +379,25 @@ class _InlineEcuState:
                     if d['aging'] >= d['threshold']: new &= ~0x08   # aged; the counter holds
             d['status'] = (new & ~0x02) | 0x40
         return _UDS_STATUS_OK
+
+    def roe_session(self, new: int) -> None:
+        """Rule e (§9.9.1): into a non-default session every logic stops, back
+        in default the one that was started in default starts again."""
+        l = self.roe
+        if new != 0x01:
+            if l["active"]:
+                if not self.roe_paused: l["was_active_in_default"] = True
+                l["active"] = False
+            self.roe_paused = True
+        elif self.roe_paused:
+            l["active"] = l["was_active_in_default"]; l["was_active_in_default"] = False
+            self.roe_paused = False
+
+    def roe_reset(self) -> None:
+        """An ECUReset ends a doNotStore event (Table 138): nothing survives."""
+        self.roe = {"setup": False, "active": False, "mask": 0, "strt": b"",
+                    "was_active_in_default": False}
+        self.roe_paused = False
 
     @property
     def _dids_meta(self) -> dict:
@@ -512,6 +542,7 @@ def _inline_handle(pdu: bytes, state: _InlineEcuState, verbose: bool) -> Optiona
         state.session = sub; state.sec_unlocked.clear()
         state.pending_seed = state.pending_level = None
         state.xfer = None                       # service_0x10.c, EDS#442
+        state.roe_session(sub)                  # [Xaloqi/EDS#828] rule e
         if sub == 0x01: state.periodic.clear()
         if sub == 0x01: state.dtc_setting_on = True   # uds_comm_control_restore_defaults()
         if pdu[1] & 0x80: return None
@@ -531,6 +562,7 @@ def _inline_handle(pdu: bytes, state: _InlineEcuState, verbose: bool) -> Optiona
         state.session = 0x01; state.sec_unlocked.clear()
         state.pending_seed = state.pending_level = None
         state.xfer = None; state.periodic.clear()
+        state.roe_reset()                       # [Xaloqi/EDS#828]
         state.dtc_setting_on = True
         if pdu[1] & 0x80: return None
         return bytes([0x51, sub])
@@ -812,9 +844,46 @@ def _inline_handle(pdu: bytes, state: _InlineEcuState, verbose: bool) -> Optiona
         state.dtc_setting_on = (sub == 0x01)
         if pdu[1] & 0x80: return None
         return bytes([0xC5, sub])
+    if sid == 0x86:
+        return _inline_roe(pdu, state, nrc)
     if sid in _ACL:
         return _inline_acl_services(pdu, sid, state, nrc)
     return bytes([0x7F, sid, 0x11])
+
+
+def _inline_roe(pdu: bytes, state: _InlineEcuState, nrc) -> Optional[bytes]:
+    """[Xaloqi/EDS#828] SID 0x86 ResponseOnEvent, onDTCStatusChange only, as
+    core/uds_services/service_0x86.c answers it. Every session, no security.
+    NRC order: 0x11 source, 0x13 under 2 bytes, 0x12 eventType, 0x13 length,
+    0x31 storeEvent, 0x31 window (setup, start), 0x31 STRT (setup)."""
+    if not _ROE_CLIENT_MASK & 0x01: return nrc(0x86, 0x11)
+    if len(pdu) < 2: return nrc(0x86, 0x13)
+    et = pdu[1] & 0x3F
+    if et not in (0x00, 0x01, 0x04, 0x05, 0x06): return nrc(0x86, 0x12)
+    if (et == 0x01 and len(pdu) < 6) or (et != 0x01 and len(pdu) != 3): return nrc(0x86, 0x13)
+    if pdu[1] & 0x40: return nrc(0x86, 0x31)            # storeEvent: no storage
+    if et in (0x01, 0x05) and pdu[2] != 0x02: return nrc(0x86, 0x31)   # infinite only
+    l = state.roe
+    if et == 0x01:
+        strt = bytes(pdu[4:])
+        ok = 2 <= len(strt) <= _ROE_STRT_MAX_LEN and (
+            strt[0] == 0x22 or (strt[0] == 0x19 and not strt[1] & 0x80 and strt[1] != 0x02))
+        if not ok: return nrc(0x86, 0x31)
+        l["setup"] = True; l["mask"] = pdu[3]; l["strt"] = strt
+        rsp = bytes([0xC6, 0x01, 0x00, pdu[2], pdu[3]]) + strt
+    elif et == 0x05:
+        l["active"] = True; rsp = bytes([0xC6, 0x05, 0x00, pdu[2]])
+    elif et == 0x00:
+        l["active"] = False; l["was_active_in_default"] = False
+        rsp = bytes([0xC6, 0x00, 0x00, pdu[2]])
+    elif et == 0x06:
+        l["setup"] = False; rsp = bytes([0xC6, 0x06, 0x00, pdu[2]])
+    elif l["setup"] and l["active"]:
+        rsp = bytes([0xC6, 0x04, 0x01, 0x01, 0x02, l["mask"]]) + l["strt"]
+    else:
+        rsp = bytes([0xC6, 0x04, 0x00])
+    if pdu[1] & 0x80: return None                        # suppressPosRspMsgIndicationBit
+    return rsp
 
 
 def _inline_alfid(pdu: bytes, off: int):
