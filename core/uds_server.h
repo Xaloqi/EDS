@@ -464,6 +464,27 @@ static inline void uds_server_source_disconnected(uds_server_ctx_t *ctx, uint8_t
 }
 #endif
 
+#if EDS_ROE_ENABLED
+/**
+ * @brief [EDS#828] Run a ResponseOnEvent serviceToRespondToRecord (an
+ *        event's STRT) with its own handler, for source src.
+ *
+ * Not a request: S3 is not restarted (ISO 14229-3 REQ 7.16, 14229-5 REQ
+ * 7.20), the session owner is not touched, nothing is counted, and the access
+ * table is not consulted (the STRT services, 0x19 and 0x22, are allowed in
+ * every session; 0x22 applies its per-DID gates as usual). A status other
+ * than OK from the handler becomes its negative response in resp, as
+ * srv_process() would build it (§9.9.1: the event sends it as it is). A SID
+ * with no handler in this server's table gets 7F <sid> 11.
+ *
+ * @return UDS_STATUS_OK with resp filled; ERR_NULL_PTR / ERR_NOT_INITIALIZED.
+ */
+uds_status_t uds_server_run_event_strt(uds_server_ctx_t    *ctx,
+                                       const uds_msg_buf_t *req,
+                                       uds_msg_buf_t       *resp,
+                                       uint8_t              src);
+#endif
+
 /**
  * @brief Periodic tick function — must be called at 1 ms resolution.
  *

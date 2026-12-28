@@ -621,6 +621,45 @@ void uds_server_source_disconnected(uds_server_ctx_t *ctx, uint8_t src)
 }
 #endif
 
+#if EDS_ROE_ENABLED
+uds_status_t uds_server_run_event_strt(uds_server_ctx_t    *ctx,
+                                       const uds_msg_buf_t *req,
+                                       uds_msg_buf_t       *resp,
+                                       uint8_t              src)
+{
+    uds_status_t               status = UDS_STATUS_OK;
+    const uds_service_entry_t *entry;
+    uint8_t                    saved_src;
+    uds_status_t               handler_status;
+
+    if ((ctx == NULL) || (req == NULL) || (resp == NULL)) {
+        status = UDS_STATUS_ERR_NULL_PTR;
+    } else if (!ctx->initialized) {
+        status = UDS_STATUS_ERR_NOT_INITIALIZED;
+    } else if (req->length == (uint16_t)0U) {
+        status = UDS_STATUS_ERR_INVALID_PARAM;
+    } else {
+        entry = srv_find_handler(ctx, req->data[0]);
+        if (entry == NULL) {
+            (void)uds_server_build_negative_response(req->data[0],
+                                                     UDS_NRC_SERVICE_NOT_SUPPORTED, resp);
+        } else {
+            /* The handler sees the event's client as the request source. */
+            saved_src   = ctx->rx_src;
+            ctx->rx_src = src;
+            resp->length = (uint16_t)0U;
+            handler_status = entry->handler(ctx, req, resp);
+            if (handler_status != UDS_STATUS_OK) {
+                (void)uds_server_build_negative_response(req->data[0],
+                    srv_status_to_nrc(handler_status), resp);
+            }
+            ctx->rx_src = saved_src;
+        }
+    }
+    return status;
+}
+#endif /* EDS_ROE_ENABLED */
+
 uint8_t uds_server_request_src(const uds_server_ctx_t *ctx)
 {
     return (ctx != NULL) ? ctx->rx_src : (uint8_t)UDS_SERVER_SRC_DEFAULT;
