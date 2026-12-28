@@ -554,6 +554,25 @@ config EDS_DTC_OPERATION_CYCLE
 	  and the build is unchanged. RAM when on: 2 bytes per DTC
 	  (UDS_MAX_DTC_COUNT). [EDS#827]
 
+config EDS_ROE
+	bool "SID 0x86 ResponseOnEvent, onDTCStatusChange"
+	default n
+	help
+	  Registers SID 0x86 ResponseOnEvent for onDTCStatusChange (0x01)
+	  with stop (0x00), reportActivatedEvents (0x04), start (0x05) and
+	  clear (0x06), in every session. One event logic per client; the
+	  serviceToRespondToRecord is 0x19 or 0x22; eventWindowTime infinite
+	  (0x02) only; no storeEvent (bit 6 answers NRC 0x31). A DTC status
+	  change under the event's mask sends one event to the client that
+	  started it, at most one per scheduler tick (10 ms) per client.
+	  0x14, aging and the operation cycle start never send one. Event
+	  responses restart no S3 timer. Not included: onChangeOfDataIdentifier,
+	  onComparisonOfValues, reportMostRecentDtcOnStatusChange,
+	  reportDTCRecordInformationOnDtcStatusChange. Off (the default): no
+	  0x86 code or state is compiled in, and the build is unchanged.
+	  core/uds_roe.h has the design and the compile-time settings.
+	  [EDS#828]
+
 config EDS_FINGERPRINT_MAX_BYTES
 	int "Largest programming fingerprint (bytes)"
 	default 32
