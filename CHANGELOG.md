@@ -41,6 +41,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   nothing is written. `--verify evidence.json` hashes each file again and fails on a changed, truncated or missing
   file. The format is `schema/evidence.schema.json` (JSON Schema 2020-12, Apache-2.0). The release build does not
   write the file yet: part 2 (EDS-toolchain) calls the script and attaches the manifest to the GitHub Release.
+  README ("Release evidence") and INSTALL.md ("Optional: verify the release evidence") say how to download and
+  check it; the first Release to carry it is v1.38.0.
 - **DTC operation cycles and aging, part 1: core and YAML** (Refs #827). Opt-in: `dtc_settings.operation_cycle: true`
   in the YAML, `CONFIG_EDS_DTC_OPERATION_CYCLE=y` in the build (codegen prints it). With it on, core derives status
   bits 1, 4, 5 and 6 from each report (bit 1 stays set until the next cycle start, Table D.3), and the application

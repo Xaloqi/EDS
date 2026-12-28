@@ -610,6 +610,30 @@ The harness compiles `harness_main.c` + the full EDS stack under the full MISRA-
 
 ---
 
+## Optional: verify the release evidence
+
+From EDS 1.38 on, the public GitHub Release of each version carries `evidence.json` and the files it lists (gate
+summary, MISRA report, coverage tracefile, conformance-vector logs, `sbom.json`, SPDX tarballs, mutation floor,
+`PERFORMANCE.md`). To check that the files you download are the ones the release produced:
+
+```bash
+# From the EDS repo root; the tag is the release you installed:
+mkdir -p ../eds-evidence
+gh release download v1.38.0 --repo Xaloqi/EDS --dir ../eds-evidence
+python3 scripts/gen_evidence_manifest.py --verify ../eds-evidence/evidence.json
+```
+
+`PASS: ... N files match` (exit 0) means every listed file has the size and SHA-256 the manifest records. A changed,
+truncated or missing file prints `FAIL` and exits 1. Without `gh`, download the assets from the Release page into
+one directory. With the `jsonschema` package installed, the manifest is also checked against
+`schema/evidence.schema.json`.
+
+Three of the files are the repository's own at the tag; to compare one, for example:
+`git show v1.38.0:sbom.json | sha256sum` against the `sha256` of the `sbom` entry in `evidence.json`. The manifest is
+not signed, and it does not judge a result: read the gate summary and the reports for that.
+
+---
+
 ## Renewal
 
 Your license renews annually. You will receive a renewal email before expiry.  
