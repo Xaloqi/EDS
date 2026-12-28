@@ -167,6 +167,9 @@ class Can:
 
 
 def start(exe: str, cwd: str, args: Tuple[str, ...] = ()) -> subprocess.Popen:
+    # The ECU runs in a temporary directory (its fault file, its NVS): a path
+    # relative to the caller's directory, as CI passes it, must be resolved first.
+    exe = str(Path(exe).resolve())
     p = subprocess.Popen([exe, *args], cwd=cwd,
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     time.sleep(2.0)
@@ -468,7 +471,7 @@ def run_dual(exe: str, iface: str) -> None:
     with tempfile.TemporaryDirectory() as cwd:
         fault_path = Path(cwd) / "fault"
         fault_path.write_text("off\n")
-        p = subprocess.Popen([exe, "-dtc_fault_file=" + str(fault_path)], cwd=cwd,
+        p = subprocess.Popen([str(Path(exe).resolve()), "-dtc_fault_file=" + str(fault_path)], cwd=cwd,
                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         log = EcuLog(p)
         time.sleep(2.0)
