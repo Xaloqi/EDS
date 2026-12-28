@@ -482,6 +482,33 @@ uds_status_t uds_roe_pop_due(uds_msg_buf_t *out_frame)
     return uds_roe_pop_due_src(out_frame, &src);
 }
 
+uds_status_t uds_roe_pop_due_copy(uint8_t *out, uint16_t cap, uint16_t *out_len)
+{
+    uds_status_t   status;
+    uds_msg_buf_t *scratch;
+
+    if ((out == NULL) || (out_len == NULL)) {
+        status = UDS_STATUS_ERR_NULL_PTR;
+    } else if (s_srv == NULL) {
+        status = UDS_STATUS_ERR_NOT_INITIALIZED;
+    } else {
+        /* tx_buf is free: uds_roe_pop_due_src() builds nothing while
+         * pending.active, the only time the server writes it. */
+        scratch = &s_srv->tx_buf;
+        status  = uds_roe_pop_due(scratch);
+        if (status == UDS_STATUS_OK) {
+            if (scratch->length > cap) {
+                status = UDS_STATUS_ERR_BUFFER_OVERFLOW;
+            } else {
+                (void)memcpy(out, scratch->data, (size_t)scratch->length);
+                *out_len = scratch->length;
+            }
+            scratch->length = (uint16_t)0U;
+        }
+    }
+    return status;
+}
+
 #if defined(EDS_TEST_HOOKS)
 uint8_t uds_roe_test_fifo_count(uint8_t src)
 {

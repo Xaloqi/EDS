@@ -216,6 +216,32 @@ uds_status_t uds_roe_pop_due(uds_msg_buf_t *out_frame);
  */
 uds_status_t uds_roe_pop_due_src(uds_msg_buf_t *out_frame, uint8_t *out_src);
 
+/** Longest event frame: the overflow response C6 01 FF 02 <mask> <STRT>
+ *  (11 B), or a handler STRT's positive response, capped at
+ *  EDS_ROE_MAX_STRT_RESPONSE, if that is longer. 19 0D / 19 0E are 7 B. */
+#if (EDS_ROE_MAX_STRT_RESPONSE > (5U + EDS_ROE_STRT_MAX_LEN))
+#define UDS_ROE_EVENT_MAX_LEN      (EDS_ROE_MAX_STRT_RESPONSE)
+#else
+#define UDS_ROE_EVENT_MAX_LEN      (5U + EDS_ROE_STRT_MAX_LEN)
+#endif
+
+/**
+ * @brief [EDS#828] uds_roe_pop_due() for a single-loop integration, into a
+ *        small buffer of the caller's: the frame is built in the bound
+ *        server's tx_buf, which the server writes only while a
+ *        response-pending job runs (and no event is built then), and copied
+ *        out. The caller sends from its copy, so ISO-TP may keep the pointer
+ *        for a multi-frame event (up to UDS_ROE_EVENT_MAX_LEN bytes).
+ *        Not for the executor: it routes events with uds_roe_pop_due_src().
+ * @param[out] out     at least `cap` bytes.
+ * @param[in]  cap     size of out; UDS_ROE_EVENT_MAX_LEN always fits.
+ * @param[out] out_len the frame's length.
+ * @return UDS_STATUS_OK; ERR_NOT_FOUND if none is due; ERR_NULL_PTR;
+ *         ERR_NOT_INITIALIZED with no bound server; ERR_BUFFER_OVERFLOW if
+ *         the frame is longer than cap (it is dropped).
+ */
+uds_status_t uds_roe_pop_due_copy(uint8_t *out, uint16_t cap, uint16_t *out_len);
+
 #if defined(EDS_TEST_HOOKS)   /* test-only, absent from a production build */
 /** Test only: the FIFO length of src's logic. */
 uint8_t uds_roe_test_fifo_count(uint8_t src);

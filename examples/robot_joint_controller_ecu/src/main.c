@@ -41,6 +41,11 @@
  *   main()        → init + start diag_task → returns
  *   diag_task     → 1 ms poll loop (ISO-TP + UDS dispatch)
  *
+ * RESPONSEONEVENT [EDS#828] (CONFIG_EDS_ROE, diagnostics_config.yaml
+ *   uds_settings.roe): SID 0x86 onDTCStatusChange. diag_task ticks the event
+ *   scheduler each ms and, when ISO-TP neither receives nor sends, sends one
+ *   due event as a USDT message on 0x7E8 (send_roe_event()).
+ *
  * OPERATION CYCLES [EDS#827] (CONFIG_EDS_DTC_OPERATION_CYCLE, prj.conf):
  *   one dtc_database_operation_cycle_start() after uds_generated_init() (a
  *   power-up cycle: it also settles the cycle that ran before a reset or a
@@ -72,6 +77,9 @@
 #include "uds_security_algo.h"
 #include "generated_config.h"
 #include "joint_sim.h"
+#if EDS_ROE_ENABLED
+#include "uds_roe.h"
+#endif
 #if defined(DIAG_BENCH_PERMANENT_DTC)
 #include "bench_permanent_dtc.h"
 #endif
@@ -241,9 +249,57 @@ static void on_tick(void *arg)
     (void)diag_mutex_lock(&s_security_lock);
     (void)uds_server_tick_1ms(ctx->srv);
     (void)uds_periodic_tick_1ms();
+#if EDS_ROE_ENABLED
+    uds_roe_tick_1ms();   /* [EDS#828] the event scheduler */
+#endif
     (void)diag_mutex_unlock(&s_security_lock);
     (void)diag_mutex_unlock(&s_session_lock);
 }
+
+#if EDS_ROE_ENABLED
+/* ---------------------------------------------------------------------------
+ * [EDS#828] ResponseOnEvent: one due event per loop pass
+ * ---------------------------------------------------------------------------*/
+
+/* The event being sent. ISO-TP keeps a pointer to it while a multi-frame
+ * event (the 11 B overflow response with a 22 STRT) is on the wire. */
+static uint8_t  s_roe_event[UDS_ROE_EVENT_MAX_LEN];
+/* Events dropped because ISO-TP refused them (fire-and-forget, no retry). */
+static uint32_t s_roe_events_dropped;
+
+/* Waits while ISO-TP receives a request or sends (ISO 14229-1:2026 §9.9.1
+ * rule b): a response in flight goes out first. Core builds nothing while a
+ * response-pending job runs. Same locks as a request: an STRT runs 0x19 or
+ * 0x22 on the server. */
+static void send_roe_event(isotp_ctx_t *tp)
+{
+    isotp_state_t rx  = ISOTP_STATE_IDLE;
+    isotp_state_t tx  = ISOTP_STATE_IDLE;
+    uint16_t      len = 0U;
+    uds_status_t  rc;
+
+    (void)isotp_get_rx_state(tp, &rx);
+    (void)isotp_get_tx_state(tp, &tx);
+    if ((rx != ISOTP_STATE_IDLE) ||
+        ((tx != ISOTP_STATE_IDLE) && (tx != ISOTP_STATE_ERROR))) {
+        return;
+    }
+    (void)diag_mutex_lock(&s_session_lock);
+    (void)diag_mutex_lock(&s_security_lock);
+    rc = uds_roe_pop_due_copy(s_roe_event, (uint16_t)sizeof(s_roe_event), &len);
+    (void)diag_mutex_unlock(&s_security_lock);
+    (void)diag_mutex_unlock(&s_session_lock);
+    if (rc == UDS_STATUS_OK) {
+        if (isotp_transmit(tp, s_roe_event, (uint32_t)len) != UDS_STATUS_OK) {
+            s_roe_events_dropped++;   /* BUSY or a CAN error: dropped */
+        }
+    } else if (rc != UDS_STATUS_ERR_NOT_FOUND) {
+        s_roe_events_dropped++;
+    } else {
+        /* nothing due */
+    }
+}
+#endif /* EDS_ROE_ENABLED */
 
 /* ---------------------------------------------------------------------------
  * Diagnostics task
@@ -311,6 +367,9 @@ static void diag_task_entry(void *p1, void *p2, void *p3)
                 }
             }
         }
+#if EDS_ROE_ENABLED
+        send_roe_event(tp);
+#endif
 
         (void)diag_wdt_feed(&s_wdt);
     }

@@ -666,6 +666,104 @@ void test_bad_arguments_are_refused(void)
     TEST_ASSERT_EQUAL(UDS_STATUS_ERR_NOT_INITIALIZED, dtc_database_get_by_index_locked(0U, &code, &st));
 }
 
+/* [EDS#828 part 2] uds_roe_pop_due_copy(): the single-loop entry point, built
+ * in the server's tx_buf and copied into the caller's small buffer. */
+void test_pop_due_copy_fills_the_callers_buffer(void)
+{
+    uint8_t  ev[] = { 0x59U, 0x0DU, 0xFFU, 0xC0U, 0x01U, 0x00U, 0x00U };
+    uint8_t  out[UDS_ROE_EVENT_MAX_LEN];
+    uint16_t len = 0U;
+
+    TEST_ASSERT_EQUAL_UINT32(11U, (uint32_t)UDS_ROE_EVENT_MAX_LEN);
+    arm(SRC0, TF, 0x19U, 0x0DU);
+    TEST_ASSERT_EQUAL(UDS_STATUS_ERR_NOT_FOUND, uds_roe_pop_due_copy(out, sizeof(out), &len));
+    set_status(DTC_A, TF);
+    ev[6] = status_of(DTC_A);
+    uds_roe_tick();
+    memset(out, 0, sizeof(out));
+    TEST_ASSERT_EQUAL(UDS_STATUS_OK, uds_roe_pop_due_copy(out, sizeof(out), &len));
+    TEST_ASSERT_EQUAL_UINT16(sizeof(ev), len);
+    TEST_ASSERT_EQUAL_MEMORY(ev, out, sizeof(ev));
+    TEST_ASSERT_EQUAL_UINT16(0U, g_srv.tx_buf.length);    /* the scratch is left empty */
+    uds_roe_tick();
+    TEST_ASSERT_EQUAL(UDS_STATUS_ERR_NOT_FOUND, uds_roe_pop_due_copy(out, sizeof(out), &len));
+}
+
+/* The longest frame, the overflow response with a 6 B STRT, is 11 B: it fits
+ * UDS_ROE_EVENT_MAX_LEN, and a smaller buffer drops it. */
+void test_pop_due_copy_takes_the_11_byte_overflow_and_refuses_a_short_buffer(void)
+{
+    static const uint8_t setup[] = { 0x86U, 0x01U, 0x02U, TF, 0x19U, 0x06U, 0xC0U, 0x01U, 0x00U, 0xFFU };
+    static const uint8_t over[]  = { 0xC6U, 0x01U, 0xFFU, 0x02U, TF, 0x19U, 0x06U, 0xC0U, 0x01U, 0x00U, 0xFFU };
+    uint8_t  out[UDS_ROE_EVENT_MAX_LEN];
+    uint16_t len = 0U;
+    uint32_t i;
+
+    for (i = 0U; i < (uint32_t)EDS_ROE_FIFO_DEPTH; i++) {
+        TEST_ASSERT_EQUAL(UDS_STATUS_OK, dtc_database_register(0xD00000UL + i, 0U, "x"));
+    }
+    req_src(SRC0, setup, sizeof(setup));
+    TEST_ASSERT_EQUAL_HEX8(0xC6U, g_resp.data[0]);
+    req_src(SRC0, k_86_05, sizeof(k_86_05));
+    set_status(DTC_A, TF);
+    for (i = 0U; i < (uint32_t)EDS_ROE_FIFO_DEPTH; i++) {
+        set_status(0xD00000UL + i, TF);
+    }
+    uds_roe_tick();
+    TEST_ASSERT_EQUAL(UDS_STATUS_OK, uds_roe_pop_due_copy(out, sizeof(out), &len));
+    TEST_ASSERT_EQUAL_UINT16(sizeof(over), len);
+    TEST_ASSERT_EQUAL_MEMORY(over, out, sizeof(over));
+
+    for (i = 0U; i < (uint32_t)EDS_ROE_FIFO_DEPTH; i++) {     /* again: back and set */
+        set_status(0xD00000UL + i, 0x00U);
+    }
+    set_status(DTC_A, 0x00U);
+    (void)drain_events();
+    set_status(DTC_A, TF);
+    for (i = 0U; i < (uint32_t)EDS_ROE_FIFO_DEPTH; i++) {
+        set_status(0xD00000UL + i, TF);
+    }
+    uds_roe_tick();
+    len = 0x5AU;
+    TEST_ASSERT_EQUAL(UDS_STATUS_ERR_BUFFER_OVERFLOW,
+                      uds_roe_pop_due_copy(out, (uint16_t)(sizeof(over) - 1U), &len));
+    TEST_ASSERT_EQUAL_UINT16(0x5AU, len);                     /* nothing written */
+    uds_roe_tick();
+    TEST_ASSERT_EQUAL(UDS_STATUS_ERR_NOT_FOUND, uds_roe_pop_due_copy(out, sizeof(out), &len));
+}
+
+/* No frame, and tx_buf untouched, while a response-pending job owns it. */
+void test_pop_due_copy_leaves_a_pending_jobs_tx_buf_alone(void)
+{
+    uint8_t  out[UDS_ROE_EVENT_MAX_LEN];
+    uint16_t len = 0U;
+
+    arm(SRC0, TF, 0x19U, 0x0DU);
+    set_status(DTC_A, TF);
+    uds_roe_tick();
+    g_srv.pending.active   = true;
+    g_srv.tx_buf.data[0]   = 0x71U;
+    g_srv.tx_buf.length    = 1U;
+    TEST_ASSERT_EQUAL(UDS_STATUS_ERR_NOT_FOUND, uds_roe_pop_due_copy(out, sizeof(out), &len));
+    TEST_ASSERT_EQUAL_UINT16(1U, g_srv.tx_buf.length);
+    TEST_ASSERT_EQUAL_HEX8(0x71U, g_srv.tx_buf.data[0]);
+    g_srv.pending.active = false;
+    TEST_ASSERT_EQUAL(UDS_STATUS_OK, uds_roe_pop_due_copy(out, sizeof(out), &len));
+    TEST_ASSERT_EQUAL_HEX8(0x59U, out[0]);
+}
+
+void test_pop_due_copy_refuses_bad_arguments(void)
+{
+    uint8_t  out[UDS_ROE_EVENT_MAX_LEN];
+    uint16_t len = 0U;
+
+    TEST_ASSERT_EQUAL(UDS_STATUS_ERR_NULL_PTR, uds_roe_pop_due_copy(NULL, sizeof(out), &len));
+    TEST_ASSERT_EQUAL(UDS_STATUS_ERR_NULL_PTR, uds_roe_pop_due_copy(out, sizeof(out), NULL));
+    uds_roe_bind_server(NULL);
+    TEST_ASSERT_EQUAL(UDS_STATUS_ERR_NOT_INITIALIZED, uds_roe_pop_due_copy(out, sizeof(out), &len));
+    uds_roe_bind_server(&g_srv);
+}
+
 void run_all_tests(void)
 {
     RUN_TEST(test_masked_change_sends_one_event_naming_the_dtc);
@@ -694,4 +792,8 @@ void run_all_tests(void)
     RUN_TEST(test_each_client_gets_only_its_own_events);
     RUN_TEST(test_scheduler_runs_every_rate_ms);
     RUN_TEST(test_bad_arguments_are_refused);
+    RUN_TEST(test_pop_due_copy_fills_the_callers_buffer);
+    RUN_TEST(test_pop_due_copy_takes_the_11_byte_overflow_and_refuses_a_short_buffer);
+    RUN_TEST(test_pop_due_copy_leaves_a_pending_jobs_tx_buf_alone);
+    RUN_TEST(test_pop_due_copy_refuses_bad_arguments);
 }
