@@ -42,7 +42,9 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   file. The format is `schema/evidence.schema.json` (JSON Schema 2020-12, Apache-2.0). The release build does not
   write the file yet: part 2 (EDS-toolchain) calls the script and attaches the manifest to the GitHub Release.
   README ("Release evidence") and INSTALL.md ("Optional: verify the release evidence") say how to download and
-  check it; the first Release to carry it is v1.38.0.
+  check it; the first Release to carry it is v1.38.0. With a `jsonschema` older than 4.0 (Ubuntu 22.04's
+  `python3-jsonschema` is 3.2.0), the script notes that it cannot check the Draft 2020-12 schema and still checks the
+  hashes, instead of failing with a traceback (Fixes #853).
 - **DTC operation cycles and aging, part 1: core and YAML** (Refs #827). Opt-in: `dtc_settings.operation_cycle: true`
   in the YAML, `CONFIG_EDS_DTC_OPERATION_CYCLE=y` in the build (codegen prints it). With it on, core derives status
   bits 1, 4, 5 and 6 from each report (bit 1 stays set until the next cycle start, Table D.3), and the application
