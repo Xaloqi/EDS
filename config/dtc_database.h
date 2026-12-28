@@ -576,6 +576,17 @@ void dtc_database_mark_unsaved(void);
 void dtc_database_lock(void);
 void dtc_database_unlock(void);
 
+#if EDS_ROE_ENABLED
+/**
+ * @brief [EDS#828] dtc_database_get_by_index() for a caller that already
+ *        holds dtc_database_lock() (core/uds_roe.c's scheduler).
+ * @return As dtc_database_get_by_index().
+ */
+uds_status_t dtc_database_get_by_index_locked(uint16_t  index,
+                                              uint32_t *out_dtc_code,
+                                              uint8_t  *out_status);
+#endif
+
 /**
  * @brief Register lock/unlock callbacks for dtc_database's internal state.
  *
