@@ -11,6 +11,7 @@ does a manifest whose hash was edited.
 from __future__ import annotations
 
 import copy
+import hashlib
 import importlib.util
 import json
 import os
@@ -290,3 +291,21 @@ def test_moved_release_verifies_with_base(release: dict, tmp_path: Path) -> None
     release["dist"].rename(moved)
     r = _run("--verify", str(moved / "evidence.json"))
     assert r.returncode == 0, r.stdout
+
+
+def test_old_jsonschema_skips_the_schema_check_instead_of_crashing(tmp_path, monkeypatch) -> None:
+    # EDS#853: jsonschema 3.x (Ubuntu 22.04's python3-jsonschema) has no
+    # Draft202012Validator. Treat it like no jsonschema: a note, hashes still checked.
+    import types
+    old = types.ModuleType("jsonschema")
+    old.__version__ = "3.2.0"
+    monkeypatch.setitem(sys.modules, "jsonschema", old)
+    (tmp_path / "a.txt").write_text("a")
+    m = tmp_path / "evidence.json"
+    m.write_text(json.dumps({"evidence": [{"kind": "sbom", "path": "a.txt", "size": 1,
+                                           "sha256": hashlib.sha256(b"a").hexdigest()}]}))
+    assert gem.verify(m) == []
+    assert gem.schema_errors({"evidence": []}) is None
+    assert gem.schema_unchecked_reason() == "jsonschema 3.2.0 cannot check Draft 2020-12 (needs 4.0 or later)"
+    (tmp_path / "a.txt").write_text("b")
+    assert any("sha256" in p for p in gem.verify(m))

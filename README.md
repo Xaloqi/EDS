@@ -603,6 +603,16 @@ EDS targets ASIL-B candidate status (ISO 26262-6:2018). The following work produ
 | `uds_safety_self_test()` | Present in every generated init sequence |
 | WCET analysis | Cortex-M7 figures measured on a NUCLEO-H753ZI at v1.37.0 for the CAN and DoIP request paths, in [`docs/PERFORMANCE.md`](docs/PERFORMANCE.md): the **maximum observed, not a bound** |
 
+### Release evidence
+
+From v1.38.0, each [GitHub Release](https://github.com/Xaloqi/EDS/releases) carries `evidence.json` and the files it
+lists: the release-gate summary, the MISRA report and the line-coverage tracefile of the tag's CI run, the output of
+the three conformance-vector modules, `sbom.json`, the SPDX tarballs, the mutation floor and `docs/PERFORMANCE.md`.
+The manifest records the SHA-256 and size of each file and the commit of the tag. `scripts/gen_evidence_manifest.py
+--verify` checks that the files you downloaded are the ones the release produced; how, in
+[INSTALL.md](INSTALL.md#optional-verify-the-release-evidence). The manifest does not judge a result (each file holds
+its own) and is not signed: it shows the files agree with each other and with the tag.
+
 **AES key placeholder notice:** `core/uds_security_algo.c` ships with placeholder AES-128 keys. A compile-time gate (`CONFIG_DIAG_PLACEHOLDER_KEYS_ONLY`) and a runtime guard in the generated init sequence prevent accidental deployment. See the Security Integration Guide (Professional tier — xaloqi.com) for the OEM key injection procedure.
 
 ---

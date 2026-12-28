@@ -157,12 +157,28 @@ def build_manifest(files: dict[str, list[Path]], *, version: str, commit: str,
     }
 
 
-def schema_errors(manifest: object) -> list[str] | None:
-    """Schema errors, or None when jsonschema is not installed."""
+def schema_unchecked_reason() -> str | None:
+    """Why the schema cannot be checked here, or None when it can.
+
+    The schema is Draft 2020-12, which jsonschema validates from 4.0. A distro
+    Python may carry 3.x (Ubuntu 22.04: 3.2.0); that is treated like no
+    jsonschema at all, not a crash (EDS#853).
+    """
     try:
         import jsonschema
     except ImportError:
+        return "jsonschema is not installed"
+    if not hasattr(jsonschema, "Draft202012Validator"):
+        version = getattr(jsonschema, "__version__", "?")
+        return f"jsonschema {version} cannot check Draft 2020-12 (needs 4.0 or later)"
+    return None
+
+
+def schema_errors(manifest: object) -> list[str] | None:
+    """Schema errors, or None when the schema cannot be checked here."""
+    if schema_unchecked_reason() is not None:
         return None
+    import jsonschema
     schema = json.loads(SCHEMA.read_text(encoding="utf-8"))
     v = jsonschema.Draft202012Validator(schema)
     return [f"{'/'.join(str(x) for x in e.absolute_path) or '(top)'}: {e.message}"
@@ -183,7 +199,7 @@ def verify(manifest_path: Path, base: Path | None = None) -> list[str]:
     problems = []
     errs = schema_errors(manifest)
     if errs is None:
-        print("note: jsonschema is not installed; the schema was not checked, the hashes are")
+        print(f"note: {schema_unchecked_reason()}; the schema was not checked, the hashes are")
     else:
         problems += [f"schema: {e}" for e in errs]
     entries = manifest.get("evidence") if isinstance(manifest, dict) else None
