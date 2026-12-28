@@ -1,7 +1,7 @@
 # Testing Strategy — Xaloqi EDS
 
 **Version:** v1.37.0  
-**Status:** 80/81 unit test modules passing. All CI jobs green — the count is
+**Status:** 85/85 unit test modules passing. All CI jobs green — the count is
 deliberately not restated here, because a hand-maintained one has now drifted
 twice (#97, then again while this line read "25"); `.github/workflows/ci.yml`'s
 `jobs:` block is the count. 68/68 harness tests passing — **Professional tier
@@ -142,7 +142,7 @@ including which profile produced it.
 
 The test suite verifies:
 
-- Correct UDS protocol behaviour across all 20 implemented service handlers
+- Correct UDS protocol behaviour across all 21 implemented service handlers
 - Correct ISO-TP transport: SF/FF/CF/FC framing, timing, multi-frame reassembly
 - Correct DoIP transport: header encode/decode, routing activation, diagnostic message dispatch, negative acknowledgement generation, alive check (v1.6.0)
 - Enforcement of the ASIL-B-oriented 5-step DID access safety chain
@@ -183,7 +183,7 @@ Integration Tests (Python ISO-TP/UDS simulation)
 Harness Tests (68 — GCC build + run on host)
               │
               ▼
-Unit Tests (81 modules — Unity on host)
+Unit Tests (85 modules — Unity on host)
 ```
 
 Each layer depends on the layer below it passing. CI runs all layers in sequence.
@@ -221,7 +221,7 @@ bash build_tests.sh
 # Expected: 55 passed, 0 failed
 ```
 
-### Coverage — 81 unit test modules
+### Coverage — 85 unit test modules
 
 **UDS Core (5 modules)**
 
@@ -404,7 +404,7 @@ The phase table in
 [INTEGRATION_GUIDE.md](INTEGRATION_GUIDE.md) lists tests per phase. One
 number there is easy to misread, so it is stated plainly here:
 
-**Phase B exercises 10 of the 20 implemented UDS services** — `0x10`, `0x11`,
+**Phase B exercises 10 of the 21 implemented UDS services** — `0x10`, `0x11`,
 `0x14`, `0x19`, `0x22`, `0x28`, `0x2E`, `0x31`, `0x3E`, `0x85`. It is the
 protocol-behaviour phase: sessions, NRCs, positive and negative responses.
 
@@ -690,7 +690,7 @@ All test layers run automatically in GitHub Actions on every push and pull reque
 ```
 push / PR
    │
-   ├── unit-tests          81 Unity modules via build_tests.sh
+   ├── unit-tests          85 Unity modules via build_tests.sh
    │                       + safety assertion checks (self-test, key gate, write security)
    │
    ├── cmake-ctest-build   The same modules via cmake -S tests + ctest
@@ -877,7 +877,7 @@ across unit, harness, and integration layers:
 - Buffer overflow attempts (request length > static buffer size)
 - Invalid session transitions (programming → default without reset)
 - Security bypass attempts (send key without prior seed request)
-- DID access in wrong session (all 20 services × 3 sessions)
+- DID access in wrong session (all 21 services × 3 sessions)
 - Rapid repeated SecurityAccess failures (verify lockout delay enforced)
 - DoIP DiagnosticMessage before Routing Activation (→ NACK 0x02)
 

@@ -304,6 +304,27 @@ extra_flags_for_test() {
             # test_auth_crypto proves the refusal.
             echo "-DEDS_AUTH_DEV_LFSR_CHALLENGE=1"
             ;;
+        test_uds_roe)
+            # [EDS#828] SID 0x86 ResponseOnEvent compiles in only with
+            # EDS_ROE_ENABLED (CONFIG_EDS_ROE); every other module, the
+            # examples and test_service_0x29_absent prove it off. With
+            # operation cycles and the pools: 0x14, aging and a cycle start
+            # are not events.
+            echo "-DEDS_ROE_ENABLED=1 -DEDS_DTC_OPERATION_CYCLE=1 ${EDS_DTC_STORE_TEST_FLAGS}"
+            ;;
+        test_service_0x86)
+            # [EDS#828] The request table; source 0 is the only client (0x11
+            # for source 1). With the pools: the capture write path.
+            echo "-DEDS_ROE_ENABLED=1 -DEDS_ROE_CLIENT_MASK=0x01U ${EDS_DTC_STORE_TEST_FLAGS}"
+            ;;
+        test_uds_exec_roe)
+            # [EDS#828] The executor's step 4b (events), with periodic TX.
+            echo "-DEDS_ROE_ENABLED=1"
+            ;;
+        test_uds_exec_roe_no_periodic)
+            # [EDS#828] Events in a build without periodic TX.
+            echo "-DEDS_ROE_ENABLED=1 -DEDS_EXEC_PERIODIC_TX=0"
+            ;;
         test_image_policy_fail_closed)
             # [#232] Forces EDS_BUILD_IS_PRODUCTION=1 in this TU and in the
             # stack archive it links against, so the fail-closed DFU image
@@ -390,6 +411,8 @@ STACK_SRCS=(
     "${ROOT}/core/eds_auth_crypto.c"              # [EDS#52 A1] SID 0x29 crypto provider dispatch
     "${ROOT}/core/eds_auth_cert.c"                # [EDS#52 A2] SID 0x29 certificate parser
     "${ROOT}/core/uds_services/service_0x29.c"   # [EDS#52 A3] SID 0x29 (empty unless EDS_AUTH_ENABLED)
+    "${ROOT}/core/uds_roe.c"                      # [EDS#828] SID 0x86 event logic (empty unless EDS_ROE_ENABLED)
+    "${ROOT}/core/uds_services/service_0x86.c"   # [EDS#828] SID 0x86 (empty unless EDS_ROE_ENABLED)
     "${ROOT}/platform/uds_mcuboot_image.c"        # [#232 Phase 2] MCUboot hdr/TLV parser
     "${ROOT}/platform/uds_mcuboot_image_policy.c" # [EDS#319] MCUboot image policy (Zephyr + FreeRTOS)
     # Transport
@@ -475,6 +498,13 @@ TESTS=(
     test_uds_server_pending  # [EDS#282] response-pending jobs (defer/poll)
     test_uds_exec            # [EDS#197] diagnostic executor (RTOS-free core)
     test_uds_exec_no_periodic  # [EDS#662] the executor without its periodic buffer
+    # [EDS#828] SID 0x86 ResponseOnEvent (on, see extra_flags_for_test): the
+    # event logic, the request table, and the executor's events with and
+    # without periodic TX. Off: test_service_0x29_absent (7F 86 11).
+    test_uds_roe
+    test_service_0x86
+    test_uds_exec_roe
+    test_uds_exec_roe_no_periodic
     # [EDS#374] Independent ISO 14229-1 UDS SID framing conformance vectors
     # ported from pylessard/python-udsoncan (MIT) — the third and last leg
     # of EDS#361's conformance-vector set (PR 2 = ISO-TP #366, PR 3 = DoIP

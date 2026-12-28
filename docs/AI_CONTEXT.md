@@ -69,7 +69,7 @@ EDS/
 │   └── vscode-extension/   # VS Code extension (YAML validation, hover docs, Run Codegen)
 ├── gui/                    # React/TypeScript live dashboard + WebSocket ECU bridge
 ├── tests/
-│   ├── unit_runnable/      # 81 Unity C unit test modules
+│   ├── unit_runnable/      # 85 Unity C unit test modules
 │   ├── mocks/              # Test doubles shared by the unit modules
 │   ├── runner/             # ZTEST shim + test runner
 │   └── test_*.py           # Python DoIP-integration and license tests
@@ -659,7 +659,7 @@ cmake -B build_freertos \
 ninja -C build_freertos
 
 # ── Unit Tests ────────────────────────────────────────────────────────────────
-bash build_tests.sh                  # 81 Unity modules
+bash build_tests.sh                  # 85 Unity modules
 
 # ── Harness Tests ─────────────────────────────────────────────────────────────
 bash build_harness.sh                # 68 harness tests (Professional tier —
@@ -927,7 +927,7 @@ pytest test_robustness_A_codegen.py \
 | Phase | Tests | What it covers |
 |---|---|---|
 | A | 22 | Generated file presence, C safety markers, GCC syntax |
-| B | 42 | Session transitions, TesterPresent, ECUReset, NRCs across 10 of the 20 services |
+| B | 42 | Session transitions, TesterPresent, ECUReset, NRCs across 10 of the 21 services |
 | C | 21 | CMAC SecurityAccess unlock/lockout/replay |
 | D | 30 | Customer workflow (fresh YAML → codegen → pytest), 11 ECU examples |
 | E | 35 | DID read/write integrity, DTC lifecycle, session isolation |

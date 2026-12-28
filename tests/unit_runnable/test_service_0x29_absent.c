@@ -12,6 +12,8 @@
  * TEST CASES:
  *   TC-29A-001  29 08 -> 7F 29 11; the tables keep 19 entries
  *   TC-29A-002  a locked 0x2E in the extended session -> 7F 2E 33
+ *   TC-29A-003  [EDS#828] also without SID 0x86 (CONFIG_EDS_ROE, off by
+ *               default): 86 05 02 -> 7F 86 11 in every session
  * =============================================================================
  */
 
@@ -27,8 +29,8 @@
 #include "did_handlers.h"
 #include "uds_types.h"
 
-#if EDS_AUTH_ENABLED
-#error "test_service_0x29_absent is the build without 0x29"
+#if EDS_AUTH_ENABLED || EDS_ROE_ENABLED
+#error "test_service_0x29_absent is the build without 0x29 and 0x86"
 #endif
 
 ZTEST_SUITE(test_service_0x29_absent, NULL, NULL, NULL, NULL, NULL);
@@ -107,11 +109,27 @@ ZTEST(test_service_0x29_absent, tc002_locked_keeps_0x33)
     zassert_mem_equal(g_resp.data, want, 3U, "7F 2E 33 without 0x29");
 }
 
+ZTEST(test_service_0x29_absent, tc003_0x86_not_registered)
+{
+    static const uint8_t r[] = { 0x86U, 0x05U, 0x02U };
+    static const uint8_t ext[] = { 0x10U, 0x03U };
+    static const uint8_t want[] = { 0x7FU, 0x86U, 0x11U };
+    setup();
+    send(r, sizeof(r));
+    zassert_equal(g_resp.length, 3U, "");
+    zassert_mem_equal(g_resp.data, want, 3U, "7F 86 11");
+    send(ext, sizeof(ext));
+    send(r, sizeof(r));
+    zassert_mem_equal(g_resp.data, want, 3U, "7F 86 11 in extended");
+}
+
 extern void test_service_0x29_absent__tc001_not_registered(void);
 extern void test_service_0x29_absent__tc002_locked_keeps_0x33(void);
+extern void test_service_0x29_absent__tc003_0x86_not_registered(void);
 
 void run_all_tests(void)
 {
     RUN_TEST(test_service_0x29_absent__tc001_not_registered);
     RUN_TEST(test_service_0x29_absent__tc002_locked_keeps_0x33);
+    RUN_TEST(test_service_0x29_absent__tc003_0x86_not_registered);
 }

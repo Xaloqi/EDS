@@ -34,6 +34,15 @@
  *     - test_periodic_for_unknown_src_is_dropped
  *   ECUReset after the response is released:
  *     - test_reset_waits_for_release
+ *   [EDS#828] ResponseOnEvent (test_uds_exec_roe*, EDS_ROE_ENABLED=1):
+ *     - test_roe_event_goes_to_its_client
+ *     - test_roe_each_client_gets_its_own_event
+ *     - test_roe_event_not_sent_is_dropped_without_retry
+ *     - test_roe_untaken_event_expires (then periodic messages flow)
+ *     - test_roe_taken_event_is_not_expired
+ *     - test_roe_event_for_gone_source_is_discarded
+ *     - test_roe_event_waits_for_request_in_progress (rule b)
+ *     - test_roe_event_for_source_without_producer_is_dropped
  *   Calls, order, counters, configuration:
  *     - test_call_runs_on_executor
  *     - test_round_robin_and_queue_wait
@@ -55,6 +64,12 @@
 #include "did_database.h"
 #include "uds_types.h"
 #include "eds_race_point.h"
+#if EDS_ROE_ENABLED
+#include "uds_roe.h"
+#include "dtc_database.h"
+extern void nvm_mock_reset(void);
+extern void dtc_database_test_reset(void);
+#endif
 
 #define SRC_CAN   (0U)
 #define SRC_DOIP  (1U)
@@ -155,6 +170,10 @@ static const uds_service_entry_t k_table[] = {
     { 0x3EU, uds_service_0x3E_handler, true  },
     { 0x31U, h_defer_0x31,             true  },
     { 0xBAU, h_record_0xba,            false },
+#if EDS_ROE_ENABLED
+    { 0x86U, uds_service_0x86_handler, true  },   /* [EDS#828] */
+    { 0x19U, uds_service_0x19_handler, true  },
+#endif
 };
 static const uds_access_entry_t k_acl[] = {
     { 0x10U, UDS_ACL_SESSION_ALL,         0U, false },
@@ -163,7 +182,13 @@ static const uds_access_entry_t k_acl[] = {
     { 0x3EU, UDS_ACL_SESSION_ALL,         0U, false },
     { 0x31U, UDS_ACL_SESSION_ALL,         0U, false },
     { 0xBAU, UDS_ACL_SESSION_ALL,         0U, false },
+#if EDS_ROE_ENABLED
+    { 0x86U, UDS_ACL_SESSION_ALL,         0U, false },
+    { 0x19U, UDS_ACL_SESSION_ALL,         0U, false },
+#endif
 };
+#define K_TABLE_N  ((uint8_t)(sizeof(k_table) / sizeof(k_table[0])))
+#define K_ACL_N    ((uint8_t)(sizeof(k_acl) / sizeof(k_acl[0])))
 
 static uds_status_t t_seed(uint8_t l, uint8_t *b, uint8_t n, uint8_t *o)
 {
@@ -214,11 +239,17 @@ static void setup(void)
     static const uds_server_cfg_t svc = {
         .p2_server_max_ms = 50U, .p2_star_server_max_ms = 5000U,
         .session_ctx = &g_sess, .security_ctx = &g_sec,
-        .service_table = k_table, .service_table_count = 6U,
-        .access_table = k_acl, .access_table_count = 6U,
+        .service_table = k_table, .service_table_count = K_TABLE_N,
+        .access_table = k_acl, .access_table_count = K_ACL_N,
     };
     uds_exec_cfg_t c = exec_cfg();
 
+#if EDS_ROE_ENABLED
+    nvm_mock_reset();
+    dtc_database_test_reset();
+    zassert_equal(dtc_database_init(), UDS_STATUS_OK, "dtc init");
+    zassert_equal(dtc_database_register(0xC00100UL, 0x00U, "A"), UDS_STATUS_OK, "");
+#endif
     memset(&g_sess, 0, sizeof(g_sess));
     memset(&g_sec, 0, sizeof(g_sec));
     memset(&g_srv, 0, sizeof(g_srv));
@@ -816,7 +847,12 @@ ZTEST(uds_exec_suite, test_no_periodic_tx_build)
     uds_exec_t           ex;
     const uds_msg_buf_t *f;
 
+#if EDS_ROE_ENABLED
+    /* [EDS#828] An event needs the push buffer: it comes back with ROE. */
+    zassert_true(sizeof(uds_exec_t) > sizeof(uds_msg_buf_t), "the push buffer, for events");
+#else
     zassert_true(sizeof(uds_exec_t) < sizeof(uds_msg_buf_t), "no 4 KB buffer");
+#endif
 
     setup();
     c = exec_cfg();
@@ -864,6 +900,318 @@ ZTEST(uds_exec_suite, test_periodic_for_unknown_src_is_dropped)
     zassert_true(st.periodic_dropped >= 1U, "counted");
 }
 #endif /* EDS_EXEC_PERIODIC_TX */
+
+#if EDS_ROE_ENABLED
+/* =========================================================================
+ * [EDS#828] ResponseOnEvent: step 4b
+ * ========================================================================= */
+
+#define ROE_DTC  (0xC00100UL)
+
+/* 86 01 (onDTCStatusChange, mask 0x01, STRT 19 0D), then 86 05, from p. */
+static void roe_on(prod_t *p)
+{
+    static const uint8_t setup_req[] = { 0x86U, 0x01U, 0x02U, 0x01U, 0x19U, 0x0DU };
+    static const uint8_t start_req[] = { 0x86U, 0x05U, 0x02U };
+
+    (void)submit(p, setup_req, (uint16_t)sizeof(setup_req), UDS_ADDRESSING_PHYSICAL);
+    drain();
+    (void)submit(p, start_req, (uint16_t)sizeof(start_req), UDS_ADDRESSING_PHYSICAL);
+    drain();
+    zassert_equal(p->got[p->got_n - 1U].data[0], 0xC6U, "C6 05");
+}
+
+/* One executor pass per ms, up to n ms, until an event is routed to src.
+ * CAN's periodic frames are sent meanwhile, so they do not hold the mailbox. */
+static bool step_until_event(uint8_t src, uint32_t n)
+{
+    uint32_t i;
+
+    for (i = 0U; i < n; i++) {
+        g_now++;
+        (void)uds_exec_run_once(&g_ex);
+        if (uds_exec_push_is_event(&g_ex, src)) {
+            return true;
+        }
+        if (!uds_exec_push_is_event(&g_ex, SRC_CAN) && !uds_exec_push_is_event(&g_ex, SRC_DOIP)) {
+            if (uds_exec_push_frame(&g_ex, SRC_CAN, NULL) != NULL) {
+                uds_exec_push_done(&g_ex, SRC_CAN, true);     /* a periodic frame */
+            }
+        }
+    }
+    return false;
+}
+
+static bool is_event_0d(const uds_msg_buf_t *f)
+{
+    return (f != NULL) && (f->length == 7U) && (f->data[0] == 0x59U) && (f->data[1] == 0x0DU) &&
+           (f->data[3] == 0xC0U) && (f->data[4] == 0x01U) && (f->data[5] == 0x00U) &&
+           ((f->data[6] & 0x01U) != 0U);
+}
+
+/** TC-EXEC-ROE-001: an event goes to the producer of its client, as a frame
+ *  that is not periodic, and push_done(true) counts it sent. */
+ZTEST(uds_exec_suite, test_roe_event_goes_to_its_client)
+{
+    const uds_msg_buf_t *f;
+    bool                 periodic = true;
+    uds_exec_stats_t     st;
+
+    setup();
+    prod_reset();
+    roe_on(&g_p[IDX_DOIP]);
+    zassert_equal(dtc_database_set_status(ROE_DTC, 0x01U), UDS_STATUS_OK, "");
+    zassert_true(step_until_event(SRC_DOIP, (uint32_t)EDS_ROE_SCHEDULER_RATE_MS + 1U), "due");
+    zassert_false(uds_exec_push_is_event(&g_ex, SRC_CAN), "not to CAN");
+    zassert_is_null(uds_exec_push_frame(&g_ex, SRC_CAN, NULL), "nothing for CAN");
+    f = uds_exec_push_frame(&g_ex, SRC_DOIP, &periodic);
+    zassert_true(is_event_0d(f), "59 0D <avail> C0 01 00 <status>");
+    zassert_false(periodic, "an event is a USDT message");
+    uds_exec_push_done(&g_ex, SRC_DOIP, true);
+    zassert_false(step_until_event(SRC_DOIP, 30U), "one change, one event");
+    (void)uds_exec_get_stats(&g_ex, &st);
+    zassert_equal(st.event_sent, 1U, "sent");
+    zassert_equal(st.event_dropped, 0U, "");
+}
+
+/** TC-EXEC-ROE-002: two clients with a logic each: one change, one event
+ *  each, each to its own producer, one at a time through the mailbox. */
+ZTEST(uds_exec_suite, test_roe_each_client_gets_its_own_event)
+{
+    uint32_t i;
+    uint32_t to_can = 0U;
+    uint32_t to_doip = 0U;
+    uds_exec_stats_t st;
+
+    setup();
+    prod_reset();
+    roe_on(&g_p[IDX_CAN]);
+    roe_on(&g_p[IDX_DOIP]);
+    zassert_equal(dtc_database_set_status(ROE_DTC, 0x01U), UDS_STATUS_OK, "");
+    for (i = 0U; i < 40U; i++) {
+        bool c;
+        bool d;
+        g_now++;
+        (void)uds_exec_run_once(&g_ex);
+        c = uds_exec_push_is_event(&g_ex, SRC_CAN);
+        d = uds_exec_push_is_event(&g_ex, SRC_DOIP);
+        zassert_false(c && d, "one mailbox");
+        if (c) {
+            zassert_true(is_event_0d(uds_exec_push_frame(&g_ex, SRC_CAN, NULL)), "CAN's");
+            uds_exec_push_done(&g_ex, SRC_CAN, true);
+            to_can++;
+        }
+        if (d) {
+            zassert_true(is_event_0d(uds_exec_push_frame(&g_ex, SRC_DOIP, NULL)), "DoIP's");
+            uds_exec_push_done(&g_ex, SRC_DOIP, true);
+            to_doip++;
+        }
+    }
+    zassert_equal(to_can, 1U, "one to CAN");
+    zassert_equal(to_doip, 1U, "one to DoIP");
+    (void)uds_exec_get_stats(&g_ex, &st);
+    zassert_equal(st.event_sent, 2U, "");
+}
+
+/** TC-EXEC-ROE-003: an event not sent (push_done(false)) is dropped and
+ *  counted: fire-and-forget, never offered again. */
+ZTEST(uds_exec_suite, test_roe_event_not_sent_is_dropped_without_retry)
+{
+    uds_exec_stats_t st;
+
+    setup();
+    prod_reset();
+    roe_on(&g_p[IDX_CAN]);
+    zassert_equal(dtc_database_set_status(ROE_DTC, 0x01U), UDS_STATUS_OK, "");
+    zassert_true(step_until_event(SRC_CAN, (uint32_t)EDS_ROE_SCHEDULER_RATE_MS + 1U), "due");
+    zassert_not_null(uds_exec_push_take_event(&g_ex, SRC_CAN), "taken");
+    uds_exec_push_done(&g_ex, SRC_CAN, false);
+    zassert_false(step_until_event(SRC_CAN, 40U), "no retry");
+    (void)uds_exec_get_stats(&g_ex, &st);
+    zassert_equal(st.event_sent, 0U, "");
+    zassert_equal(st.event_dropped, 1U, "dropped");
+}
+
+/** TC-EXEC-ROE-004: an event no producer takes is dropped after
+ *  EDS_EXEC_EVENT_TTL_MS; then periodic messages flow again. */
+ZTEST(uds_exec_suite, test_roe_untaken_event_expires)
+{
+    uds_exec_stats_t st;
+    uint32_t         i;
+
+    setup();
+    prod_reset();
+#if (EDS_EXEC_PERIODIC_TX != 0)
+    (void)submit(&g_p[IDX_CAN], k_10_03, 2U, UDS_ADDRESSING_PHYSICAL);
+    drain();
+    (void)submit(&g_p[IDX_CAN], k_2a_fast_ab, 3U, UDS_ADDRESSING_PHYSICAL);
+    drain();
+    zassert_equal(g_p[IDX_CAN].got[1].data[0], 0x6AU, "6A");
+#endif
+    roe_on(&g_p[IDX_CAN]);   /* started in extended: it runs there */
+    zassert_equal(dtc_database_set_status(ROE_DTC, 0x01U), UDS_STATUS_OK, "");
+    zassert_true(step_until_event(SRC_CAN, 40U), "the event, not a periodic frame");
+    for (i = 1U; i < (uint32_t)EDS_EXEC_EVENT_TTL_MS; i++) {
+        g_now++;
+        (void)uds_exec_run_once(&g_ex);
+        zassert_true(uds_exec_push_is_event(&g_ex, SRC_CAN), "held until the TTL");
+    }
+    g_now++;
+    (void)uds_exec_run_once(&g_ex);
+    (void)uds_exec_get_stats(&g_ex, &st);
+    zassert_equal(st.event_dropped, 1U, "dropped at the TTL");
+    zassert_false(uds_exec_push_is_event(&g_ex, SRC_CAN), "gone");
+#if (EDS_EXEC_PERIODIC_TX != 0)
+    {
+        const uds_msg_buf_t *f = NULL;
+        bool                 periodic = false;
+
+        for (i = 0U; (i < 25U) && (f == NULL); i++) {
+            g_now++;
+            (void)uds_exec_run_once(&g_ex);
+            f = uds_exec_push_frame(&g_ex, SRC_CAN, &periodic);
+        }
+        zassert_not_null(f, "a periodic frame after the drop");
+        zassert_true(periodic, "periodic");
+        uds_exec_push_done(&g_ex, SRC_CAN, true);
+    }
+#endif
+}
+
+/** TC-EXEC-ROE-005: a taken event is the producer's: the TTL does not drop
+ *  it while it is being sent. */
+ZTEST(uds_exec_suite, test_roe_taken_event_is_not_expired)
+{
+    uds_exec_stats_t     st;
+    const uds_msg_buf_t *f;
+    uint32_t             i;
+
+    setup();
+    prod_reset();
+    roe_on(&g_p[IDX_CAN]);
+    zassert_equal(dtc_database_set_status(ROE_DTC, 0x01U), UDS_STATUS_OK, "");
+    zassert_true(step_until_event(SRC_CAN, (uint32_t)EDS_ROE_SCHEDULER_RATE_MS + 1U), "due");
+    f = uds_exec_push_take_event(&g_ex, SRC_CAN);
+    zassert_true(is_event_0d(f), "taken");
+    for (i = 0U; i < (2U * (uint32_t)EDS_EXEC_EVENT_TTL_MS); i++) {
+        g_now++;
+        (void)uds_exec_run_once(&g_ex);
+    }
+    zassert_true(uds_exec_push_is_event(&g_ex, SRC_CAN), "still there");
+    zassert_true(is_event_0d(f), "buffer not reused");
+    uds_exec_push_done(&g_ex, SRC_CAN, true);
+    (void)uds_exec_run_once(&g_ex);            /* counted on the next pass */
+    (void)uds_exec_get_stats(&g_ex, &st);
+    zassert_equal(st.event_sent, 1U, "");
+    zassert_equal(st.event_dropped, 0U, "");
+}
+
+/** TC-EXEC-ROE-006: the client's producer is gone (disconnect): its event
+ *  is discarded and counted, not sent to the other producer. */
+ZTEST(uds_exec_suite, test_roe_event_for_gone_source_is_discarded)
+{
+    uds_exec_stats_t st;
+
+    setup();
+    prod_reset();
+    roe_on(&g_p[IDX_DOIP]);
+    zassert_equal(dtc_database_set_status(ROE_DTC, 0x01U), UDS_STATUS_OK, "");
+    zassert_true(step_until_event(SRC_DOIP, (uint32_t)EDS_ROE_SCHEDULER_RATE_MS + 1U), "due");
+    uds_exec_disconnect(&g_ex, SRC_DOIP);
+    g_now++;
+    (void)uds_exec_run_once(&g_ex);
+    zassert_false(uds_exec_push_is_event(&g_ex, SRC_DOIP), "discarded");
+    zassert_is_null(uds_exec_push_frame(&g_ex, SRC_CAN, NULL), "not to CAN");
+    (void)uds_exec_get_stats(&g_ex, &st);
+    zassert_equal(st.event_dropped, 1U, "counted");
+}
+
+/** TC-EXEC-ROE-007: rule b. An event waits while a request is running (a
+ *  pending job) or answered but not yet collected, and goes out after. */
+ZTEST(uds_exec_suite, test_roe_event_waits_for_request_in_progress)
+{
+    uint32_t i;
+
+    setup();
+    prod_reset();
+    roe_on(&g_p[IDX_CAN]);
+    zassert_equal(dtc_database_set_status(ROE_DTC, 0x01U), UDS_STATUS_OK, "");
+
+    /* A DoIP job runs for 20 steps; the event is due meanwhile. */
+    g_job_left = 20U;
+    zassert_equal(submit(&g_p[IDX_DOIP], k_31, 4U, UDS_ADDRESSING_PHYSICAL), UDS_EXEC_POSTED, "");
+    i = 0U;
+    do {
+        g_now++;
+        (void)uds_exec_run_once(&g_ex);
+        prod_service(&g_p[IDX_DOIP]);
+        if (uds_exec_job_pending(&g_ex, SRC_DOIP)) {
+            zassert_false(uds_exec_push_is_event(&g_ex, SRC_CAN), "not while the job runs");
+        }
+        i++;
+    } while ((i < 200U) && uds_exec_job_pending(&g_ex, SRC_DOIP));
+    zassert_true(i > (uint32_t)EDS_ROE_SCHEDULER_RATE_MS, "the event fell due during the job");
+    zassert_true(g_p[IDX_DOIP].got_n >= 2U, "78, then the final");
+    zassert_equal(g_p[IDX_DOIP].got[g_p[IDX_DOIP].got_n - 1U].data[0], 0x71U, "71 final");
+    zassert_true(step_until_event(SRC_CAN, 2U), "then the event");
+    uds_exec_push_done(&g_ex, SRC_CAN, true);
+
+    /* A second change, due while a DoIP request is answered but its
+     * response is not yet collected. */
+    zassert_equal(dtc_database_set_status(ROE_DTC, 0x00U), UDS_STATUS_OK, "");
+
+    /* A DoIP request answered, its response not yet taken. */
+    (void)submit(&g_p[IDX_DOIP], k_3e_00, 2U, UDS_ADDRESSING_PHYSICAL);
+    for (i = 0U; i < 20U; i++) {
+        g_now++;
+        (void)uds_exec_run_once(&g_ex);
+        zassert_false(uds_exec_push_is_event(&g_ex, SRC_CAN), "not before 7E 00 is collected");
+    }
+    zassert_true(uds_exec_done(&g_ex, SRC_DOIP), "answered");
+    uds_exec_release(&g_ex, SRC_DOIP);
+    g_now++;
+    (void)uds_exec_run_once(&g_ex);
+    zassert_true(uds_exec_push_is_event(&g_ex, SRC_CAN), "then the event");
+    zassert_equal(uds_exec_push_frame(&g_ex, SRC_CAN, NULL)->data[6] & 0x01U, 0x00U, "passed");
+    uds_exec_push_done(&g_ex, SRC_CAN, true);
+}
+/** TC-EXEC-ROE-008: an event for a client with no producer in this
+ *  executor (the logic set up through the server directly) is dropped and
+ *  counted, not routed to another producer. */
+ZTEST(uds_exec_suite, test_roe_event_for_source_without_producer_is_dropped)
+{
+    static const uint8_t setup_req[] = { 0x86U, 0x01U, 0x02U, 0x01U, 0x19U, 0x0DU };
+    static const uint8_t start_req[] = { 0x86U, 0x05U, 0x02U };
+    uds_exec_cfg_t   c;
+    uds_exec_stats_t st;
+    uds_msg_buf_t    req;
+    uds_msg_buf_t    resp;
+    uint32_t         i;
+
+    setup();
+    prod_reset();
+    c = exec_cfg();
+    c.producer_count = 1U;                       /* CAN only */
+    zassert_equal(uds_exec_init(&g_ex, &c), UDS_STATUS_OK, "");
+    memcpy(req.data, setup_req, sizeof(setup_req));
+    req.length = (uint16_t)sizeof(setup_req);
+    zassert_equal(uds_server_process_request_src(&g_srv, &req, &resp, UDS_ADDRESSING_PHYSICAL, SRC_DOIP),
+                  UDS_STATUS_OK, "");
+    zassert_equal(resp.data[0], 0xC6U, "C6 01");
+    memcpy(req.data, start_req, sizeof(start_req));
+    req.length = (uint16_t)sizeof(start_req);
+    (void)uds_server_process_request_src(&g_srv, &req, &resp, UDS_ADDRESSING_PHYSICAL, SRC_DOIP);
+    zassert_equal(dtc_database_set_status(ROE_DTC, 0x01U), UDS_STATUS_OK, "");
+    for (i = 0U; i < 30U; i++) {
+        g_now++;
+        (void)uds_exec_run_once(&g_ex);
+        zassert_is_null(uds_exec_push_frame(&g_ex, SRC_CAN, NULL), "not to CAN");
+    }
+    (void)uds_exec_get_stats(&g_ex, &st);
+    zassert_equal(st.event_dropped, 1U, "dropped");
+    zassert_equal(st.event_sent, 0U, "");
+}
+#endif /* EDS_ROE_ENABLED */
 
 /* =========================================================================
  * ECUReset
@@ -1115,6 +1463,16 @@ void run_all_tests(void)
     RUN_TEST(uds_exec_suite__test_periodic_for_unknown_src_is_dropped);
 #else
     RUN_TEST(uds_exec_suite__test_no_periodic_tx_build);
+#endif
+#if EDS_ROE_ENABLED
+    RUN_TEST(uds_exec_suite__test_roe_event_goes_to_its_client);
+    RUN_TEST(uds_exec_suite__test_roe_each_client_gets_its_own_event);
+    RUN_TEST(uds_exec_suite__test_roe_event_not_sent_is_dropped_without_retry);
+    RUN_TEST(uds_exec_suite__test_roe_untaken_event_expires);
+    RUN_TEST(uds_exec_suite__test_roe_taken_event_is_not_expired);
+    RUN_TEST(uds_exec_suite__test_roe_event_for_gone_source_is_discarded);
+    RUN_TEST(uds_exec_suite__test_roe_event_waits_for_request_in_progress);
+    RUN_TEST(uds_exec_suite__test_roe_event_for_source_without_producer_is_dropped);
 #endif
     RUN_TEST(uds_exec_suite__test_reset_waits_for_release);
     RUN_TEST(uds_exec_suite__test_release_before_run_withdraws_the_request);

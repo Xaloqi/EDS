@@ -33,6 +33,9 @@
 #if EDS_AUTH_ENABLED
 #include "eds_auth.h"       /* [EDS#52 A3] */
 #endif
+#if EDS_ROE_ENABLED
+#include "uds_roe.h"        /* [EDS#828] */
+#endif
 #include "dtc_mirror.h"   /* dtc_mirror_tick_1ms() [EDS#632] */
 #include "eds_race_point.h"
 
@@ -152,6 +155,11 @@ uds_status_t uds_server_init(
     ctx->pending_src             = (uint8_t)UDS_SERVER_SRC_NONE;
     ctx->initialized             = true;
     uds_io_control_init();       /* [EDS#654] nothing is under I/O control at start */
+#if EDS_ROE_ENABLED
+    /* [EDS#828] No event logic at start (doNotStore only); STRTs run here. */
+    uds_roe_init();
+    uds_roe_bind_server(ctx);
+#endif
 
     return UDS_STATUS_OK;
 }
@@ -320,6 +328,16 @@ static uds_status_t srv_process(
     if (was_default && !srv_session_is_default(ctx)) {
         ctx->session_owner = ctx->rx_src;
     }
+
+#if EDS_ROE_ENABLED
+    /* [EDS#828] ISO 14229-1:2026 §9.9.1 rule e, NOTE 3: a DiagnosticSession-
+     * Control into any non-default session, the active one included and from
+     * any client, stops every started ResponseOnEvent. */
+    if ((service_id == (uint8_t)UDS_SID_DIAGNOSTIC_SESSION_CONTROL) &&
+        !srv_session_is_default(ctx)) {
+        uds_roe_on_non_default_session();
+    }
+#endif
 
     /* [EDS#282] The handler deferred: resp is 7F sid 78. ISO 14229-1 never
      * suppresses a negative response, and the final response follows. */
@@ -603,6 +621,45 @@ void uds_server_source_disconnected(uds_server_ctx_t *ctx, uint8_t src)
 }
 #endif
 
+#if EDS_ROE_ENABLED
+uds_status_t uds_server_run_event_strt(uds_server_ctx_t    *ctx,
+                                       const uds_msg_buf_t *req,
+                                       uds_msg_buf_t       *resp,
+                                       uint8_t              src)
+{
+    uds_status_t               status = UDS_STATUS_OK;
+    const uds_service_entry_t *entry;
+    uint8_t                    saved_src;
+    uds_status_t               handler_status;
+
+    if ((ctx == NULL) || (req == NULL) || (resp == NULL)) {
+        status = UDS_STATUS_ERR_NULL_PTR;
+    } else if (!ctx->initialized) {
+        status = UDS_STATUS_ERR_NOT_INITIALIZED;
+    } else if (req->length == (uint16_t)0U) {
+        status = UDS_STATUS_ERR_INVALID_PARAM;
+    } else {
+        entry = srv_find_handler(ctx, req->data[0]);
+        if (entry == NULL) {
+            (void)uds_server_build_negative_response(req->data[0],
+                                                     UDS_NRC_SERVICE_NOT_SUPPORTED, resp);
+        } else {
+            /* The handler sees the event's client as the request source. */
+            saved_src   = ctx->rx_src;
+            ctx->rx_src = src;
+            resp->length = (uint16_t)0U;
+            handler_status = entry->handler(ctx, req, resp);
+            if (handler_status != UDS_STATUS_OK) {
+                (void)uds_server_build_negative_response(req->data[0],
+                    srv_status_to_nrc(handler_status), resp);
+            }
+            ctx->rx_src = saved_src;
+        }
+    }
+    return status;
+}
+#endif /* EDS_ROE_ENABLED */
+
 uint8_t uds_server_request_src(const uds_server_ctx_t *ctx)
 {
     return (ctx != NULL) ? ctx->rx_src : (uint8_t)UDS_SERVER_SRC_DEFAULT;
@@ -718,6 +775,11 @@ static void srv_end_session_resets(uds_server_ctx_t *ctx, bool abort_job)
         uds_server_pending_abort(ctx);
     }
     uds_service_0x34_abort_transfer();
+#if EDS_ROE_ENABLED
+    /* [EDS#828] Rule e: the events started in the default session start
+     * again; those started in a non-default session stay stopped. */
+    uds_roe_on_default_session();
+#endif
     ctx->session_owner = (uint8_t)UDS_SERVER_SRC_NONE;
 }
 

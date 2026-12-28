@@ -427,6 +427,21 @@ const uds_service_entry_t g_uds_service_table[UDS_SERVICE_TABLE_COUNT] = {
         .suppress_pos_response_supported = true,
     },
 #endif
+#if EDS_ROE_ENABLED
+    {
+        /* [EDS#828] SID 0x86 — ResponseOnEvent, onDTCStatusChange.
+         *
+         * eventTypes 0x00, 0x01, 0x04, 0x05, 0x06 (core/uds_roe.h). Bit 7 of
+         * the sub-function is the suppress bit (the general rule).
+         *
+         * SAFETY: an event sends unsolicited frames to the client that
+         *         started it, at most one per scheduler tick per client.
+         */
+        .service_id                      = UDS_SID_RESPONSE_ON_EVENT,
+        .handler                         = uds_service_0x86_handler,
+        .suppress_pos_response_supported = true,
+    },
+#endif
 };
 
 /* =============================================================================

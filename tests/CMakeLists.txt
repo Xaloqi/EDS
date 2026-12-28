@@ -393,6 +393,8 @@ set(DIAG_STACK_SRCS
     "${DIAG_CORE}/eds_auth_crypto.c"       # [EDS#52 A1] SID 0x29 crypto provider dispatch
     "${DIAG_CORE}/eds_auth_cert.c"         # [EDS#52 A2] SID 0x29 certificate parser
     "${DIAG_SERVICES}/service_0x29.c"     # [EDS#52 A3] SID 0x29 (empty unless EDS_AUTH_ENABLED)
+    "${DIAG_CORE}/uds_roe.c"               # [EDS#828] SID 0x86 event logic (empty unless EDS_ROE_ENABLED)
+    "${DIAG_SERVICES}/service_0x86.c"     # [EDS#828] SID 0x86 (empty unless EDS_ROE_ENABLED)
     "${DIAG_PLATFORM}/uds_mcuboot_image.c" # [#232 Phase 2] MCUboot hdr/TLV parser
     "${DIAG_PLATFORM}/uds_mcuboot_image_policy.c" # [EDS#319] MCUboot image policy (Zephyr + FreeRTOS)
     # Transport
@@ -633,6 +635,39 @@ add_diag_test(test_uds_exec_no_periodic
     SOURCES
         "${TEST_UNIT_DIR}/test_uds_exec_no_periodic.c"
     DEFINES
+        EDS_EXEC_PERIODIC_TX=0
+)
+
+# [EDS#828] SID 0x86 ResponseOnEvent (EDS_ROE_ENABLED=1): the event logic,
+# the request table, the executor's events with and without periodic TX.
+# The default build without it: test_service_0x29_absent (7F 86 11).
+add_diag_test(test_uds_roe
+    SOURCES
+        "${TEST_UNIT_DIR}/test_uds_roe.c"
+    DEFINES
+        EDS_ROE_ENABLED=1
+        EDS_DTC_OPERATION_CYCLE=1
+        ${EDS_DTC_STORE_TEST_DEFINES}
+)
+add_diag_test(test_service_0x86
+    SOURCES
+        "${TEST_UNIT_DIR}/test_service_0x86.c"
+    DEFINES
+        EDS_ROE_ENABLED=1
+        EDS_ROE_CLIENT_MASK=0x01U
+        ${EDS_DTC_STORE_TEST_DEFINES}
+)
+add_diag_test(test_uds_exec_roe
+    SOURCES
+        "${TEST_UNIT_DIR}/test_uds_exec_roe.c"
+    DEFINES
+        EDS_ROE_ENABLED=1
+)
+add_diag_test(test_uds_exec_roe_no_periodic
+    SOURCES
+        "${TEST_UNIT_DIR}/test_uds_exec_roe_no_periodic.c"
+    DEFINES
+        EDS_ROE_ENABLED=1
         EDS_EXEC_PERIODIC_TX=0
 )
 

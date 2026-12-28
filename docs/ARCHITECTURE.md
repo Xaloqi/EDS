@@ -64,7 +64,7 @@ any safety path. Initialization guards (initialized flags) on all context struct
                            ▼
 +----------------------------------------------------------+
 |                     UDS Server                           |
-|   Service dispatcher — 20 SIDs                           |
+|   Service dispatcher — 21 SIDs                           |
 |   Session manager (default / extended / programming)     |
 |   Security manager (AES-128-CMAC, levels 1–N)            |
 +----------------------------------------------------------+
@@ -219,14 +219,14 @@ embedded-diagnostics-suite/
 │   └── ...                     # + 12 more (DoIP, FreeRTOS, SafeBoot, sensor, robot, CAN FD variants)
 │
 ├── tests/
-│   ├── unit_runnable/          # Canonical Unity unit tests (81 modules)
+│   ├── unit_runnable/          # Canonical Unity unit tests (85 modules)
 │   ├── runner/                 # Shared Unity test-main scaffolding — build_tests.sh
 │   │                           # and tests/CMakeLists.txt each link one module's
 │   │                           # object against libeds_testable.a (built once) + this
 │   ├── mocks/                  # Zephyr port mock + NVM mock for host builds
 │   └── CMakeLists.txt          # CTest path — mirrors build_tests.sh's source list
 │
-├── build_tests.sh              # Runs all 81 unit test modules (repo root, not scripts/)
+├── build_tests.sh              # Runs all 85 unit test modules (repo root, not scripts/)
 ├── build_harness.sh            # Runs all 68 harness tests (repo root, not scripts/;
 │                                # Professional tier — harness/ sources are gitignored)
 └── run_python_tests.sh         # Canonical entrypoint for the whole Python suite —
@@ -246,7 +246,7 @@ Python test layout and how to run them.
 The central entry point for all UDS requests. Receives a parsed UDS PDU from the ISO-TP layer,
 looks up the SID in the dispatch table, and calls the corresponding service handler.
 
-**20 implemented service handlers** (0x29 only with `CONFIG_EDS_AUTH`):
+**21 implemented service handlers** (0x29 only with `CONFIG_EDS_AUTH`, 0x86 only with `CONFIG_EDS_ROE`):
 
 | SID  | Service |
 |------|---------|
@@ -270,6 +270,7 @@ looks up the SID in the dispatch table, and calls the corresponding service hand
 | 0x3D | WriteMemoryByAddress |
 | 0x3E | TesterPresent |
 | 0x85 | ControlDTCSetting |
+| 0x86 | ResponseOnEvent (opt-in, `CONFIG_EDS_ROE`; onDTCStatusChange only, EDS#828) |
 
 ### ReadDTCInformation (0x19) sub-functions
 

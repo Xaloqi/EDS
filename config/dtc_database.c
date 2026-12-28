@@ -33,6 +33,9 @@
 #include "uds_types.h"
 #include "uds_comm_control.h"   /* uds_comm_control_dtc_setting_is_on() [EDS#448] */
 #include "dtc_data_store.h"     /* [EDS#388] snapshot / extended-data capture */
+#if EDS_ROE_ENABLED
+#include "uds_roe.h"            /* [EDS#828] uds_roe_note_dtc() */
+#endif
 
 #include <string.h>
 #include <stddef.h>
@@ -126,6 +129,24 @@ static dtc_entry_t *dtc_find_internal(uint32_t dtc_code)
 
     return NULL;
 }
+
+#if EDS_ROE_ENABLED
+/* [EDS#828] An application status write on dtc_code, old -> new: the
+ * ResponseOnEvent trigger (ISO 14229-1:2026 §9.9.1). Caller holds the lock.
+ * Only the application's writes call it: never a clear (0x14), the restore
+ * at boot, aging or the operation cycle start (Table 139). */
+static void roe_note_locked(uint32_t dtc_code, uint8_t old_status, uint8_t new_status)
+{
+    uint16_t i;
+
+    for (i = (uint16_t)0U; i < s_dtc_count; i++) {
+        if (s_dtc_table[i].dtc_code == dtc_code) {
+            uds_roe_note_dtc(i, old_status, new_status);
+            break;
+        }
+    }
+}
+#endif
 
 #if EDS_DTC_OPERATION_CYCLE
 /* [EDS#827] Bits core owns with operation cycles on. */
@@ -334,6 +355,9 @@ static uds_status_t dtc_set_status_internal(uint32_t dtc_code, uint8_t status_by
                  (uint8_t)DTC_PERSIST_TRIGGER_MASK) != (uint8_t)0U) {
                 s_unsaved = true;
             }
+#if EDS_ROE_ENABLED
+            roe_note_locked(dtc_code, entry->status_byte, status_byte);   /* [EDS#828] */
+#endif
         }
         entry->status_byte = status_byte;
         if (clear_fdc) {
@@ -391,6 +415,9 @@ static uds_status_t set_status_with_capture(uint32_t dtc_code, uint8_t status_by
              (uint8_t)DTC_PERSIST_TRIGGER_MASK) != (uint8_t)0U) {
             s_unsaved = true;
         }
+#if EDS_ROE_ENABLED
+        roe_note_locked(dtc_code, entry->status_byte, status_byte);   /* [EDS#828] */
+#endif
         entry->status_byte = status_byte;
         if (edge) {
             dtc_data_store_commit_locked(dtc_code, cap);
@@ -441,6 +468,9 @@ static uds_status_t oc_monitor_write(uint32_t dtc_code, uint8_t set_mask,
              (uint8_t)DTC_PERSIST_TRIGGER_MASK) != (uint8_t)0U) {
             s_unsaved = true;
         }
+#if EDS_ROE_ENABLED
+        roe_note_locked(dtc_code, old_status, new_status);   /* [EDS#828] */
+#endif
         entry->status_byte = new_status;
 #if EDS_DTC_DATA_STORE_ENABLED
         if (captured && ((old_status & (uint8_t)DTC_STATUS_TEST_FAILED) == 0U)
@@ -779,6 +809,27 @@ uds_status_t dtc_database_get_by_index(
 
     return UDS_STATUS_OK;
 }
+
+#if EDS_ROE_ENABLED
+uds_status_t dtc_database_get_by_index_locked(uint16_t  index,
+                                              uint32_t *out_dtc_code,
+                                              uint8_t  *out_status)
+{
+    uds_status_t status = UDS_STATUS_OK;
+
+    if ((out_dtc_code == NULL) || (out_status == NULL)) {
+        status = UDS_STATUS_ERR_NULL_PTR;
+    } else if (!s_initialized) {
+        status = UDS_STATUS_ERR_NOT_INITIALIZED;
+    } else if (index >= s_dtc_count) {
+        status = UDS_STATUS_ERR_DID_NOT_FOUND;
+    } else {
+        *out_dtc_code = s_dtc_table[index].dtc_code;
+        *out_status   = s_dtc_table[index].status_byte;
+    }
+    return status;
+}
+#endif /* EDS_ROE_ENABLED */
 
 uds_status_t dtc_database_set_fault_counter(uint32_t dtc_code, uint8_t counter)
 {

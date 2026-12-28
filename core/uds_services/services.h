@@ -105,6 +105,17 @@ uds_status_t uds_service_0x29_handler(
 );
 
 /**
+ * @brief [EDS#828] Handler for SID 0x86 — ResponseOnEvent, onDTCStatusChange
+ *        only. Compiled and registered only when EDS_ROE_ENABLED
+ *        (CONFIG_EDS_ROE); see core/uds_roe.h.
+ */
+uds_status_t uds_service_0x86_handler(
+    uds_server_ctx_t    *ctx,
+    const uds_msg_buf_t *req,
+    uds_msg_buf_t       *resp
+);
+
+/**
  * @brief Handler for SID 0x3E — TesterPresent.
  *
  * Resets the S3server session timeout timer.
@@ -414,8 +425,12 @@ uds_status_t uds_service_0x37_handler(
 /**
  * @brief Number of services registered in g_uds_service_table[].
  */
-#if EDS_AUTH_ENABLED
+#if EDS_AUTH_ENABLED && EDS_ROE_ENABLED
+#define UDS_SERVICE_TABLE_COUNT (21U)   /* + SID 0x29 and SID 0x86 */
+#elif EDS_AUTH_ENABLED
 #define UDS_SERVICE_TABLE_COUNT (20U)   /* [EDS#52 A3] + SID 0x29 */
+#elif EDS_ROE_ENABLED
+#define UDS_SERVICE_TABLE_COUNT (20U)   /* [EDS#828] + SID 0x86 */
 #else
 #define UDS_SERVICE_TABLE_COUNT (19U)
 #endif

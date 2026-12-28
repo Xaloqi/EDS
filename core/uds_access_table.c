@@ -34,8 +34,8 @@
 /* --------------------------------------------------------------------------
  * Default access table
  *
- * One row per registered service: 19 rows, 20 with EDS_AUTH_ENABLED
- * (UDS_ACCESS_TABLE_DEFAULT_COUNT). A service with no row is refused
+ * One row per registered service: 19 rows, one more with EDS_AUTH_ENABLED
+ * and one more with EDS_ROE_ENABLED (UDS_ACCESS_TABLE_DEFAULT_COUNT). A service with no row is refused
  * (fail-closed, #113). OEMs replace the table by passing their own via
  * uds_server_cfg_t.access_table. tools/uds_services.yaml follows these rows,
  * and tests/test_uds_services_data.py checks it against them.
@@ -50,7 +50,8 @@
  *     0x14 ClearDiagnosticInformation (ISO 14229-1:2026 Table 22; EDS#724),
  *     0x19 ReadDTCInformation, 0x22 ReadDataByIdentifier (per-DID gates in
  *     the DID database), 0x3E TesterPresent, 0x31 RoutineControl (per-RID
- *     gates in service_0x31.c, #113), 0x29 Authentication (EDS_AUTH_ENABLED)
+ *     gates in service_0x31.c, #113), 0x29 Authentication (EDS_AUTH_ENABLED),
+ *     0x86 ResponseOnEvent (EDS_ROE_ENABLED)
  *   Non-default sessions, no unlock:
  *     0x2A ReadDataByPeriodicIdentifier, 0x27 SecurityAccess,
  *     0x28 CommunicationControl, 0x85 ControlDTCSetting
@@ -289,6 +290,17 @@ static const uds_access_entry_t k_default_table[UDS_ACCESS_TABLE_DEFAULT_COUNT] 
      * how a tester gets access. Present only in builds with 0x29. */
     {
         .service_id         = UDS_SID_AUTHENTICATION,
+        .session_mask       = UDS_ACL_SESSION_ALL,
+        .required_sec_level = (uint8_t)0U,
+        .require_unlocked   = false,
+    },
+#endif
+#if EDS_ROE_ENABLED
+    /* [EDS#828] 0x86 ResponseOnEvent — all sessions, no security: ISO
+     * 14229-1:2026 §9.9.1 rule a allows it in every session, the default
+     * session included. Present only in builds with 0x86. */
+    {
+        .service_id         = UDS_SID_RESPONSE_ON_EVENT,
         .session_mask       = UDS_ACL_SESSION_ALL,
         .required_sec_level = (uint8_t)0U,
         .require_unlocked   = false,

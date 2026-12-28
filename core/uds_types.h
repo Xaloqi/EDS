@@ -63,6 +63,21 @@ extern "C" {
 #  endif
 #endif
 
+/*
+ * [EDS#828] SID 0x86 ResponseOnEvent (onDTCStatusChange) in this build.
+ * Zephyr: CONFIG_EDS_ROE. A host or FreeRTOS build sets EDS_ROE_ENABLED=1 on
+ * the command line, for every translation unit. Off (the default): the
+ * service is not registered (7F 86 11), and no 0x86 code or state is
+ * compiled in, so the build is unchanged.
+ */
+#if !defined(EDS_ROE_ENABLED)
+#  if defined(CONFIG_EDS_ROE)
+#    define EDS_ROE_ENABLED (1)
+#  else
+#    define EDS_ROE_ENABLED (0)
+#  endif
+#endif
+
 /** Maximum single CAN frame data length (CAN FD max). */
 #define UDS_CAN_FRAME_MAX_LEN    (64U)
 
@@ -327,6 +342,7 @@ typedef enum uds_nrc {
 #define UDS_SID_WRITE_MEMORY_BY_ADDRESS       (0x3DU)
 #define UDS_SID_TESTER_PRESENT                (0x3EU)
 #define UDS_SID_CONTROL_DTC_SETTING           (0x85U)
+#define UDS_SID_RESPONSE_ON_EVENT             (0x86U) /* [EDS#828] */
 #define UDS_SID_NEGATIVE_RESPONSE             (0x7FU)
 #define UDS_SID_POSITIVE_RESPONSE_OFFSET      (0x40U)
 

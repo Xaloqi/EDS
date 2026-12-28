@@ -232,6 +232,15 @@ def test_authentication_lists_0x29_with_its_kconfig() -> None:
     assert len(services) == 20
 
 
+def test_response_on_event_is_not_described_yet() -> None:
+    # [EDS#828] 0x86 is in tools/uds_services.yaml behind CONFIG_EDS_ROE, but
+    # no project YAML can turn it on before the uds_settings.roe block: no
+    # description lists it, so every example description stays as it was.
+    for name in ("basic_ecu", "basic_ecu_doip"):
+        services = {s["sid"] for s in codegen.build_description(_load(name))["services"]}
+        assert "0x86" not in services
+
+
 def test_stack_dids() -> None:
     dids = {d["id"]: d for d in codegen.build_description(_load("basic_ecu"))["dids"]}
     assert dids["0xF186"]["served_by"] == "stack" and dids["0xF186"]["length"] == 1

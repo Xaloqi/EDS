@@ -2110,6 +2110,10 @@ def _description_services(cfg: Dict[str, Any], data: Dict[str, Any]) -> List[Dic
         kconfig = row.get("kconfig")
         if kconfig == "CONFIG_EDS_AUTH" and not _auth_enabled(cfg):
             continue
+        if kconfig == "CONFIG_EDS_ROE":
+            # [EDS#828] No YAML turns 0x86 on yet (the uds_settings.roe block
+            # comes with the toolchain side), so no description lists it.
+            continue
         entry: Dict[str, Any] = {
             "sid": row["sid"],
             "name": row["name"],

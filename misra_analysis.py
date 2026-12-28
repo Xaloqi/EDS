@@ -127,6 +127,9 @@ DEFINES: List[str] = [
     # [EDS#52 A3] Analyse SID 0x29 too: service_0x29.c and its hooks in
     # uds_server.c / uds_security.c are compiled only with EDS_AUTH_ENABLED.
     "EDS_AUTH_ENABLED=1",
+    # [EDS#828] And SID 0x86 ResponseOnEvent: core/uds_roe.c,
+    # service_0x86.c and their hooks compile only with EDS_ROE_ENABLED.
+    "EDS_ROE_ENABLED=1",
     # [EDS#388] Analyse the snapshot / extended-data store too: without pools
     # (the default) config/dtc_data_store.c compiles out and only its inline
     # stubs remain.
@@ -1541,6 +1544,7 @@ MISRA_DEVIATIONS: List[Dict[str, Any]] = [
             "core/uds_security_algo.c",
             "core/uds_security_nvm.c",
             "core/uds_exec.c",
+            "core/uds_roe.c",                     # [EDS#828]
             "core/uds_server.c",
             "core/uds_session.c",
             "core/uds_session_stats.c",
@@ -1596,6 +1600,9 @@ MISRA_DEVIATIONS: List[Dict[str, Any]] = [
             "uds_exec_push_done",
             "uds_exec_run_once",
             "uds_exec_get_stats",
+            "uds_exec_push_is_event",            # [EDS#828] the example CAN producer
+            "uds_exec_push_take_event",          # [EDS#828] the example CAN producer
+            "uds_roe_pop_due",                   # [EDS#828] the single-loop drain (uds_roe.h)
             "uds_server_init",
             "uds_server_process_request",
             "uds_server_tick_1ms",

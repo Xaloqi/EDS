@@ -45,6 +45,7 @@ services:
   - {sid: "0x3D", name: WriteMemoryByAddress,           sessions: [programming],                                   security_level: 1}
   - {sid: "0x3E", name: TesterPresent,                  sessions: [default, programming, extended, safety_system], security_level: 0}
   - {sid: "0x85", name: ControlDTCSetting,              sessions: [programming, extended, safety_system],          security_level: 0}
+  - {sid: "0x86", name: ResponseOnEvent,                sessions: [default, programming, extended, safety_system], security_level: 0, kconfig: CONFIG_EDS_ROE}
 
 # stack_dids: core/uds_core_dids.h. Read only, every session, no SecurityAccess.
 #   length          bytes, or "fingerprint" for programming.fingerprint.length
