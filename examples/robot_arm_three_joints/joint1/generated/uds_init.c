@@ -5,7 +5,7 @@
  *
  * ECU       : RobotArmJoint1
  * Version   : 1.0.0
- * Generated : 2026-12-27T18:15:06Z
+ * Generated : 2026-12-28T16:41:26Z
  *
  * PURPOSE: Generated UDS stack initialisation. Wires all sub-modules together
  *          using timing constants and database entries derived from YAML.
@@ -67,6 +67,8 @@
 #include "dtc_database.h"
 #include "dtc_mirror.h"
 #include "dtc_data_store.h"      /* [EDS#388] snapshot / extended-data records */
+#include "uds_roe.h"            /* [EDS#828] SID 0x86 ResponseOnEvent settings */
+#include "uds_exec.h"           /* [EDS#828] EDS_EXEC_EVENT_TTL_MS */
 #include "routine_database.h"
 #ifndef EDS_DOIP_ONLY_BUILD
 #include "isotp.h"
@@ -164,6 +166,34 @@ static const dtc_data_store_layout_t s_dtc_data_layout = {
  * the build rather than run with thresholds core would refuse. */
 #if !EDS_DTC_OPERATION_CYCLE
 #error "set CONFIG_EDS_DTC_OPERATION_CYCLE=y (EDS#827)"
+#endif
+/* ── [Xaloqi/EDS#828] SID 0x86 ResponseOnEvent (YAML uds_settings.roe) ──────
+ *
+ * The service and its settings are build options (core/uds_roe.h,
+ * core/uds_exec.h; Zephyr: the CONFIG_ options of the same name). This file
+ * stops the build when the build's values are not the YAML's, so the
+ * description and the firmware agree. */
+#if !EDS_ROE_ENABLED
+#error "diagnostics_config.yaml sets uds_settings.roe: set CONFIG_EDS_ROE=y (EDS#828)"
+#else
+#if (1U >= EDS_ROE_MAX_CLIENTS)
+#error "diagnostics_config.yaml: uds_settings.roe.clients names source 1, which needs EDS_ROE_MAX_CLIENTS above it (EDS#828)"
+#endif
+#if (EDS_ROE_CLIENT_MASK != 0xFFU)
+#error "diagnostics_config.yaml: uds_settings.roe needs EDS_ROE_CLIENT_MASK 0xFF (Zephyr: CONFIG_EDS_ROE_CLIENT_MASK=0xFF) (EDS#828)"
+#endif
+#if (EDS_ROE_SCHEDULER_RATE_MS != 10U)
+#error "diagnostics_config.yaml: uds_settings.roe needs EDS_ROE_SCHEDULER_RATE_MS 10 (Zephyr: CONFIG_EDS_ROE_SCHEDULER_RATE_MS=10) (EDS#828)"
+#endif
+#if (EDS_ROE_MAX_STRT_RESPONSE != 7U)
+#error "diagnostics_config.yaml: uds_settings.roe needs EDS_ROE_MAX_STRT_RESPONSE 7 (Zephyr: CONFIG_EDS_ROE_MAX_STRT_RESPONSE=7) (EDS#828)"
+#endif
+#if (EDS_ROE_FIFO_DEPTH != 8U)
+#error "diagnostics_config.yaml: uds_settings.roe needs EDS_ROE_FIFO_DEPTH 8 (Zephyr: CONFIG_EDS_ROE_FIFO_DEPTH=8) (EDS#828)"
+#endif
+#if (EDS_EXEC_EVENT_TTL_MS != 50U)
+#error "diagnostics_config.yaml: uds_settings.roe needs EDS_EXEC_EVENT_TTL_MS 50 (Zephyr: CONFIG_EDS_EXEC_EVENT_TTL_MS=50) (EDS#828)"
+#endif
 #endif
 
 /* =============================================================================
