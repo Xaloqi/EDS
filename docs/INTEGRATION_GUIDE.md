@@ -618,6 +618,11 @@ target_sources(app PRIVATE
     # ${EDS_ROOT}/platform/uds_sha256.c
     # ${EDS_ROOT}/platform/crypto/eds_auth_crypto_psa.c
     # ${EDS_ROOT}/platform/zephyr/zephyr_auth_crypto.c
+    # SID 0x86 ResponseOnEvent (optional; CONFIG_EDS_ROE=y, onDTCStatusChange
+    # only; events go out through the executor's CAN producer, EDS#828). Both
+    # files are empty without CONFIG_EDS_ROE:
+    # ${EDS_ROOT}/core/uds_roe.c                          # event logic, trigger, scheduler
+    # ${EDS_ROOT}/core/uds_services/service_0x86.c       # the service
 
     # Zephyr platform
     ${EDS_ROOT}/platform/zephyr/zephyr_port.c
@@ -2338,7 +2343,7 @@ pytest test_robustness_A_codegen.py \
 | Phase | Tests | Covers |
 |---|---|---|
 | A | 22 | Generated file presence, C safety markers, GCC syntax |
-| B | 42 | Protocol behaviour across 10 of the 20 services — positive and negative responses |
+| B | 42 | Protocol behaviour across 10 of the 21 services — positive and negative responses |
 | C | 21 | SecurityAccess CMAC, lockout, replay |
 | D | 30 | Full customer workflow; 11 ECU example configs |
 | E | 35 | DID data integrity, DTC lifecycle, session isolation |

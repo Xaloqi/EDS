@@ -33,6 +33,27 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **SID 0x86 ResponseOnEvent, onDTCStatusChange, part 1: core** (Refs #828). Opt-in: `CONFIG_EDS_ROE=y` on Zephyr,
+  `-DEDS_ROE_ENABLED=1` elsewhere; off by default, and then nothing of it is compiled in. A tester sets up a logic
+  (`86 01 02 <mask> <STRT>`, STRT `19 0D`, `19 0E`, another 0x19 sub-function or `22 <DIDs>`, at most 6 bytes) and
+  starts it (`86 05 02`); stop (00), clear (06) and report (04) as in ISO 14229-1:2026 §9.9. Each application
+  status write (`dtc_database_set_status()`, `dtc_database_update_status()`, the operation-cycle monitor path) that
+  changes a masked bit queues one change per client; 0x14, the restore at boot, aging and a cycle start do not. A
+  scheduler sends at most one event per client every 10 ms, from a FIFO of 8 (overflow: `C6 01 FF 02 <mask> <STRT>`).
+  `19 0D` / `19 0E` name the DTC that changed; any other STRT runs its own handler, and a response longer than 7
+  bytes becomes `7F <sid> 14`. An event restarts no S3 timer and is not a request. A DiagnosticSessionControl into a
+  non-default session stops every started logic; the return to default restarts those started there. One logic per
+  client (source), `EDS_ROE_MAX_CLIENTS` 2, `EDS_ROE_CLIENT_MASK` all; a source outside the mask gets NRC 0x11. No
+  storeEvent (NRC 0x31). Events go out through the diagnostic executor (new step 4b, before periodic messages): only
+  when no request is in progress, dropped if no producer takes them within 50 ms (`EDS_EXEC_EVENT_TTL_MS`) or if
+  sending fails (no retry), counted in `stats.event_sent` / `event_dropped`. The `dual_transport_ecu` CAN producer
+  sends them; the single-loop examples, DoIP and the YAML block (`uds_settings.roe`) come in part 2. With
+  `EDS_EXEC_NO_PERIODIC_TX` and ROE on, the executor keeps its 4 KB push buffer for events. Size, `basic_ecu`: with
+  the service off the images are identical to before (NUCLEO-H753ZI `zephyr.bin` compared; native_sim loaded image
+  compared, `robot_joint_controller_ecu` too); with it on, NUCLEO-H753ZI +1,528 bytes flash and +64 bytes RAM
+  (115,564 to 117,092 and 65,668 to 65,732), native_sim +1,776 bytes text and +128 bytes bss. New test modules
+  `test_uds_roe`, `test_service_0x86`, `test_uds_exec_roe` and `test_uds_exec_roe_no_periodic`, and the TSan test
+  `tsan_can_producer_roe`.
 - **A release evidence manifest, `evidence.json`, and its schema** (Refs #835, part 1 of 2).
   `scripts/gen_evidence_manifest.py` lists a release's evidence files with the SHA-256 and size of each and the EDS
   commit: the release-gate summary, the MISRA report, the coverage report, the mutation floor
