@@ -166,7 +166,17 @@ target_compile_definitions(app PRIVATE
 
 # [EDS#828] native_sim: DTC 0xC00100 set and healed from the host
 # (-dtc_fault_file), for scripts/e2e_roe.py. Every other board leaves it out.
-if(CONFIG_BOARD_NATIVE_SIM)
+# BENCH ONLY, off by default, never in a release image: -DDIAG_BENCH_CAN_FAULT=ON
+# sets and heals it from a raw CAN frame instead, on any board
+# (examples/common/bench/bench_can_fault.h, scripts/bench_roe_dtc.py).
+option(DIAG_BENCH_CAN_FAULT "Bench only: set and heal DTC 0xC00100 from a CAN frame (0x6F0)" OFF)
+if(DIAG_BENCH_CAN_FAULT)
+    target_sources(app PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/dtc_fault_bench_can.c
+        ${DIAG_ROOT}/examples/common/bench/bench_can_fault.c)
+    target_include_directories(app PRIVATE ${DIAG_ROOT}/examples/common/bench)
+    target_compile_definitions(app PRIVATE DIAG_BENCH_CAN_FAULT=1)
+elseif(CONFIG_BOARD_NATIVE_SIM)
     target_sources(app PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/dtc_fault_native_sim.c)
 endif()
 
