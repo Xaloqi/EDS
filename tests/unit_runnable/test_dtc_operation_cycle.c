@@ -31,6 +31,8 @@
  *     not written to NVM_KEY_DTC_EXTDATA; 0x14 reads it back as 0; the
  *     records beside it (occurrence counter, app bytes) are unaffected;
  *   - set_layout refuses one with an offset or a length other than 1.
+ *   - [EDS#860] dtc_mirror_load() with every record present fits a small
+ *     stack (a painted pthread stack, against a budget).
  * =============================================================================
  */
 
@@ -48,6 +50,14 @@
 
 #include <string.h>
 #include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <pthread.h>
+
+/* [EDS#860] POSIX.1-2008; <pthread.h> hides it under -std=c11, and the
+ * shim includes the system headers before this file could set a feature
+ * macro. */
+extern int pthread_attr_setstack(pthread_attr_t *attr, void *stackaddr, size_t stacksize);
 
 #if !EDS_DTC_OPERATION_CYCLE
 #error "test_dtc_operation_cycle needs -DEDS_DTC_OPERATION_CYCLE=1 (build_tests.sh)"
@@ -760,6 +770,105 @@ void test_layout_refuses_a_misshapen_aging_counter(void)
     }
 }
 
+/* --------------------------------------------------------------------------
+ * [EDS#860] dtc_mirror_load()'s stack, with every record present
+ *
+ * On the NUCLEO-H753ZI the robot example's main thread (1 KB) overflowed in
+ * dtc_mirror_load() at the first boot with a stored DTC, aging counters and
+ * the data-store pools in NVM: a boot loop. The 509 B mirror buffer was on
+ * the stack, live under records_load(), dtc_data_store_load() and
+ * aging_load(). The test runs the load on a thread whose stack it paints,
+ * and measures the deepest byte used, less a thread that does nothing.
+ * -------------------------------------------------------------------------- */
+
+#define PAINT_STACK_BYTES  (64U * 1024U)
+#define PAINT_BYTE         (0xA5U)
+/* Kept unpainted below the thread function's own frame (the x86-64 red
+ * zone is 128 B), so the repaint cannot touch a live byte. */
+#define PAINT_KEEP_BYTES   (256U)
+/* x86-64 -O0 (build_tests.sh), gcc 15: 811 B with the 509 B mirror buffer
+ * on the stack, 299 B without it. */
+#define LOAD_STACK_BUDGET  (512U)
+
+#if !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
+static uint8_t     *s_paint_stack;
+static const uint8_t *s_paint_entry;
+static uds_status_t s_load_rc;
+
+/* Runs on the painted stack. glibc's thread start has already used the
+ * stack below this frame, so paint it again first, then load. */
+static void *run_load(void *arg)
+{
+    uint8_t here = 0U;
+
+    (void)arg;
+    s_paint_entry = &here;
+    memset(s_paint_stack, PAINT_BYTE,
+           (size_t)(&here - s_paint_stack) - (size_t)PAINT_KEEP_BYTES);
+    s_load_rc = dtc_mirror_load();
+    return NULL;
+}
+
+/* How far below run_load()'s frame the load reached. 0 on a thread error. */
+static size_t load_stack_depth(void)
+{
+    pthread_attr_t attr;
+    pthread_t      th;
+    size_t         i = 0U;
+    size_t         depth = 0U;
+
+    s_paint_stack = (uint8_t *)aligned_alloc(4096U, PAINT_STACK_BYTES);
+    if (s_paint_stack == NULL) {
+        return 0U;
+    }
+    memset(s_paint_stack, PAINT_BYTE, PAINT_STACK_BYTES);
+    if ((pthread_attr_init(&attr) == 0) &&
+        (pthread_attr_setstack(&attr, s_paint_stack, PAINT_STACK_BYTES) == 0) &&
+        (pthread_create(&th, &attr, run_load, NULL) == 0) &&
+        (pthread_join(th, NULL) == 0)) {
+        while ((i < PAINT_STACK_BYTES) && (s_paint_stack[i] == PAINT_BYTE)) {
+            i++;
+        }
+        depth = (size_t)(s_paint_entry - &s_paint_stack[i]);
+    }
+    (void)pthread_attr_destroy(&attr);
+    free(s_paint_stack);
+    return depth;
+}
+
+#endif
+
+void test_mirror_load_with_every_record_fits_a_small_stack(void)
+{
+    size_t depth;
+
+    /* The mirror, the first/most recent records, the pools and the aging
+     * counters: every key dtc_mirror_load() reads. */
+    fail_then_pass_cycles(DTC_A, 2U);
+    fail_then_pass_cycles(DTC_C, 1U);
+    report_fail(DTC_B);
+    TEST_ASSERT_EQUAL(UDS_STATUS_OK, dtc_mirror_flush_all());
+
+    nvm_mock_deinit();
+    boot_before_load();
+#if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
+    /* Sanitizer frames are not the build's frames, and ASan refuses a heap
+     * block as a thread stack: the load alone, no depth. */
+    (void)depth;
+    TEST_ASSERT_EQUAL(UDS_STATUS_OK, dtc_mirror_load());
+    TEST_ASSERT_EQUAL(2U, counter_of(DTC_A));
+#else
+    depth = load_stack_depth();
+    TEST_ASSERT_EQUAL(UDS_STATUS_OK, s_load_rc);
+    TEST_ASSERT_EQUAL(2U, counter_of(DTC_A));       /* the load did restore */
+    zassert_true(depth > (size_t)PAINT_KEEP_BYTES, "the thread ran");
+    printf("  dtc_mirror_load() stack depth: %u B (budget %u)\n",
+           (unsigned)depth, (unsigned)LOAD_STACK_BUDGET);
+    zassert_true(depth <= (size_t)LOAD_STACK_BUDGET,
+                 "dtc_mirror_load() used more stack than the budget");
+#endif
+}
+
 void run_all_tests(void)
 {
     RUN_TEST(test_counter_steps_and_threshold_clears_confirmed_and_holds);
@@ -789,4 +898,5 @@ void run_all_tests(void)
     RUN_TEST(test_aging_counter_is_not_kept_by_the_store);
     RUN_TEST(test_aging_counter_leaves_the_other_records_alone);
     RUN_TEST(test_layout_refuses_a_misshapen_aging_counter);
+    RUN_TEST(test_mirror_load_with_every_record_fits_a_small_stack);
 }
