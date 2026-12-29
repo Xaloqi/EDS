@@ -2,7 +2,7 @@
 # Xaloqi Embedded Diagnostics Suite
 
 [![CI](https://github.com/Xaloqi/EDS/actions/workflows/ci.yml/badge.svg)](https://github.com/Xaloqi/EDS/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/version-v1.37.0-blue)](https://github.com/Xaloqi/EDS/releases/tag/v1.37.0)
+[![Version](https://img.shields.io/badge/version-v1.38.0-blue)](https://github.com/Xaloqi/EDS/releases/tag/v1.38.0)
 [![License: GPL v2](https://img.shields.io/badge/License-GPL%20v2-blue.svg)](LICENSE)
 [![Zephyr](https://img.shields.io/badge/Zephyr-v3.7%2B-brightgreen)](https://zephyrproject.org)
 [![Zephyr main (weekly, report-only)](https://github.com/Xaloqi/EDS/actions/workflows/zephyr-main-weekly.yml/badge.svg)](https://github.com/Xaloqi/EDS/actions/workflows/zephyr-main-weekly.yml)
@@ -23,7 +23,7 @@ Zephyr's `native_sim`. No CAN hardware, no commercial license:
 
 ```bash
 pip install west
-west init -m https://github.com/Xaloqi/EDS --mr v1.37.0 eds-workspace
+west init -m https://github.com/Xaloqi/EDS --mr v1.38.0 eds-workspace
 cd eds-workspace && west update   # ~7 GB, about 5 minutes
 cd EDS                            # tools/ and examples/ live here, not in eds-workspace/
 pip install -r tools/requirements.txt
@@ -185,7 +185,7 @@ manifest:
   projects:
     - name: EDS
       remote: xaloqi
-      revision: v1.37.0
+      revision: v1.38.0
       path: modules/eds
 ```
 
@@ -209,14 +209,14 @@ Start from [`examples/basic_ecu/CMakeLists.txt`](examples/basic_ecu/CMakeLists.t
 
 | Capability | Detail |
 |---|---|
-| **UDS stack** | 21 services: 0x10 0x11 0x14 0x19 0x22 **0x23** 0x27 0x28 0x29 **0x2A** 0x2E 0x2F 0x31 0x34 0x35 0x36 0x37 **0x3D** 0x3E 0x85 0x86 · SID 0x23: direct memory read · SID 0x29: authentication, opt-in with `CONFIG_EDS_AUTH` (see Security) · SID 0x86: ResponseOnEvent, onDTCStatusChange only, events on CAN, opt-in with `CONFIG_EDS_ROE` · SID 0x2A: periodic push (SLOW/MEDIUM/FAST) · SID 0x3D: direct memory write · DIDs served by the stack: 0xF186 (active session), 0xF184 (programming fingerprint, when configured), 0xFF00 (`3.0.0.0`: names the ISO 14229-1 edition implemented, not a conformance claim) · SID 0x19 sub-functions (19): 0x01-0x0E 0x14-0x16 0x1A 0x55 (0x16 and 0x1A with an extended-data layout, 0x05 with stored-data records); not served: 0x17-0x19 (user-defined memory), 0x42 (WWH-OBD), 0x56 (readiness groups); 0x0F-0x13 are not defined in ISO 14229-1:2026 |
+| **UDS stack** | 21 services: 0x10 0x11 0x14 0x19 0x22 **0x23** 0x27 0x28 0x29 **0x2A** 0x2E 0x2F 0x31 0x34 0x35 0x36 0x37 **0x3D** 0x3E 0x85 0x86 · SID 0x23: direct memory read · SID 0x29: authentication, opt-in with `CONFIG_EDS_AUTH` (see Security) · SID 0x86: ResponseOnEvent, onDTCStatusChange only, events on CAN and DoIP, opt-in with `CONFIG_EDS_ROE` · SID 0x2A: periodic push (SLOW/MEDIUM/FAST) · SID 0x3D: direct memory write · DIDs served by the stack: 0xF186 (active session), 0xF184 (programming fingerprint, when configured), 0xFF00 (`3.0.0.0`: names the ISO 14229-1 edition implemented, not a conformance claim) · SID 0x19 sub-functions (19): 0x01-0x0E 0x14-0x16 0x1A 0x55 (0x16 and 0x1A with an extended-data layout, 0x05 with stored-data records); not served: 0x17-0x19 (user-defined memory), 0x42 (WWH-OBD), 0x56 (readiness groups); 0x0F-0x13 are not defined in ISO 14229-1:2026 |
 | **ISO-TP transport** | SF / FF / CF / FC · N_As / N_Bs / N_Cr timing · STmin sub-ms range |
 | **DoIP transport** | DoIP diagnostic server subset (ISO 13400-2 routing activation + diagnostic messaging) — Routing Activation · DiagnosticMessage dispatch · Positive/Negative Ack · Alive Check · UDP discovery (on by default) · Zephyr (zsock_*) and FreeRTOS+LwIP bindings · same UDS core, no code changes. UDP vehicle identification (0x0001–0x0003), vehicle announcement, entity status and diagnostic power mode are implemented; the DoIP Feature Matrix in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) §6.2 lists what is not (OEM activation type, several TCP clients, TLS, IPv6). **Running DoIP next to a tick task, or next to CAN?** Run the diagnostic executor (`eds_doip_set_executor()`): one thread owns the UDS server and each transport posts its requests to it; [`examples/dual_transport_ecu`](examples/dual_transport_ecu/) is the CAN + DoIP reference and [`docs/threading_guide.md`](docs/threading_guide.md) "Dual-Transport Concurrency" explains it. `eds_doip_set_lock_callbacks()` is deprecated (see [`docs/INTEGRATION_GUIDE.md`](docs/INTEGRATION_GUIDE.md) §5b); production builds need the executor or, for this release, the callbacks. |
 | **ASIL-B-oriented safety chain** | 5-step DID validation enforced at codegen time — cannot be bypassed at runtime |
 | **Security** | AES-128-CMAC seed / 4-byte key response ([threat model](SECURITY.md#security-architecture-notes)) · configurable per-session levels · lockout with NVM persistence · keys from your code, OTP (Zephyr 4.4+, tested against Zephyr's OTP emulator) or your HSM · opt-in (`CONFIG_EDS_AUTH`): implements SID 0x29 certificate exchange, unidirectional, with an X.509 ECDSA-P256 profile; validity dates are not checked ([guide](docs/INTEGRATION_GUIDE.md#authentication)) · MCUboot examples require a signed image and refuse a lower version (a software check) |
 | **Hardware RNG, per board** (Zephyr v3.7) | NUCLEO-H743ZI/H753ZI: yes. FRDM-MCXN947 and MR-CANHUBK3: **no**, so 0x27 seeds are development-only there and 0x29 refuses every challenge; the FRDM-MCXN947 has one on Zephyr 4.4+ ([per board](docs/SECURITY_NOTICE.md#entropy-per-board-zephyr-examples)) |
 | **DTC persistence** | NVM mirror survives power cycles · 0x14 ClearDTC · 0x19 ReadDTCInformation |
-| **Code generation** | YAML → 18 Jinja2 templates · CLI · reproducible deterministic output |
+| **Code generation** | YAML → 19 Jinja2 templates · CLI · reproducible deterministic output |
 | **Test generation** | YAML → pytest suite per DID and DTC · simulator mode (no hardware) · firmware harness mode |
 | **CANoe CAPL** | YAML → `.can` scripts for CANoe import · per-DID, per-DTC, core services |
 | **Machine-readable description** | `--description` flag: YAML → `eds_description.json` — identity, transport, timing, sessions, the services served, DIDs with typed encodings, DTCs with their snapshot and extended-data records, routines · JSON Schema in `schema/` (Apache-2.0) · EDS's own format, not ODX and not an ASAM SOVD capability description |
@@ -242,7 +242,7 @@ Start from [`examples/basic_ecu/CMakeLists.txt`](examples/basic_ecu/CMakeLists.t
 
 ```bash
 pip install west
-west init -m https://github.com/Xaloqi/EDS --mr v1.37.0 eds-workspace
+west init -m https://github.com/Xaloqi/EDS --mr v1.38.0 eds-workspace
 cd eds-workspace && west update   # ~7 GB, about 5 minutes
 cd EDS                            # tools/ and examples/ live here, not in eds-workspace/
 pip install -r tools/requirements.txt
@@ -501,7 +501,7 @@ at all is refused before this chain, by the service access table (NRC 0x7F or
 | `transport/` | ISO-TP state machine, CAN driver binding · `transport/doip/` — DoIP server (ISO 13400-2), Zephyr and FreeRTOS+LwIP platform bindings |
 | `config/` | DID database, DTC database, NVM mirror |
 | `platform/` | Platform abstraction layer — `platform/zephyr/` (Zephyr HAL) · `platform/freertos/` (FreeRTOS HAL) · `platform_api.h` (shared interface) |
-| `tools/` | `codegen.py`, `testgen.py`, 18 Jinja2 templates |
+| `tools/` | `codegen.py`, `testgen.py`, 19 Jinja2 templates |
 | `ide/vscode-extension/` | YAML validation, hover docs, Run Codegen command *(Developer/Professional tier)* |
 | `examples/` | basic\_ecu · basic\_ecu\_doip · basic\_ecu\_freertos · basic\_ecu\_doip\_freertos · basic\_ecu\_cda\_demo · sensor\_ecu · sensor\_ecu\_freertos · safeboot\_ecu · safeboot\_freertos\_ecu · robot\_joint\_controller\_ecu · canfd\_ecu · vehicle\_state\_ecu · bms\_ecu · motor\_controller\_ecu · dual\_transport\_ecu · ardep\_ecu (16) · each with its own `generated/` subfolder |
 | `gui/` | React/TypeScript configurator + live dashboard *(Developer/Professional tier)* |
@@ -703,7 +703,7 @@ The runtime is GPL v2, so you can use it in a product under GPL v2's terms, incl
 **Just want to see an ECU run?**
 
 ```bash
-west init -m https://github.com/Xaloqi/EDS --mr v1.37.0 eds-workspace
+west init -m https://github.com/Xaloqi/EDS --mr v1.38.0 eds-workspace
 cd eds-workspace && west update && cd EDS
 west build -b native_sim examples/basic_ecu -- -DDIAG_SKIP_CODEGEN=ON \
   -DEXTRA_CONF_FILE=$PWD/boards/native_sim/native_sim.conf \

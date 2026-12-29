@@ -61,14 +61,16 @@ def _example_kconfig_defines(ecu: str) -> list:
     CONFIG_EDS_DTC_*_BYTES is below what the YAML needs (EDS#388), exactly as
     a real build does, so the syntax check passes what the build would. A bool
     switch set to y (CONFIG_EDS_DTC_OPERATION_CYCLE, EDS#827) is passed as 1:
-    the generated uds_init.c #errors without it (EDS#850)."""
+    the generated uds_init.c #errors without it (EDS#850). The ResponseOnEvent
+    switch and settings (CONFIG_EDS_ROE*, CONFIG_EDS_EXEC_*, EDS#828) are read
+    the same way, hex values included (EDS#862)."""
     conf = os.path.join(EDS_ROOT, "examples", ecu, "prj.conf")
     if not os.path.isfile(conf):
         return []
     flags = []
     with open(conf) as fh:
         for line in fh:
-            m = re.match(r"\s*(CONFIG_EDS_DTC_[A-Z0-9_]+)\s*=\s*([0-9]+|y)\s*$", line)
+            m = re.match(r"\s*(CONFIG_EDS_(?:DTC_[A-Z0-9_]+|ROE(?:_[A-Z0-9_]+)?|EXEC_[A-Z0-9_]+))\s*=\s*(0[xX][0-9A-Fa-f]+|[0-9]+|y)\s*$", line)
             if m:
                 flags.append(f"-D{m.group(1)}={'1' if m.group(2) == 'y' else m.group(2)}")
     return flags

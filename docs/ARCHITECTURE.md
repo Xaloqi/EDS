@@ -1,6 +1,6 @@
 # Architecture — Xaloqi EDS
 
-**Version:** v1.37.0  
+**Version:** v1.38.0  
 **Status:** Production-ready. All CI jobs passing.
 
 ---
@@ -180,7 +180,7 @@ embedded-diagnostics-suite/
 │   └── safety_config.h         # Generated ASIL compile-time assertions
 │
 ├── tools/
-│   ├── codegen.py              # Main generator: YAML → C/H (18 templates)
+│   ├── codegen.py              # Main generator: YAML → C/H (19 templates)
 │   ├── testgen.py              # Test generator: YAML → pytest + CANoe CAPL (v1.1.0)
 │   ├── config_parser.py        # YAML validation and parsing helpers
 │   └── templates/              # Jinja2 templates for all generated files
