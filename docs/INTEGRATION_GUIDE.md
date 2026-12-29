@@ -1042,7 +1042,9 @@ request is being received or a response is still being sent (rule b), so a multi
 first. Over DoIP it is a 0x8001 diagnostic message from the ECU's logical address to the tester's, sent only with
 routing active. The logic belongs to the DoIP source, not to one TCP connection: it survives a reconnect. While it
 is started, the DoIP server's idle wait runs in 10 ms slices (`DOIP_EVENT_POLL_MS`) instead of 1 s, and the
-inactivity timers count elapsed time, so their bounds are unchanged. Every transport is **fire and forget**:
+inactivity timers count elapsed time, so their bounds are unchanged. A waiting event goes out after such a slice
+passes with nothing received, and before each wait for the next frame, so a tester that never pauses 10 ms gets it
+too, between two of its exchanges (#857). Every transport is **fire and forget**:
 
 - an event that cannot be sent is dropped and counted, with no retry;
 - DoIP drops it before routing activation (`doip_server_t.events_dropped`);
