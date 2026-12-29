@@ -25,6 +25,7 @@ may define it.
 Usage: verify_no_test_hooks.py [EDS_ROOT]
 """
 import pathlib
+import re
 import subprocess
 import sys
 import tempfile
@@ -148,6 +149,34 @@ def unit_test_in_firmware_builds(root):
     return problems
 
 
+# [bench] Release files: what the release workflow builds and publishes.
+RELEASE_BUILD_FILES = [".github/workflows/release.yml", "scripts/build_spdx.sh",
+                       "scripts/ci_publish_release.sh"]
+BENCH_OPTION = re.compile(r"option\(\s*(DIAG_BENCH_\w+)\b(.*)\)")
+
+
+def bench_options_in_release_builds(root):
+    """Bench-only CMake options (DIAG_BENCH_*: a fault trigger, a slow routine, a
+    permanent DTC) are OFF by default in every example, and no release build
+    file turns one on: a default build, which is what a release ships and the
+    SPDX reference builds are, never has bench code."""
+    problems = []
+    for path in sorted(root.glob("examples/*/CMakeLists.txt")):
+        for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            m = BENCH_OPTION.search(line.split("#", 1)[0])
+            if m and not m.group(2).rstrip().endswith("OFF"):
+                problems.append(f"{path.relative_to(root)}:{n}: bench option {m.group(1)} "
+                                "is not OFF by default")
+    for rel in RELEASE_BUILD_FILES:
+        path = root / rel
+        if not path.exists():
+            continue
+        for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            if "DIAG_BENCH_" in line.split("#", 1)[0]:
+                problems.append(f"{rel}:{n}: a release build file sets a bench option")
+    return problems
+
+
 def main():
     root = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else
                         pathlib.Path(__file__).resolve().parent.parent).resolve()
@@ -167,8 +196,9 @@ def main():
                 problems.append(f"{name}: a production build declares it")
         problems += race_point_problems(root, tmp)
     problems += unit_test_in_firmware_builds(root)
+    problems += bench_options_in_release_builds(root)
     if problems:
-        print("FAIL: test-only accessors reach a production build:")
+        print("FAIL: test-only or bench code reaches a production build:")
         for p in problems:
             print("  " + p)
         sys.exit(1)
@@ -178,6 +208,7 @@ def main():
           "with either, stops a production build with EDS_RACE_POINTS, and cannot be defined "
           "outside eds_race_point.h")
     print("PASS: no firmware build file defines UNIT_TEST")
+    print("PASS: every DIAG_BENCH_* option is OFF by default and no release build file sets one")
 
 
 if __name__ == "__main__":

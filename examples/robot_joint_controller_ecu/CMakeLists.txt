@@ -127,7 +127,17 @@ target_sources(app PRIVATE
 # [EDS#755] On native_sim the over-temperature fault can be injected and healed
 # from the host (-joint_fault / -joint_fault_file, src/joint_fault_native_sim.c).
 # Every other board takes the ramp alone.
-if(CONFIG_BOARD_NATIVE_SIM)
+# BENCH ONLY, off by default, never in a release image: -DDIAG_BENCH_CAN_FAULT=ON
+# sets and heals it from a raw CAN frame instead, on any board
+# (examples/common/bench/bench_can_fault.h, scripts/bench_roe_dtc.py).
+option(DIAG_BENCH_CAN_FAULT "Bench only: set and heal the over-temperature fault from a CAN frame (0x6F0)" OFF)
+if(DIAG_BENCH_CAN_FAULT)
+    target_sources(app PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/joint_fault_bench_can.c
+        ${DIAG_ROOT}/examples/common/bench/bench_can_fault.c)
+    target_include_directories(app PRIVATE ${DIAG_ROOT}/examples/common/bench)
+    target_compile_definitions(app PRIVATE DIAG_BENCH_CAN_FAULT=1)
+elseif(CONFIG_BOARD_NATIVE_SIM)
     target_sources(app PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/joint_fault_native_sim.c)
 else()
     target_sources(app PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/joint_fault_fixed.c)

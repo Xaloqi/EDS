@@ -237,6 +237,15 @@ unshare -rn bash -c 'ip link add zcan0 type vcan && ip link set zcan0 up &&
 `11 01`, as a power cut would (EDS#632), and expects the DTC back after the restart. CI runs all three
 (`example-robot-permanent-dtc`).
 
+## Bench: the fault from a CAN frame
+
+`-DDIAG_BENCH_CAN_FAULT=ON` (off by default, **not for production**) sets and heals the over-temperature
+fault from a raw CAN frame, on any board: `6F0#FA01` on, `6F0#FA00` off, as `-joint_fault_file` does on
+native_sim. In such a build the joint starts healed, not on the temperature ramp, so 0xA00101 fails only
+when the bench says so, also after a power cycle. `scripts/bench_roe_dtc.py` rows `n5` (aging) and `n6`
+(stored data) use it. On the NUCLEO-H753ZI add `-DDIAG_NVM_BACKEND_APPEND=ON` (NVS cannot mount its 128 KB
+sectors, EDS#504) with `boards/nucleo_h753zi/nucleo_h753zi.{conf,overlay}` of the repository root.
+
 ## Regenerating
 
 `generated/` is committed. If you change `diagnostics_config.yaml`, regenerate with the

@@ -38,6 +38,15 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **Bench option `DIAG_BENCH_CAN_FAULT`: a DTC fault from the tester side, on any board** (bench only, off by
+  default). In `dual_transport_ecu` (DTC 0xC00100) and `robot_joint_controller_ecu` (the over-temperature fault), a
+  raw CAN frame `6F0#FA01` sets the fault and `6F0#FA00` heals it, as `-dtc_fault_file` / `-joint_fault_file` do on
+  native_sim (`examples/common/bench/bench_can_fault.h`). A board can then be driven through 0x86 events, DTC aging and
+  stored data. `scripts/bench_roe_dtc.py` runs those checks against a running ECU, a board or native_sim. A default
+  build is byte-identical with and without the change (both examples, NUCLEO-H753ZI and FRDM-MCXN947, compared).
+  `scripts/verify_no_test_hooks.py` now also fails if a `DIAG_BENCH_*` option is not OFF by default or a release build
+  file sets one.
+
 - **SID 0x86 ResponseOnEvent, onDTCStatusChange, part 1: core** (Refs #828). Opt-in: `CONFIG_EDS_ROE=y` on Zephyr,
   `-DEDS_ROE_ENABLED=1` elsewhere; off by default, and then nothing of it is compiled in. A tester sets up a logic
   (`86 01 02 <mask> <STRT>`, STRT `19 0D`, `19 0E`, another 0x19 sub-function or `22 <DIDs>`, at most 6 bytes) and

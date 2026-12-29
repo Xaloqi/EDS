@@ -57,8 +57,8 @@
 #endif
 #include "generated_config.h"
 #include "can_producer.h"
-#if defined(CONFIG_BOARD_NATIVE_SIM)
-#include "dtc_fault_native_sim.h"   /* [EDS#828] e2e_roe.py */
+#if defined(CONFIG_BOARD_NATIVE_SIM) || defined(DIAG_BENCH_CAN_FAULT)
+#include "dtc_fault_native_sim.h"   /* [EDS#828] e2e_roe.py; bench */
 #endif
 
 #include <string.h>
@@ -194,7 +194,7 @@ static void can_task_entry(void *p1, void *p2, void *p3)
     for (;;) {
         (void)k_timer_status_sync(&s_can_tick);
         can_producer_step(&s_can_prod);
-#if defined(CONFIG_BOARD_NATIVE_SIM)
+#if defined(CONFIG_BOARD_NATIVE_SIM) || defined(DIAG_BENCH_CAN_FAULT)
         dtc_fault_step(k_uptime_get_32());
 #endif
         (void)atomic_inc(&s_can_steps);
