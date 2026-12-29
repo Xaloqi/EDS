@@ -89,6 +89,14 @@ session, which must leave CAN's session alone; the p99 round trip of both
 testers under load against `P2server_max`; and, after an ECUReset, that the
 `request_count` in the ECU's reset log equals the number of requests sent.
 
+## Bench: the fault from a CAN frame
+
+`-DDIAG_BENCH_CAN_FAULT=ON` (off by default, **not for production**) sets and heals DTC 0xC00100 from a
+raw CAN frame, on any board: `6F0#FA01` fault on (status 0x09), `6F0#FA00` off (0x08), the statuses of
+`-dtc_fault_file`. It replaces `src/dtc_fault_native_sim.c` and logs the executor's event counters the
+same way (`ROE events: sent N dropped M`). `scripts/bench_roe_dtc.py` drives 0x86 on CAN and DoIP with it
+(rows `n1`–`n4`, `soak`). A default build is unchanged by it.
+
 ## What has run, and where
 
 | What | Where |
