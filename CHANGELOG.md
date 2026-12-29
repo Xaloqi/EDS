@@ -191,6 +191,17 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   reproducible from source (byte-identical rebuild). It is not the data layout; the cause is code layout (entry
   above). §3 keeps the slower image's maxima.
 
+### Fixed
+
+- **A DoIP tester that never paused 10 ms got no ResponseOnEvent events** (Fixes #857). The DoIP server sent an
+  event only after a `DOIP_EVENT_POLL_MS` (10 ms) wait slice with nothing received. A tester that sends its next
+  request less than 10 ms after each answer never leaves a slice quiet, so the event waited until the executor
+  dropped it at `event_ttl_ms` (50 ms). On native_sim with a tester polling `3E 00` back to back, 0 of 12 events
+  arrived (12 dropped) at gaps of 0 and 5 ms. The server now also sends a waiting event before each wait for the
+  next frame: the last frame is handled and no byte of the next one is read yet, so no request is being received
+  (rule b holds). The event goes out between two exchanges: 24 of 24 at gaps 0 and 5 ms, 12 of 12 at 20 ms.
+  CAN was not affected. Test: `test_doip_roe` `test_event_reaches_a_tester_that_never_idles`.
+
 ## [1.37.0] — 2026-12-26
 
 ### Security

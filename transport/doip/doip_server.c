@@ -918,7 +918,8 @@ static bool doip_event_started(void)
 }
 
 /* [EDS#828] A ResponseOnEvent event the executor routed to this source.
- * Called between frames only, after a wait with nothing received, so no
+ * Called between frames only: before the wait for the next frame starts
+ * [EDS#857] and after a wait slice with nothing received. Either way no
  * request is being received on this connection (ISO 14229-1:2026 §9.9.1
  * rule b; the executor itself waits for every slot to be free). Taken, it
  * is copied into tx_buf as a 0x8001 diagnostic message to the tester's
@@ -2012,6 +2013,14 @@ uds_status_t eds_doip_server_run(doip_server_state_t *s,
 #endif
             int first = 0;
 
+#if EDS_ROE_ENABLED
+            /* [EDS#857] The last frame is handled and no byte of the next
+             * one is read yet: an event can go out here too. A tester that
+             * sends its next request within DOIP_EVENT_POLL_MS of every
+             * answer never leaves a slice quiet, and the event would wait
+             * for one until EDS_EXEC_EVENT_TTL_MS dropped it. */
+            doip_exec_send_event(s);
+#endif
             for (;;) {
                 uint32_t wait_ms = (uint32_t)DOIP_IDLE_POLL_MS;
 
