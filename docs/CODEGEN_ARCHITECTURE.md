@@ -154,7 +154,7 @@ Produces the pytest test suite when `--test-gen` is active. One test file per DI
 
 ### Template System (`tools/templates/`)
 
-18 Jinja2 templates produce all generated output. Templates have access to the full enriched configuration object and use Jinja2 filters, loops, and conditionals to produce well-structured, commented C and Python output.
+19 Jinja2 templates produce all generated output. Templates have access to the full enriched configuration object and use Jinja2 filters, loops, and conditionals to produce well-structured, commented C and Python output.
 
 ---
 
@@ -263,7 +263,7 @@ computed fields any template reads from them (EDS#352, fixed). They still feed
 
 ## 6. Template Catalogue
 
-All 18 templates in `tools/templates/`:
+All 19 templates in `tools/templates/`:
 
 Note: the SOVD CDA output (`--sovd`) is generated directly by `build_sovd_cda()` in
 `codegen.py` — it uses no Jinja2 template. `json.dumps(indent=2)` is used instead to
@@ -279,9 +279,11 @@ avoid JSON-escaping issues.
 | `uds_init.h.j2` | `uds_init.h` | `uds_generated_init()` prototype — CAN and DoIP variants (v1.6.0) |
 | `generated_config.h.j2` | `generated_config.h` | CAN IDs, timing, counts, ECU metadata |
 | `safety_config.h.j2` | `safety_config.h` | ASIL-B `_Static_assert` guards, DID counts |
+| `dtc_config.h.j2` | `dtc_config.h` | The example's DTC table and record settings as X-macros, for the firmware harness |
 | `test_did_XXXX.py.j2` | `test_did_XXXX.py` | Per-DID pytest (one file per DID) |
 | `test_routine_XXXX.py.j2` | `test_routine_XXXX.py` | Per-routine pytest (one file per routine) |
 | `test_services.py.j2` | `test_services.py` | Session, security, DTC service tests |
+| `test_dtc_aging.py.j2` | `test_dtc_aging.py` | Operation cycles and DTC aging, for each DTC with an `aging_threshold` (EDS#827) |
 | `test_firmware_services.py.j2` | `test_firmware_services.py` | Firmware harness pytest |
 | `conftest.py.j2` | `conftest.py` | Simulator transport fixture |
 | `conftest_firmware.py.j2` | `conftest_firmware.py` | Firmware harness transport fixture |
