@@ -84,6 +84,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
     counted. Bridge-style polling (`19 02 AF` + `22 F1 86` at 1 Hz) sends 240 frames (0.069 % of 500 kbit/s) and
     sees the change after about 1 s. ROE with an `86 04` heartbeat every 10 s sends 26 frames (0.0075 %) and sees
     it after 104 ms.
+    On a board (NUCLEO-H753ZI, maximum observed, one sitting, `dual_transport_ecu` with the bench CAN trigger):
+    polling 240 frames (0.0712 %), ROE 26 frames (0.0075 %), the change seen 54 ms after the trigger frame.
   - **Size, NUCLEO-H753ZI, before and after this change.** `robot_joint_controller_ecu` flash 128,720 to 131,928
     bytes (+3,208) and RAM 58,500 to 58,628 (+128). `dual_transport_ecu` flash 217,016 to 220,768 (+3,752) and RAM
     113,164 to 113,292 (+128).
@@ -193,6 +195,16 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **A boot loop after a power cycle once DTC aging or stored data were in NVM** (Fixes #860). `dtc_mirror_load()` kept
+  its 509 B record buffer on the stack, live under `records_load()`, `dtc_data_store_load()` and `aging_load()`. On the
+  NUCLEO-H753ZI `robot_joint_controller_ecu` (aging and the data-store pools on, append backend) the first boot with
+  a stored DTC needed 1,032 B of its 1,024 B main stack: an MPU stack-guard fault, then a watchdog reset, on every
+  boot until the board was reflashed. The NVM itself was intact. The record is now read into the mirror's static
+  buffer (boot only, before the first flush), and the same boot uses 560 B (NUCLEO-H753ZI, maximum observed, one
+  sitting). RAM is unchanged. Builds without aging or pools (`dual_transport_ecu`) rebooted with a stored DTC
+  before and after. Test: `test_dtc_operation_cycle`
+  `test_mirror_load_with_every_record_fits_a_small_stack` (painted pthread stack, 811 B before, 299 B after,
+  budget 512 B, host -O0). INTEGRATION_GUIDE §2.2 gives the main-thread figure.
 - **A DoIP tester that never paused 10 ms got no ResponseOnEvent events** (Fixes #857). The DoIP server sent an
   event only after a `DOIP_EVENT_POLL_MS` (10 ms) wait slice with nothing received. A tester that sends its next
   request less than 10 ms after each answer never leaves a slice quiet, so the event waited until the executor

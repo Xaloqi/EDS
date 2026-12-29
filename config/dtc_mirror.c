@@ -389,7 +389,14 @@ uds_status_t dtc_mirror_init(void)
 
 uds_status_t dtc_mirror_load(void)
 {
-    uint8_t  buf[DTC_MIRROR_MAX_BYTES];
+    /* [EDS#860] The record is read into s_mirror_buf, not a stack buffer:
+     * 509 B on the stack stayed live under records_load(),
+     * dtc_data_store_load() and aging_load(), and overflowed the 1 KB main
+     * thread on the NUCLEO-H753ZI at the first boot with a stored DTC. The
+     * load runs at boot, before the first flush (dtc_mirror_tick_1ms() runs
+     * from the diagnostics task, started after it), as aging_load() below
+     * already assumes; each later step reads its own key. */
+    uint8_t *const buf = s_mirror_buf;
     size_t   bytes_read;
     uint16_t count;
     size_t   entries_bytes;
@@ -416,7 +423,7 @@ uds_status_t dtc_mirror_load(void)
         return UDS_STATUS_ERR_NOT_INITIALIZED;
     }
 
-    rc = nvm_store_read((uint16_t)NVM_KEY_DTC_MIRROR, buf, sizeof(buf), &bytes_read);
+    rc = nvm_store_read((uint16_t)NVM_KEY_DTC_MIRROR, buf, sizeof(s_mirror_buf), &bytes_read);
     if (rc == UDS_STATUS_ERR_DID_NOT_FOUND) {
         /* First boot — no mirror yet. This is normal. */
         return UDS_STATUS_OK;
