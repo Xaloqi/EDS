@@ -14,7 +14,9 @@
  *   - with slices the inactivity bounds still hold in elapsed time: the 300 s
  *     general inactivity, the 2 s initial inactivity before routing
  *     activation, and the 30 min idle budget of a connection;
- *   - without routing active an event is dropped and counted.
+ *   - without routing active an event is dropped and counted;
+ *   - [EDS#857] a tester that never leaves a quiet slice (each request a
+ *     few ms after the last answer) still gets the event, after an answer.
  *   Single-threaded: the real server, executor and DoIP server; the platform
  *   ops play a scripted tester on a simulated clock and run the executor's
  *   passes for the time each wait covers (as its own thread would).
@@ -146,6 +148,8 @@ static size_t   g_event_len;
 static uint32_t g_answers;         /* other 0x8001 from the ECU */
 static uint32_t g_mock_errors;     /* a wrong address, a refused status write */
 static uint8_t  g_last_answer[16];
+static uint32_t g_data_gap_ms;     /* [EDS#857] the tester's time between frames */
+static uint32_t g_answers_at_event;
 
 static void script_reset(void)
 {
@@ -166,6 +170,8 @@ static void script_reset(void)
     g_answers = 0U;
     g_mock_errors = 0U;
     memset(g_last_answer, 0, sizeof(g_last_answer));
+    g_data_gap_ms = 0U;
+    g_answers_at_event = 0U;
 }
 
 static uint32_t new_conn(void)
@@ -261,6 +267,18 @@ static void note_wait(uint32_t timeout_ms)
     }
 }
 
+/* The scheduled change, once its time has come. */
+static void fire_change_if_due(void)
+{
+    if ((g_change_at != NEVER) && (g_now >= g_change_at)) {
+        g_change_at = NEVER;
+        if (dtc_database_set_status(DTC_A, TF) != UDS_STATUS_OK) {
+            g_mock_errors++;
+        }
+        run_executor(1U);
+    }
+}
+
 static int m_recv(void *conn_ctx, uint8_t *buf, size_t buf_len, uint32_t timeout_ms)
 {
     step_t *s;
@@ -283,6 +301,14 @@ static int m_recv(void *conn_ctx, uint8_t *buf, size_t buf_len, uint32_t timeout
             g_step++;
             g_off = 0U;
             g_last_data_ms[g_conn] = g_now;
+            if (g_data_gap_ms > 0U) {
+                /* [EDS#857] the frame took this long to come: the clock and
+                 * the executor move on, and a change can fire, but no wait
+                 * ever times out */
+                g_now += g_data_gap_ms;
+                run_executor(g_data_gap_ms);
+                fire_change_if_due();
+            }
         }
         return (int)n;
     }
@@ -302,13 +328,7 @@ static int m_recv(void *conn_ctx, uint8_t *buf, size_t buf_len, uint32_t timeout
     }
     g_now += wait;
     run_executor(wait);
-    if ((g_change_at != NEVER) && (g_now >= g_change_at)) {
-        g_change_at = NEVER;
-        if (dtc_database_set_status(DTC_A, TF) != UDS_STATUS_OK) {
-            g_mock_errors++;
-        }
-        run_executor(1U);
-    }
+    fire_change_if_due();
     if (g_idle_left != NEVER) {
         g_idle_left -= wait;
         if (g_idle_left == 0U) {
@@ -331,6 +351,7 @@ static int m_send(void *conn_ctx, const uint8_t *d, size_t n)
         if (d[12] == 0x59U) {
             g_events++;
             g_event_ms  = g_now;
+            g_answers_at_event = g_answers;
             g_event_len = n - 12U;
             memcpy(g_event, &d[12], (g_event_len < sizeof(g_event)) ? g_event_len : sizeof(g_event));
         } else {
@@ -637,6 +658,44 @@ void test_event_with_no_connection_expires_at_the_ttl(void)
     TEST_ASSERT_EQUAL_UINT32(0U, g_doip.events_dropped);
 }
 
+/* [EDS#857] A tester that sends each request 2 ms after the last answer
+ * never leaves a DOIP_EVENT_POLL_MS slice quiet. The event still goes out,
+ * between two of its exchanges (after an answer, before the next request is
+ * read), well inside EDS_EXEC_EVENT_TTL_MS; before the fix it was sent only
+ * from a quiet slice and dropped at the TTL. */
+void test_event_reaches_a_tester_that_never_idles(void)
+{
+    static const uint8_t tp[] = { 0x3EU, 0x00U };
+    uint32_t c = new_conn();
+    uint32_t i;
+
+    add_ra(c);
+    add_arm(c);
+    for (i = 0U; i < 40U; i++) {
+        add_diag(c, tp, sizeof(tp));
+    }
+    add_peer_close(c);
+    g_data_gap_ms = 2U;
+    g_change_conn = c;
+    g_change_off  = 20U;               /* while the requests flow */
+    run_server();
+
+    TEST_ASSERT_EQUAL_UINT32(0U, g_waits_10 + g_waits_1000 + g_waits_other);   /* never quiet */
+    TEST_ASSERT_EQUAL_UINT32(2U + 40U, g_answers);
+    TEST_ASSERT_EQUAL_UINT32(1U, g_events);
+    TEST_ASSERT_TRUE(g_answers_at_event > 2U);          /* after the change ... */
+    TEST_ASSERT_TRUE(g_answers_at_event < 2U + 40U);    /* ... in the stream */
+    TEST_ASSERT_TRUE(g_event_ms < g_accept_ms[0] + 20U + (uint32_t)EDS_EXEC_EVENT_TTL_MS);
+    TEST_ASSERT_EQUAL(1U, g_doip.events_sent);
+    TEST_ASSERT_EQUAL(0U, g_doip.events_dropped);
+    {
+        uds_exec_stats_t st;
+        TEST_ASSERT_EQUAL(UDS_STATUS_OK, uds_exec_get_stats(&g_ex, &st));
+        TEST_ASSERT_EQUAL_UINT32(1U, st.event_sent);
+        TEST_ASSERT_EQUAL_UINT32(0U, st.event_dropped);
+    }
+}
+
 void run_all_tests(void)
 {
     RUN_TEST(test_event_goes_out_as_0x8001_within_a_slice);
@@ -647,4 +706,5 @@ void run_all_tests(void)
     RUN_TEST(test_initial_inactivity_counts_idle_across_frames);
     RUN_TEST(test_event_without_routing_active_is_dropped_and_counted);
     RUN_TEST(test_event_with_no_connection_expires_at_the_ttl);
+    RUN_TEST(test_event_reaches_a_tester_that_never_idles);
 }
