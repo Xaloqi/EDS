@@ -280,6 +280,7 @@ These are `bss` / `data` objects that exist for the lifetime of the ECU:
 |---|---|---|
 | Diagnostics task stack | **4 096 B** | `CONFIG_DIAG_TASK_STACK_SIZE` in `prj.conf`. |
 | Worst-case stack depth | **~1 600 B** | Measured with `-fstack-usage`: path is `on_isotp_rx_complete → uds_server_process_request → service_0x22_handler → s_did_safe_read`. Gives 2.5× safety margin on a 4096-byte stack. |
+| The thread that calls `uds_generated_init()` (`main` in the examples) | **560 B** at a boot that restores NVM | NUCLEO-H753ZI, maximum observed, one sitting (2026-12-29): `robot_joint_controller_ecu` with aging and the data-store pools, append backend, a stored DTC, aging counters and stored data in NVM; `CONFIG_INIT_STACKS=y`, of `CONFIG_MAIN_STACK_SIZE=1024`. Before EDS#860 the same boot needed 1,032 B and overflowed. Keep at least 1 KB for this thread. |
 
 ### 2.3 Total RAM Summary
 
@@ -648,6 +649,18 @@ else()
     target_sources(app PRIVATE ${EDS_ROOT}/platform/zephyr/nvm_store.c)
 endif()
 ```
+
+**Append backend on the STM32H7: mount times.** NUCLEO-H753ZI, maximum observed, one sitting (2026-12-29),
+`robot_joint_controller_ecu`, partition `diag_nvs` at 0x081C0000 (two 128 KB banks):
+
+| Boot | Mount (`NVM store (append): mounted` line, from the line before it) |
+|---|---|
+| First boot after a full chip erase (both banks erased, EDS#709/#716) | 5,544 ms (a second flash: 5,398 ms) |
+| Later boots, with the DTC mirror, aging counters and stored data in the bank | 1–2 ms |
+
+Requests sent during the first mount are answered late, not dropped. With the store mounted, the longest round trip
+of the aging and stored-data rows (N5, N6: `31 01 FF 10`, `19 06`, `19 05`, `14 FF FF FF`, each one an NVM write or
+read) was 4.3 ms; no compaction ran.
 
 ---
 
@@ -1077,6 +1090,18 @@ fault set at 20 s and cleared at 40 s. Every frame on the bus is counted, both d
 
 ROE sends 9.2 times fewer frames, and the host sees a change about 100 ms after the fault (the example reads its fault input
 every 100 ms), instead of up to one polling period later. Bits are 47 + 8 × DLC per frame, without stuff bits.
+
+On a board, NUCLEO-H753ZI, maximum observed, one sitting (2026-12-29): `dual_transport_ecu` built with the bench CAN fault
+trigger, classic CAN at 500 kbit/s through an SN65HVD230, a CANable2 as the host, `scripts/bench_roe_dtc.py n4` (60 s per
+run). "Seen" is the time from the trigger frame to the answer or event that shows the change.
+
+| Host | Frames | Payload bytes | Load at 500 kbit/s | Fault seen | Heal seen |
+|---|---|---|---|---|---|
+| Polling `19 02 AF` + `22 F1 86` at 1 Hz | 240 | 1,260 | 0.0712 % | 4 ms | 4 ms |
+| ROE `86 01 02 09 19 0D`, `86 05 02`, `86 04 02` every 10 s | 26 | 130 | 0.0075 % | 54 ms | 54 ms |
+
+The frame counts match native_sim. The fault is seen sooner because the bench trigger sets it at once (the native
+example polls a file every 100 ms); the polling times depend on where the trigger falls in the 1 s period.
 
 ---
 
