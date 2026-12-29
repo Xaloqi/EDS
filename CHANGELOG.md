@@ -8,6 +8,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ---
 ## [Unreleased]
 
+## [1.38.0] — 2026-12-29
+
 ### Changed
 
 - **The diagnostic executor no longer copies a pending job's frames, and can be built without its periodic
@@ -106,8 +108,9 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   (`tests/mutation/floor.tsv`), the conformance-vector results, `sbom.json`, the SPDX tarballs and
   `docs/PERFORMANCE.md`. Every kind is required, and the three tracked files must match the commit byte for byte, or
   nothing is written. `--verify evidence.json` hashes each file again and fails on a changed, truncated or missing
-  file. The format is `schema/evidence.schema.json` (JSON Schema 2020-12, Apache-2.0). The release build does not
-  write the file yet: part 2 (EDS-toolchain) calls the script and attaches the manifest to the GitHub Release.
+  file. The format is `schema/evidence.schema.json` (JSON Schema 2020-12, Apache-2.0). The release build writes the
+  manifest and attaches `evidence.json` and every file it lists to this repository's GitHub Release (part 2, in
+  EDS-toolchain, closed #835).
   README ("Release evidence") and INSTALL.md ("Optional: verify the release evidence") say how to download and
   check it; the first Release to carry it is v1.38.0. With a `jsonschema` older than 4.0 (Ubuntu 22.04's
   `python3-jsonschema` is 3.2.0), the script notes that it cannot check the Draft 2020-12 schema and still checks the
