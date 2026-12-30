@@ -4,7 +4,7 @@
 #
 # ECU       : RobotJointController
 # Version   : 1.0.0
-# Generated : 2026-12-27T15:20:09Z
+# Generated : 2026-12-30T17:57:46Z
 #
 # PURPOSE: Operation cycles and DTC aging (Xaloqi/EDS#827), for each DTC with
 #          an aging_threshold. The test plays the fault monitor and starts the
@@ -35,6 +35,7 @@ import pytest
 #: (DTC code, aging threshold, aging-counter record number or None)
 AGING_DTCS = [
     (0xA00101, 3, 0x02),
+    (0xD00100, 3, 0x02),
 ]
 
 _TEST_FAILED      = 0x01

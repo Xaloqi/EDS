@@ -122,7 +122,15 @@ SESSION_ORDINAL: Dict[str, int] = {
 
 # Who owns a DID's value (dids[].source, EDS-toolchain#201): generated stub
 # backing store, or the application's own did_read_*/did_write_* functions.
-DID_SOURCES = ("stub", "app")
+# [EDS-toolchain#335] 'fault_record': core/eds_fault_record.c holds the value
+# (the DIDs that 'fault_record.dids' names).
+DID_SOURCES = ("stub", "app", "fault_record")
+
+#: [EDS-toolchain#335] fault_record.dids: key -> data length, the
+#: EDS_FAULT_RECORD_DID_*_LEN of core/eds_fault_record.h. The key is also the
+#: suffix of the read callback eds_fault_record_read_<key>().
+FAULT_RECORD_DIDS = {"class": 1, "pc": 8, "thread": 12, "count": 2, "cause": 4}
+FAULT_RECORD_ON_FATAL = ("reboot", "halt")
 
 # The data categories of ISO 17978-3 (Table 70) a DID's optional `category`
 # may name; the description carries one per DID and --odx turns it into a
@@ -1295,6 +1303,9 @@ def validate_config(cfg: Dict[str, Any]) -> None:
                 "FIX: remove default_value and initialise the value in the "
                 "application's did_read_* implementation."
             )
+        if source == "fault_record" and "default_value" in did:
+            _fatal(f"{pfx}: 'default_value' with 'source: fault_record': the value "
+                   "is the last fault's. FIX: remove default_value.")
 
     # category (optional): one of DID_CATEGORIES.
     for idx, did in enumerate(dids):
@@ -1564,6 +1575,9 @@ def validate_config(cfg: Dict[str, Any]) -> None:
     # ── uds_settings.roe (optional) — SID 0x86 ResponseOnEvent [EDS#828] ──
     _roe(cfg)
 
+    # ── fault_record (optional) — a fatal error becomes a DTC [EDS-toolchain#335] ──
+    _fault_record(cfg, warn=True)
+
     # ── authentication (optional) — SID 0x29 configuration [EDS#52 A4] ──
     _authentication(cfg)
 
@@ -1655,6 +1669,8 @@ def _build_did_list(cfg: Dict[str, Any]) -> List[Dict[str, Any]]:
     in generated wrapper documentation (fix H4).
     """
     result = []
+    fault_record = _fault_record(cfg)
+    fault_record_keys = {v: k for k, v in fault_record["dids"].items()} if fault_record else {}
     for did in cfg.get("dids", []):
         raw_id  = did["id"]
         norm_id = _normalise_hex(raw_id)
@@ -1689,6 +1705,9 @@ def _build_did_list(cfg: Dict[str, Any]) -> List[Dict[str, Any]]:
                 if "default_value" in did else "0U"
             ),
             "app_owned":                  did.get("source", "stub") == "app",
+            # [EDS-toolchain#335] source: fault_record: the suffix of the core
+            # callback eds_fault_record_read_<key>(), else None.
+            "fault_record_key":           fault_record_keys.get(int(raw_id, 16)),
             # [EDS#654] controllable with SID 0x2F; the application implements
             # did_io_control_<name>() (source: app only, checked in validation).
             "io_control":                 bool(did.get("io_control", False)),
@@ -2469,6 +2488,8 @@ def build_dtc_config_context(cfg: Dict[str, Any]) -> Dict[str, Any]:
         "dtc_aging": _dtc_aging(cfg),
         # [EDS#828] build_harness.sh builds 0x86 in with the YAML's settings.
         "roe": _roe(cfg),
+        # [EDS-toolchain#335] build_harness.sh links core/eds_fault_record.c.
+        "fault_record": _fault_record(cfg),
     }
 
 
@@ -3225,6 +3246,169 @@ def _roe_kconfig_lines(roe: Dict[str, Any]) -> List[str]:
     return lines
 
 
+def _fault_record_check(cfg: Dict[str, Any]) -> Tuple[Optional[Dict[str, Any]],
+                                                      List[str], List[str]]:
+    """fault_record [EDS-toolchain#335]: (context or None, problems, warnings).
+
+    YAML (core/eds_fault_record.h, CONFIG_EDS_FAULT_RECORD, Zephyr only):
+      fault_record:
+        dtc: "0xD00100"        # the one fault DTC
+        snapshot_record: 0x20  # its snapshot record that holds the DIDs
+        dids: {class: "0xFD00", pc: "0xFD01", thread: "0xFD02",
+               count: "0xFD03", cause: "0xFD04"}   # class required
+        on_fatal: reboot       # reboot (default) | halt
+
+    The block only names things: the DTC is in 'dtcs', the record in
+    'dtc_snapshots' (and in the DTC's 'snapshots'), each DID in 'dids' with
+    'source: fault_record'. So everything the ECU can report is in the lists
+    that the description, the simulator and the tests are built from, and each
+    DID has its own session and security level.
+
+    Checked here: the DIDs are read-only, distinct and of core's length; the
+    snapshot is 'latest' and has the fault DIDs, class included, before any
+    other. (After an interrupted commit they refuse the read, which ends the
+    capture before it calls an application DID.) A DID with this source that
+    the block does not name is refused, so removing the block cannot leave a
+    DID that answers a fault nobody recorded.
+    """
+    errors: List[str] = []
+    warnings: List[str] = []
+    dids = [d for d in (cfg.get("dids") or []) if isinstance(d, dict)]
+
+    def hex_int(value: Any, pattern: "re.Pattern[str]") -> Optional[int]:
+        return int(value, 16) if isinstance(value, str) and pattern.match(value) else None
+
+    by_id = {hex_int(d.get("id"), _DID_PATTERN): d for d in dids}
+    sourced = {i for i, d in by_id.items() if i is not None and d.get("source") == "fault_record"}
+
+    if "fault_record" not in cfg:
+        if sourced:
+            errors.append(f"DID(s) {', '.join(f'0x{i:04X}' for i in sorted(sourced))} have "
+                          "'source: fault_record', but there is no 'fault_record' block.")
+        return None, errors, warnings
+
+    block = cfg["fault_record"]
+    if not isinstance(block, dict):
+        return None, ["'fault_record' must be a mapping with the keys dtc, snapshot_record, "
+                      "dids and, optionally, on_fatal."], warnings
+    unknown = set(block) - {"dtc", "snapshot_record", "dids", "on_fatal"}
+    if unknown:
+        errors.append(f"fault_record: unknown key(s) {sorted(map(str, unknown))}. "
+                      "Keys: dtc, snapshot_record, dids, on_fatal.")
+
+    on_fatal = block.get("on_fatal", "reboot")
+    if on_fatal not in FAULT_RECORD_ON_FATAL:
+        errors.append(f"fault_record.on_fatal must be 'reboot' or 'halt', got: {on_fatal!r}")
+
+    # ── the DIDs ────────────────────────────────────────────────────────────
+    named: Dict[str, int] = {}
+    raw_dids = block.get("dids")
+    if not isinstance(raw_dids, dict) or "class" not in raw_dids:
+        errors.append("fault_record.dids must be a mapping with at least 'class', e.g. "
+                      "{class: \"0xFD00\", pc: \"0xFD01\", thread: \"0xFD02\", "
+                      "count: \"0xFD03\", cause: \"0xFD04\"}.")
+        raw_dids = {}
+    for key, raw in raw_dids.items():
+        where = f"fault_record.dids.{key}"
+        if key not in FAULT_RECORD_DIDS:
+            errors.append(f"{where}: unknown key. Keys: {', '.join(FAULT_RECORD_DIDS)}.")
+            continue
+        did_id = hex_int(raw, _DID_PATTERN)
+        if did_id is None:
+            errors.append(f"{where} must be a 4-digit hex string such as \"0xFD00\", got: {raw!r}")
+            continue
+        label = f"0x{did_id:04X}"
+        if did_id in named.values():
+            errors.append(f"{where}: DID {label} is already used by another key of "
+                          "fault_record.dids.")
+            continue
+        named[key] = did_id
+        entry = by_id.get(did_id)
+        length = FAULT_RECORD_DIDS[key]
+        if entry is None:
+            errors.append(f"{where}: DID {label} is not declared in 'dids'. Add it with "
+                          f"access: [read], data_length: {length}, source: fault_record.")
+            continue
+        if entry.get("source") != "fault_record":
+            errors.append(f"{where}: DID {label} needs 'source: fault_record' in 'dids'.")
+        if entry.get("access") != ["read"]:
+            errors.append(f"{where}: DID {label} must be read-only (access: [read]), "
+                          f"got: {entry.get('access')!r}")
+        if entry.get("data_length") != length:
+            errors.append(f"{where}: DID {label} needs data_length: {length} "
+                          f"(core/eds_fault_record.h), got: {entry.get('data_length')!r}")
+    stray = sourced - set(named.values())
+    if stray:
+        errors.append(f"DID(s) {', '.join(f'0x{i:04X}' for i in sorted(stray))} have "
+                      "'source: fault_record', but fault_record.dids does not name them.")
+
+    # ── the DTC and its snapshot record ─────────────────────────────────────
+    dtc_code = hex_int(block.get("dtc"), _DTC_PATTERN)
+    dtc = None
+    if dtc_code is None:
+        errors.append("fault_record.dtc must be a 6-digit hex string such as \"0xD00100\", "
+                      f"got: {block.get('dtc')!r}")
+    else:
+        dtc = next((d for d in (cfg.get("dtcs") or []) if isinstance(d, dict)
+                    and hex_int(d.get("code"), _DTC_PATTERN) == dtc_code), None)
+        if dtc is None:
+            errors.append(f"fault_record.dtc: DTC 0x{dtc_code:06X} is not declared in 'dtcs'.")
+
+    raw_rec = block.get("snapshot_record")
+    record = raw_rec if isinstance(raw_rec, int) and not isinstance(raw_rec, bool) \
+        else hex_int(raw_rec, _DTC_RECORD_PATTERN)
+    if record is None or not 0x01 <= record <= 0xFE:
+        errors.append("fault_record.snapshot_record must be the record number (0x01-0xFE) of a "
+                      f"'dtc_snapshots' entry, got: {raw_rec!r}")
+    elif dtc is not None:
+        refs = dtc.get("snapshots") or []
+        snap = next((s for s in (cfg.get("dtc_snapshots") or []) if isinstance(s, dict)
+                     and s.get("name") in refs
+                     and hex_int(s.get("record_number"), _DTC_RECORD_PATTERN) == record), None)
+        if snap is None:
+            errors.append(f"fault_record.snapshot_record: DTC 0x{dtc_code:06X} has no snapshot "
+                          f"with record number 0x{record:02X}. Declare it in 'dtc_snapshots' "
+                          "and name it in the DTC's 'snapshots'.")
+        else:
+            where = f"dtc_snapshots '{snap['name']}'"
+            if snap.get("update") != "latest":
+                errors.append(f"{where} is the fault record's snapshot and needs "
+                              "'update: latest': the DIDs answer the last fault.")
+            ids = [hex_int(d, _DID_PATTERN) for d in (snap.get("dids") or [])]
+            ours = [i in named.values() for i in ids]
+            if "class" in named and named["class"] not in ids:
+                errors.append(f"{where} must hold the class DID 0x{named['class']:04X} "
+                              "(fault_record.dids.class).")
+            if ours != sorted(ours, reverse=True):
+                errors.append(f"{where}: list the fault_record DIDs before any other DID. "
+                              "After an interrupted commit they refuse the read, so that no "
+                              "application DID is called again.")
+            for key, did_id in named.items():
+                if key != "class" and did_id not in ids:
+                    warnings.append(f"fault_record.dids.{key}: DID 0x{did_id:04X} is not in "
+                                    f"{where}, so 0x22 answers it only until the next reboot.")
+    if errors:
+        return None, errors, warnings
+    return {"dtc_code": dtc_code, "snapshot_record": record, "dids": named,
+            "on_fatal": on_fatal}, errors, warnings
+
+
+def fault_record_errors(cfg: Dict[str, Any]) -> List[str]:
+    """Every problem with fault_record [EDS-toolchain#335], for
+    config_parser.py. An empty list means valid."""
+    return _fault_record_check(cfg)[1]
+
+
+def _fault_record(cfg: Dict[str, Any], warn: bool = False) -> Optional[Dict[str, Any]]:
+    """_fault_record_check()'s context; exits on a problem."""
+    context, errors, warnings = _fault_record_check(cfg)
+    if errors:
+        _fatal("VALIDATION: " + "\n       VALIDATION: ".join(errors))
+    for text in warnings if warn else []:
+        _warn(text)
+    return context
+
+
 def dtc_aging_errors(cfg: Dict[str, Any]) -> List[str]:
     """Every problem with dtc_settings / aging_threshold [EDS#827], for
     config_parser.py. An empty list means valid."""
@@ -3577,6 +3761,8 @@ def build_uds_init_context(cfg: Dict[str, Any]) -> Dict[str, Any]:
         "authentication":        _authentication(cfg),
         # [EDS#828] None unless the YAML sets uds_settings.roe (SID 0x86).
         "roe":                   _roe(cfg),
+        # [EDS-toolchain#335] None unless the YAML has a fault_record: block.
+        "fault_record":          _fault_record(cfg),
     }
 
 
@@ -3909,6 +4095,17 @@ def render_and_write(
                    f"(dtc_stored_data), but the {output_name} template in {template_dir} "
                    "does not emit them (it predates EDS#734). Update the toolchain "
                    "templates.")
+
+        # [EDS-toolchain#335] Likewise the fault record: an older did_handlers.c
+        # template would answer its DIDs with zeros, a CPU exception.
+        fault_marker = {"uds_init.c": "eds_fault_record_cfg_t",
+                        "uds_init.h": "uds_generated_fault_record",
+                        "did_handlers.c": "eds_fault_record_read_class",
+                        "dtc_config.h": "GEN_FAULT_RECORD"}.get(output_name)
+        if fault_marker and fault_marker not in rendered and _fault_record(cfg) is not None:
+            _fatal("VALIDATION: the YAML has a fault_record block, but the "
+                   f"{output_name} template in {template_dir} does not know it (it "
+                   "predates EDS-toolchain#335). Update the toolchain templates.")
 
         out_path = output_dir / output_name
         out_path.write_text(rendered, encoding="utf-8")
@@ -5254,6 +5451,13 @@ def main() -> None:
         # [EDS#828] The service and its settings are build options (core/uds_roe.h).
         print("[2/5] ResponseOnEvent (SID 0x86): on. The build needs "
               + ", ".join(_roe_kconfig_lines(roe)) + ".")
+    fault_record = _fault_record(cfg)
+    if fault_record is not None:
+        # [EDS-toolchain#335] The switch depends on a devicetree node.
+        halt = ", CONFIG_EDS_FAULT_RECORD_ON_FATAL_HALT=y" if fault_record["on_fatal"] == "halt" else ""
+        print(f"[2/5] Fault record: DTC 0x{fault_record['dtc_code']:06X}. The build needs "
+              f"CONFIG_EDS_FAULT_RECORD=y{halt} and the devicetree node eds_fault_record "
+              "(boards/<board>/<board>_fault_record.overlay).")
 
     # ── Step 2B: Safety validation (Phase 3) ─────────────────────────────────
     if safety_wrappers:

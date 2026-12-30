@@ -5,7 +5,7 @@
  *
  * ECU       : RobotJointController
  * Version   : 1.0.0
- * Generated : 2026-10-30T11:33:28Z
+ * Generated : 2026-12-30T17:57:46Z
  *
  * PURPOSE: Compile-time constants derived from diagnostics_config.yaml.
  *          Provides all protocol timing parameters, CAN addressing, and
@@ -107,10 +107,10 @@
  * -------------------------------------------------------------------------- */
 
 /** Number of DIDs declared in diagnostics_config.yaml. */
-#define GEN_DID_COUNT             (12U)
+#define GEN_DID_COUNT             (17U)
 
 /** Number of DTCs declared in diagnostics_config.yaml. */
-#define GEN_DTC_COUNT             (5U)
+#define GEN_DTC_COUNT             (6U)
 
 /* --------------------------------------------------------------------------
  * ECU identification (tooling and logging use only)
@@ -121,6 +121,6 @@
 
 #define GEN_ECU_NAME            "RobotJointController"
 #define GEN_ECU_VERSION         "1.0.0"
-#define GEN_GENERATED_TIMESTAMP "2026-12-10T08:53:18Z"
+#define GEN_GENERATED_TIMESTAMP "2026-12-30T17:57:46Z"
 
 #endif /* GENERATED_CONFIG_H */

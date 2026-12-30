@@ -1,6 +1,6 @@
 # Robot Joint Controller Example — Xaloqi EDS
 
-**UDS diagnostics for a robot joint — 12 DIDs · 5 DTCs · 3 routines · Zephyr, `native_sim`**
+**UDS diagnostics for a robot joint — 17 DIDs · 6 DTCs · 4 routines · Zephyr, `native_sim`**
 
 This example is a **robot joint controller ECU**: one servo axis exposing position,
 velocity, torque, motor temperature and a status bitmask over ISO 14229 UDS on CAN, with
@@ -22,7 +22,7 @@ joint, motor or encoder has been validated.
 
 ```
 robot_joint_controller_ecu/
-├── diagnostics_config.yaml      12 DIDs, 5 DTCs, 3 routines
+├── diagnostics_config.yaml      17 DIDs, 6 DTCs, 4 routines
 ├── src/main.c                   application entry point
 ├── src/joint_sim.c              simulated joint behind DIDs 0xA000-0xA004 and 0xF200
 ├── boards/native_sim/           loopback and host-reachable (SocketCAN) variants
@@ -30,7 +30,7 @@ robot_joint_controller_ecu/
 └── generated/                   committed codegen output (nothing edited by hand)
 ```
 
-**DIDs (12)**
+**DIDs (17)**
 
 | DID | Name | Encoding | Source |
 |---|---|---|---|
@@ -46,10 +46,12 @@ robot_joint_controller_ecu/
 | 0xA010 | Axis0PositionOffset | int32 BE, mdeg, read/write | generated store, extended session + security level 1 to write |
 | 0xA011 | Axis0SoftLimitPositive | int32 BE, mdeg, read/write | generated store, +170 000 mdeg at boot |
 | 0xA012 | Axis0SoftLimitNegative | int32 BE, mdeg, read/write | generated store, −170 000 mdeg at boot |
+| 0xFD00–0xFD04 | FatalErrorClass, PcLr, Thread, Count, ResetCause | 1, 8, 12, 2 and 4 bytes | the last fatal error (`source: fault_record`); see [Fault record](#fault-record-a-fatal-error-becomes-a-dtc) |
 
-**DTCs (5):** 0xA00101 motor over-temperature, 0xA00201 drive over-current, 0xA00103
-encoder signal loss, 0xA00301 positive soft limit, 0xA00302 negative soft limit.
-Only 0xA00101 is driven by the simulation. It stores a snapshot and an occurrence counter (EDS#756), its aging
+**DTCs (6):** 0xA00101 motor over-temperature, 0xA00201 drive over-current, 0xA00103
+encoder signal loss, 0xA00301 positive soft limit, 0xA00302 negative soft limit, 0xD00100
+controller restarted after a fatal software error.
+Only 0xA00101 is driven by the simulation; 0xD00100 comes from a real fatal error. 0xA00101 stores a snapshot and an occurrence counter (EDS#756), its aging
 counter (EDS#827) and a stored-data record (EDS#734):
 
 | Record | Holds | `0x19` |
@@ -59,9 +61,24 @@ counter (EDS#827) and a stored-data record (EDS#734):
 | extended data 0x02 | aging counter: operation cycles since the last failure, read live | `19 06 A0 01 01 02` |
 | stored data 0x01 (first) | 0xA003 then 0xA000 at the first failure since the last clear (copied from the snapshot's read) | `19 05 01` |
 
-**Routines (3):** `HomeAxis0` (0xFF00), `ApplyCalibration` (0xFF01),
-`ClearFaultHistory` (0xFF02). These are the generated stubs; extended session and security
-level 1 are required.
+**Routines (4):** `HomeAxis0` (0xFF00), `ApplyCalibration` (0xFF01),
+`ClearFaultHistory` (0xFF02): generated stubs; extended session and security
+level 1 are required. `StartOperationCycle` (0xFF10) is `source: app`, in `src/main.c`.
+
+### Fault record: a fatal error becomes a DTC
+
+`fault_record:` in the YAML (EDS-toolchain#335, `CONFIG_EDS_FAULT_RECORD`). When the firmware hits a Zephyr fatal
+error, `k_sys_fatal_error_handler()` in `src/main.c` keeps the reason, PC, LR and thread in retained RAM and reboots.
+The next boot sets DTC 0xD00100 with snapshot 0x20 (DIDs 0xFD00 to 0xFD04): `19 04 D0 01 00 20`. It ages after three
+operation cycles without a new fault. This is diagnostic information, not a safety mechanism.
+
+`CMakeLists.txt` adds the retained area for native_sim, nucleo_h753zi and frdm_mcxn947. For another board, pass your
+own overlay (integration guide §4b.5). On native_sim the area is the file `fault_record.bin` in the working directory.
+The PC is 0 there; see the guide.
+
+To see it, build with `-DDIAG_BENCH_FAULT_INJECT=ON` (off by default, **not for production**): in the extended session,
+`31 01 FD F0 04` calls `k_panic()` and `31 01 FD F0 03` calls `k_oops()`. `scripts/e2e_fault_record.py` does both and
+reads the DTC back; CI runs it.
 
 ### I/O control: the brake output (0xA020)
 
@@ -269,6 +286,8 @@ python3 tools/codegen.py --config examples/robot_joint_controller_ecu/diagnostic
   security access; 0x2A subscriptions for 0xF200 push frames at the slow, medium and fast
   rate and stop on request. With `-joint_fault_file` the DTC is set at once, its snapshot and
   occurrence counter read back as the description lays them out, and it heals without `0x14`.
+  After an injected `k_panic()` or `k_oops()` and the reboot, 0xD00100 and its snapshot
+  hold the injected class.
   CI compiles the loopback variant and runs the runtime smokes on the SocketCAN variant.
 - **Not verified:** any hardware. No physical joint, motor, encoder or temperature sensor
   has been connected, and no MCU board has run this example. Position, velocity, torque

@@ -40,6 +40,7 @@
 #   0xB0xx  — B0 = "Bus"    : CAN bus and controller health
 #   0xF1xx  — ISO 14229-1 Annex F : ECU identity
 #   0xF2xx  — periodic DIDs for SID 0x2A (0xF200 = Axis 0 position)
+#   0xFDxx  — the last fatal error (fault_record below; system-supplier range)
 #
 # PHYSICAL ENCODING:
 #   Position  : int32 big-endian, LSB = 0.001 degree (millidegrees)
@@ -281,6 +282,91 @@ dids:
         0: ENGAGED
         1: RELEASED
 
+  # ── The last fatal error (fault_record, EDS-toolchain#335) ──────────────────
+  # core/eds_fault_record.c holds the values. PC and LR tell a tester where the
+  # code runs: raise read_security_level, or drop the DID here, in the snapshot
+  # and in fault_record.dids, if your security analysis says so.
+
+  - id:   "0xFD00"
+    name: "FatalErrorClass"
+    source: fault_record
+    category: storedData
+    description: >
+      Zephyr's reason for the fatal error. Values from 16 up are specific to the
+      architecture (zephyr/arch/<arch>/). 0xFF: no fatal error recorded.
+    access:
+      - read
+    min_session: "default"
+    read_security_level:  0
+    write_security_level: 0
+    data_length: 1
+    encoding:
+      type: enum
+      values:
+        0: CPU_EXCEPTION
+        1: SPURIOUS_IRQ
+        2: STACK_CHECK_FAIL
+        3: KERNEL_OOPS
+        4: KERNEL_PANIC
+        255: NONE
+
+  - id:   "0xFD01"
+    name: "FatalErrorPcLr"
+    source: fault_record
+    category: storedData
+    description: >
+      Program counter, then link register, at the fatal error. 0: not available.
+      The firmware's ELF file maps them to a function.
+    access:
+      - read
+    min_session: "default"
+    read_security_level:  0
+    write_security_level: 0
+    data_length: 8
+    encoding:
+      fields:
+        - {name: PC, type: uint32}
+        - {name: LR, type: uint32}
+
+  - id:   "0xFD02"
+    name: "FatalErrorThread"
+    source: fault_record
+    category: storedData
+    description: "Name of the thread, zero-padded to 12 characters; a longer one is cut"
+    access:
+      - read
+    min_session: "default"
+    read_security_level:  0
+    write_security_level: 0
+    data_length: 12
+    encoding: {type: ascii}
+
+  - id:   "0xFD03"
+    name: "FatalErrorCount"
+    source: fault_record
+    category: storedData
+    description: "Fatal errors since the last one was reported, this one included"
+    access:
+      - read
+    min_session: "default"
+    read_security_level:  0
+    write_security_level: 0
+    data_length: 2
+    encoding: {type: uint16}
+
+  - id:   "0xFD04"
+    name: "FatalErrorResetCause"
+    source: fault_record
+    category: storedData
+    description: "Reset cause at the boot that reported it: Zephyr hwinfo RESET_* flags, 0 unknown"
+    access:
+      - read
+    min_session: "default"
+    read_security_level:  0
+    write_security_level: 0
+    data_length: 4
+    encoding: {type: uint32}
+
 # =============================================================================
 # DTC records — snapshot (0x19 0x03/0x04), extended data (0x19 0x06) and
 # stored data (0x19 0x05)
@@ -291,6 +377,7 @@ dids:
 #
 #   joint (0x01, latest) motor temperature and position at the most recent
 #                        failure (5 bytes)
+#   fatal (0x20, latest) 0xD00100 only: the last fatal error (27 bytes)
 #   0x01  occurrence counter: testFailed 0->1 since the last clear (1 byte)
 #   0x02  aging counter (EDS#827): operation cycles since the DTC last failed,
 #         read live (1 byte, no pool byte); at 3 confirmedDTC clears
@@ -310,6 +397,11 @@ dtc_snapshots:
     update: latest
     dids: ["0xA003", "0xA000"]
 
+  - name: fatal
+    record_number: "0x20"
+    update: latest
+    dids: ["0xFD00", "0xFD01", "0xFD02", "0xFD03", "0xFD04"]
+
 dtc_extended_data:
   - record_number: "0x01"
     content: occurrence_counter
@@ -320,6 +412,22 @@ dtc_stored_data:
   - record_number: "0x01"
     update: first
     dids: ["0xA003", "0xA000"]
+
+# =============================================================================
+# Fault record [EDS#870, EDS-toolchain#335]
+#
+# A Zephyr fatal error (CPU exception, stack check, k_oops(), k_panic()) is kept
+# in retained RAM over the reboot; the next boot sets DTC 0xD00100 with the
+# snapshot above. Diagnostic information, not a safety mechanism. Needs
+# CONFIG_EDS_FAULT_RECORD=y (prj.conf) and the board's *_fault_record.overlay
+# (CMakeLists.txt adds it). docs/INTEGRATION_GUIDE.md 4b.5.
+# =============================================================================
+
+fault_record:
+  dtc: "0xD00100"
+  snapshot_record: "0x20"
+  dids: {class: "0xFD00", pc: "0xFD01", thread: "0xFD02", count: "0xFD03", cause: "0xFD04"}
+  on_fatal: reboot
 
 # =============================================================================
 # Operation cycles and aging [EDS#827]
@@ -389,6 +497,13 @@ dtcs:
   - code:        "0xA00302"
     description: "Axis 0 negative soft limit exceeded"
     severity:    "check_at_next_halt"
+
+  - code:        "0xD00100"
+    description: "Controller restarted after a fatal software error"
+    severity:    "check_at_next_halt"
+    snapshots:   [fatal]
+    extended_data: ["0x01", "0x02"]
+    aging_threshold: 3
 
 # =============================================================================
 # Routines

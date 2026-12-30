@@ -4,7 +4,7 @@
 #
 # ECU       : RobotJointController
 # Version   : 1.0.0
-# Generated : 2026-12-27T14:58:39Z
+# Generated : 2026-12-30T17:57:46Z
 #
 # PURPOSE: Integration tests running against REAL COMPILED FIRMWARE.
 #
@@ -223,6 +223,71 @@ DID_CATALOGUE = [
         "id_hi":        160,
         "id_lo":        32,
     },
+    {
+        "id":           64768,
+        "id_hex":       "0xFD00",
+        "name":         "FatalErrorClass",
+        "data_length":  1,
+        "access_read":  True,
+        "access_write": False,
+        "min_session":  1,
+        "read_sec":     0,
+        "write_sec":    0,
+        "id_hi":        253,
+        "id_lo":        0,
+    },
+    {
+        "id":           64769,
+        "id_hex":       "0xFD01",
+        "name":         "FatalErrorPcLr",
+        "data_length":  8,
+        "access_read":  True,
+        "access_write": False,
+        "min_session":  1,
+        "read_sec":     0,
+        "write_sec":    0,
+        "id_hi":        253,
+        "id_lo":        1,
+    },
+    {
+        "id":           64770,
+        "id_hex":       "0xFD02",
+        "name":         "FatalErrorThread",
+        "data_length":  12,
+        "access_read":  True,
+        "access_write": False,
+        "min_session":  1,
+        "read_sec":     0,
+        "write_sec":    0,
+        "id_hi":        253,
+        "id_lo":        2,
+    },
+    {
+        "id":           64771,
+        "id_hex":       "0xFD03",
+        "name":         "FatalErrorCount",
+        "data_length":  2,
+        "access_read":  True,
+        "access_write": False,
+        "min_session":  1,
+        "read_sec":     0,
+        "write_sec":    0,
+        "id_hi":        253,
+        "id_lo":        3,
+    },
+    {
+        "id":           64772,
+        "id_hex":       "0xFD04",
+        "name":         "FatalErrorResetCause",
+        "data_length":  4,
+        "access_read":  True,
+        "access_write": False,
+        "min_session":  1,
+        "read_sec":     0,
+        "write_sec":    0,
+        "id_hi":        253,
+        "id_lo":        4,
+    },
 ]
 
 DTC_CATALOGUE = [
@@ -231,6 +296,7 @@ DTC_CATALOGUE = [
     {"code": 10486019, "code_hex": "0xA00103", "description": "Axis 0 encoder signal loss (no valid position update > 50 ms)"},
     {"code": 10486529, "code_hex": "0xA00301", "description": "Axis 0 positive soft limit exceeded"},
     {"code": 10486530, "code_hex": "0xA00302", "description": "Axis 0 negative soft limit exceeded"},
+    {"code": 13631744, "code_hex": "0xD00100", "description": "Controller restarted after a fatal software error"},
 ]
 
 
@@ -949,6 +1015,126 @@ class TestFirmwareReadDID:
         ), f"Unexpected NRC 0x{pdu[2]:02X}"
 
 
+    def test_read_fatalerrorclass_happy_path(
+        self, firmware_bus: FirmwareIsoTpTransport
+    ) -> None:
+        """
+        DID 0xFD00 (FatalErrorClass) — firmware read happy path.
+        Expected: RSID=0x62 DID=0xFD0x00 + 1 data byte(s)
+        Verifies: did_safe_read_fatalerrorclass() safety wrapper + C handler
+        """
+        _setup_for_did(firmware_bus, DID_CATALOGUE[12])
+        pdu = firmware_bus.request(bytes([SID_READ_DATA_BY_ID, 253, 0]))
+        assert pdu is not None, "No response from firmware for DID 0xFD00"
+        assert pdu[0] == (SID_READ_DATA_BY_ID + POSITIVE_RESPONSE_OFFSET), (
+            f"Expected positive response, got: {pdu.hex(' ')}"
+        )
+        assert pdu[1] == 253, f"DID hi byte echo wrong: 0x{pdu[1]:02X}"
+        assert pdu[2] == 0, f"DID lo byte echo wrong: 0x{pdu[2]:02X}"
+        expected_len = 3 + 1
+        assert len(pdu) == expected_len, (
+            f"Firmware DID 0xFD00 length: expected {expected_len} "
+            f"(RSID=1 + DID=2 + data=1), got {len(pdu)}"
+        )
+
+
+
+    def test_read_fatalerrorpclr_happy_path(
+        self, firmware_bus: FirmwareIsoTpTransport
+    ) -> None:
+        """
+        DID 0xFD01 (FatalErrorPcLr) — firmware read happy path.
+        Expected: RSID=0x62 DID=0xFD0x01 + 8 data byte(s)
+        Verifies: did_safe_read_fatalerrorpclr() safety wrapper + C handler
+        """
+        _setup_for_did(firmware_bus, DID_CATALOGUE[13])
+        pdu = firmware_bus.request(bytes([SID_READ_DATA_BY_ID, 253, 1]))
+        assert pdu is not None, "No response from firmware for DID 0xFD01"
+        assert pdu[0] == (SID_READ_DATA_BY_ID + POSITIVE_RESPONSE_OFFSET), (
+            f"Expected positive response, got: {pdu.hex(' ')}"
+        )
+        assert pdu[1] == 253, f"DID hi byte echo wrong: 0x{pdu[1]:02X}"
+        assert pdu[2] == 1, f"DID lo byte echo wrong: 0x{pdu[2]:02X}"
+        expected_len = 3 + 8
+        assert len(pdu) == expected_len, (
+            f"Firmware DID 0xFD01 length: expected {expected_len} "
+            f"(RSID=1 + DID=2 + data=8), got {len(pdu)}"
+        )
+
+
+
+    def test_read_fatalerrorthread_happy_path(
+        self, firmware_bus: FirmwareIsoTpTransport
+    ) -> None:
+        """
+        DID 0xFD02 (FatalErrorThread) — firmware read happy path.
+        Expected: RSID=0x62 DID=0xFD0x02 + 12 data byte(s)
+        Verifies: did_safe_read_fatalerrorthread() safety wrapper + C handler
+        """
+        _setup_for_did(firmware_bus, DID_CATALOGUE[14])
+        pdu = firmware_bus.request(bytes([SID_READ_DATA_BY_ID, 253, 2]))
+        assert pdu is not None, "No response from firmware for DID 0xFD02"
+        assert pdu[0] == (SID_READ_DATA_BY_ID + POSITIVE_RESPONSE_OFFSET), (
+            f"Expected positive response, got: {pdu.hex(' ')}"
+        )
+        assert pdu[1] == 253, f"DID hi byte echo wrong: 0x{pdu[1]:02X}"
+        assert pdu[2] == 2, f"DID lo byte echo wrong: 0x{pdu[2]:02X}"
+        expected_len = 3 + 12
+        assert len(pdu) == expected_len, (
+            f"Firmware DID 0xFD02 length: expected {expected_len} "
+            f"(RSID=1 + DID=2 + data=12), got {len(pdu)}"
+        )
+
+
+
+    def test_read_fatalerrorcount_happy_path(
+        self, firmware_bus: FirmwareIsoTpTransport
+    ) -> None:
+        """
+        DID 0xFD03 (FatalErrorCount) — firmware read happy path.
+        Expected: RSID=0x62 DID=0xFD0x03 + 2 data byte(s)
+        Verifies: did_safe_read_fatalerrorcount() safety wrapper + C handler
+        """
+        _setup_for_did(firmware_bus, DID_CATALOGUE[15])
+        pdu = firmware_bus.request(bytes([SID_READ_DATA_BY_ID, 253, 3]))
+        assert pdu is not None, "No response from firmware for DID 0xFD03"
+        assert pdu[0] == (SID_READ_DATA_BY_ID + POSITIVE_RESPONSE_OFFSET), (
+            f"Expected positive response, got: {pdu.hex(' ')}"
+        )
+        assert pdu[1] == 253, f"DID hi byte echo wrong: 0x{pdu[1]:02X}"
+        assert pdu[2] == 3, f"DID lo byte echo wrong: 0x{pdu[2]:02X}"
+        expected_len = 3 + 2
+        assert len(pdu) == expected_len, (
+            f"Firmware DID 0xFD03 length: expected {expected_len} "
+            f"(RSID=1 + DID=2 + data=2), got {len(pdu)}"
+        )
+
+
+
+    def test_read_fatalerrorresetcause_happy_path(
+        self, firmware_bus: FirmwareIsoTpTransport
+    ) -> None:
+        """
+        DID 0xFD04 (FatalErrorResetCause) — firmware read happy path.
+        Expected: RSID=0x62 DID=0xFD0x04 + 4 data byte(s)
+        Verifies: did_safe_read_fatalerrorresetcause() safety wrapper + C handler
+        """
+        _setup_for_did(firmware_bus, DID_CATALOGUE[16])
+        pdu = firmware_bus.request(bytes([SID_READ_DATA_BY_ID, 253, 4]))
+        assert pdu is not None, "No response from firmware for DID 0xFD04"
+        assert pdu[0] == (SID_READ_DATA_BY_ID + POSITIVE_RESPONSE_OFFSET), (
+            f"Expected positive response, got: {pdu.hex(' ')}"
+        )
+        assert pdu[1] == 253, f"DID hi byte echo wrong: 0x{pdu[1]:02X}"
+        assert pdu[2] == 4, f"DID lo byte echo wrong: 0x{pdu[2]:02X}"
+        expected_len = 3 + 4
+        assert len(pdu) == expected_len, (
+            f"Firmware DID 0xFD04 length: expected {expected_len} "
+            f"(RSID=1 + DID=2 + data=4), got {len(pdu)}"
+        )
+
+
+
     def test_unknown_did_firmware_nrc_31(
         self, firmware_bus: FirmwareIsoTpTransport
     ) -> None:
@@ -1187,6 +1373,40 @@ class TestFirmwareIsoTp:
             f"Multi-frame reassembly error for DID 0xF18C: "
             f"expected {expected_len} bytes, got {len(pdu)}"
         )
+    def test_multiframe_fatalerrorpclr_response(
+        self, firmware_bus: FirmwareIsoTpTransport
+    ) -> None:
+        """
+        DID 0xFD01 (FatalErrorPcLr) data_length=8B → 11B PDU.
+        11 bytes > 7 → triggers FF+CF multi-frame from C isotp.c.
+        Verifies isotp.c segments correctly and FirmwareIsoTpTransport reassembles.
+        """
+        _setup_for_did(firmware_bus, DID_CATALOGUE[13])
+        pdu = firmware_bus.request(bytes([SID_READ_DATA_BY_ID, 253, 1]))
+        assert pdu is not None, f"No response for multi-frame DID 0xFD01"
+        assert pdu[0] == (SID_READ_DATA_BY_ID + POSITIVE_RESPONSE_OFFSET)
+        expected_len = 3 + 8
+        assert len(pdu) == expected_len, (
+            f"Multi-frame reassembly error for DID 0xFD01: "
+            f"expected {expected_len} bytes, got {len(pdu)}"
+        )
+    def test_multiframe_fatalerrorthread_response(
+        self, firmware_bus: FirmwareIsoTpTransport
+    ) -> None:
+        """
+        DID 0xFD02 (FatalErrorThread) data_length=12B → 15B PDU.
+        15 bytes > 7 → triggers FF+CF multi-frame from C isotp.c.
+        Verifies isotp.c segments correctly and FirmwareIsoTpTransport reassembles.
+        """
+        _setup_for_did(firmware_bus, DID_CATALOGUE[14])
+        pdu = firmware_bus.request(bytes([SID_READ_DATA_BY_ID, 253, 2]))
+        assert pdu is not None, f"No response for multi-frame DID 0xFD02"
+        assert pdu[0] == (SID_READ_DATA_BY_ID + POSITIVE_RESPONSE_OFFSET)
+        expected_len = 3 + 12
+        assert len(pdu) == expected_len, (
+            f"Multi-frame reassembly error for DID 0xFD02: "
+            f"expected {expected_len} bytes, got {len(pdu)}"
+        )
 
     def test_single_frame_tester_present(
         self, firmware_bus: FirmwareIsoTpTransport
@@ -1304,7 +1524,7 @@ class TestFirmwareEcuReset:
 class TestFirmwareDtcInformation:
     """
     SID 0x19 — validates DTC database from config/dtc_database.c.
-    Verifies all 5 configured DTCs are registered in firmware.
+    Verifies all 6 configured DTCs are registered in firmware.
     """
 
     def test_report_dtc_count_firmware(
@@ -1581,6 +1801,53 @@ class TestFirmwareDtcInformation:
                 count = struct.unpack(">H", pdu_count[4:6])[0]
                 assert count >= 5, (
                     f"DTC count {count}: DTC 0xA00302 may not be registered in firmware"
+                )
+    def test_dtc_d00100_registered(
+        self, firmware_bus: FirmwareIsoTpTransport
+    ) -> None:
+        """
+        DTC 0xD00100 (Controller restarted after a fatal software error) must be registered in firmware.
+
+        ISO 14229-1 §11.3: sub 0x01 (reportNumberOfDTCByStatusMask) reports the
+        total count of registered DTCs matching the mask. With mask 0x00 (special
+        case — returns ALL registered DTCs regardless of status), we can verify
+        0xD00100 is in the database even when no fault is currently active.
+
+        Tests config/dtc_database.c registration against YAML configuration.
+        """
+        # Sub 0x01 with mask 0x00: ISO 14229-1 special case returns count of ALL DTCs
+        # Sub 0x04 reportDTCSnapshotRecordByDTCNumber can also confirm registration
+        # Most reliable: sub 0x02 with mask=0x00 returns all DTCs in DB
+        pdu = firmware_bus.request(bytes([SID_READ_DTC_INFO, 0x02, 0x00]))
+        if pdu is None:
+            pytest.skip("No response to ReadDTCInfo sub02 mask=0x00")
+        if pdu[0] == SID_NEGATIVE_RESPONSE:
+            # Firmware may not support mask=0x00 (returns all); try sub01 count check
+            pdu_count = firmware_bus.request(bytes([SID_READ_DTC_INFO, 0x01, 0xFF]))
+            if pdu_count is not None and pdu_count[0] == (SID_READ_DTC_INFO + POSITIVE_RESPONSE_OFFSET):
+                import struct
+                count = struct.unpack(">H", pdu_count[4:6])[0]
+                assert count >= 6, (
+                    f"Firmware DTC count {count} < expected 6 "
+                    f"(DTC 0xD00100 may not be registered)"
+                )
+            return
+        body = pdu[3:]
+        if len(body) > 0 and len(body) % 4 == 0:
+            registered = {(body[i]<<16)|(body[i+1]<<8)|body[i+2] for i in range(0, len(body), 4)}
+            assert 13631744 in registered, (
+                f"DTC 0xD00100 not found in firmware DTC database. "
+                f"Registered codes: {[hex(c) for c in sorted(registered)]}"
+            )
+        else:
+            # mask=0x00 returned empty — all DTCs have status 0x00 (no faults)
+            # Use sub01 to confirm count includes this DTC
+            pdu_count = firmware_bus.request(bytes([SID_READ_DTC_INFO, 0x01, 0xFF]))
+            if pdu_count is not None and pdu_count[0] == (SID_READ_DTC_INFO + POSITIVE_RESPONSE_OFFSET):
+                import struct
+                count = struct.unpack(">H", pdu_count[4:6])[0]
+                assert count >= 6, (
+                    f"DTC count {count}: DTC 0xD00100 may not be registered in firmware"
                 )
 
 # =============================================================================

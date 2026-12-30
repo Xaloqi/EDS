@@ -5,7 +5,7 @@
  *
  * ECU       : RobotArmJoint3
  * Version   : 1.0.0
- * Generated : 2026-12-28T16:41:27Z
+ * Generated : 2026-12-30T17:57:48Z
  *
  * PURPOSE: Generated UDS stack initialisation. Wires all sub-modules together
  *          using timing constants and database entries derived from YAML.
@@ -111,14 +111,14 @@ static bool s_initialized = false;
  * byte + data per record). tools/codegen.py checked the record-number
  * ranges, per-DTC limits and response sizes; dtc_data_store_set_layout()
  * checks them again at boot. The pools themselves are Kconfig-sized: */
-#if (EDS_DTC_SNAPSHOT_POOL_BYTES < 6)
-#error "diagnostics_config.yaml: set CONFIG_EDS_DTC_SNAPSHOT_POOL_BYTES to at least 6 (EDS#388)"
+#if (EDS_DTC_SNAPSHOT_POOL_BYTES < 34)
+#error "diagnostics_config.yaml: set CONFIG_EDS_DTC_SNAPSHOT_POOL_BYTES to at least 34 (EDS#388)"
 #endif
-#if (EDS_DTC_EXTDATA_POOL_BYTES < 2)
-#error "diagnostics_config.yaml: set CONFIG_EDS_DTC_EXTDATA_POOL_BYTES to at least 2 (EDS#388)"
+#if (EDS_DTC_EXTDATA_POOL_BYTES < 4)
+#error "diagnostics_config.yaml: set CONFIG_EDS_DTC_EXTDATA_POOL_BYTES to at least 4 (EDS#388)"
 #endif
-#if (EDS_DTC_CAPTURE_MAX_BYTES < 10)
-#error "diagnostics_config.yaml: set CONFIG_EDS_DTC_CAPTURE_MAX_BYTES to at least 10 (EDS#388)"
+#if (EDS_DTC_CAPTURE_MAX_BYTES < 27)
+#error "diagnostics_config.yaml: set CONFIG_EDS_DTC_CAPTURE_MAX_BYTES to at least 27 (EDS#388)"
 #endif
 #if (EDS_DTC_STORED_DATA_POOL_BYTES < 6)
 #error "diagnostics_config.yaml: set CONFIG_EDS_DTC_STORED_DATA_POOL_BYTES to at least 6 (EDS#734)"
@@ -126,16 +126,20 @@ static bool s_initialized = false;
 
 /* Snapshot DIDs, one array per dtc_snapshots entry, in record order. */
 static const uint16_t s_dtc_snap_dids_joint[2] = { 0xA003U, 0xA000U };
+static const uint16_t s_dtc_snap_dids_fatal[5] = { 0xFD00U, 0xFD01U, 0xFD02U, 0xFD03U, 0xFD04U };
 
 /* { DTC, record number, update rule, DID count, DIDs, pool offset, data bytes } */
-static const dtc_snapshot_layout_t s_dtc_snapshot_layout[1] = {
+static const dtc_snapshot_layout_t s_dtc_snapshot_layout[2] = {
     { (uint32_t)0xA00101UL, (uint8_t)0x01U, DTC_SNAPSHOT_UPDATE_LATEST, (uint8_t)2U, s_dtc_snap_dids_joint, (uint16_t)0U, (uint16_t)5U },
+    { (uint32_t)0xD00100UL, (uint8_t)0x20U, DTC_SNAPSHOT_UPDATE_LATEST, (uint8_t)5U, s_dtc_snap_dids_fatal, (uint16_t)6U, (uint16_t)27U },
 };
 
 /* { DTC, record number, content, pool offset, data bytes } */
-static const dtc_extdata_layout_t s_dtc_extdata_layout[2] = {
+static const dtc_extdata_layout_t s_dtc_extdata_layout[4] = {
     { (uint32_t)0xA00101UL, (uint8_t)0x01U, DTC_EXTDATA_OCCURRENCE_COUNTER, (uint16_t)0U, (uint16_t)1U },
     { (uint32_t)0xA00101UL, (uint8_t)0x02U, DTC_EXTDATA_AGING_COUNTER, (uint16_t)0U, (uint16_t)1U },
+    { (uint32_t)0xD00100UL, (uint8_t)0x01U, DTC_EXTDATA_OCCURRENCE_COUNTER, (uint16_t)2U, (uint16_t)1U },
+    { (uint32_t)0xD00100UL, (uint8_t)0x02U, DTC_EXTDATA_AGING_COUNTER, (uint16_t)0U, (uint16_t)1U },
 };
 
 /* [Xaloqi/EDS#734] Stored-data DIDs (0x19 0x05), one array per
@@ -149,10 +153,10 @@ static const dtc_stored_data_layout_t s_dtc_stored_data_layout[1] = {
 
 static const dtc_data_store_layout_t s_dtc_data_layout = {
     .snapshots         = s_dtc_snapshot_layout,
-    .snapshot_count    = (uint16_t)1U,
+    .snapshot_count    = (uint16_t)2U,
     .snapshots_persist = true,
     .extdata           = s_dtc_extdata_layout,
-    .extdata_count     = (uint16_t)2U,
+    .extdata_count     = (uint16_t)4U,
     .extdata_persist   = true,
     .stored_data         = s_dtc_stored_data_layout,
     .stored_data_count   = (uint16_t)1U,
@@ -195,6 +199,28 @@ static const dtc_data_store_layout_t s_dtc_data_layout = {
 #error "diagnostics_config.yaml: uds_settings.roe needs EDS_EXEC_EVENT_TTL_MS 50 (Zephyr: CONFIG_EDS_EXEC_EVENT_TTL_MS=50) (EDS#828)"
 #endif
 #endif
+/* ── [Xaloqi/EDS-toolchain#335] Fault record (YAML fault_record) ─────────────
+ *
+ * A fatal error becomes DTC 0xD00100 at the next boot (core/eds_fault_record.h).
+ * The switch, the retained area and what happens after the fault are build
+ * options (Zephyr only), so check them here: */
+#if !defined(CONFIG_EDS_FAULT_RECORD)
+#error "diagnostics_config.yaml has fault_record: set CONFIG_EDS_FAULT_RECORD=y and add the devicetree node eds_fault_record, boards/<board>/<board>_fault_record.overlay (Xaloqi/EDS docs/INTEGRATION_GUIDE.md 4b.5)"
+#endif
+#if defined(CONFIG_EDS_FAULT_RECORD_ON_FATAL_HALT)
+#error "diagnostics_config.yaml: fault_record.on_fatal is reboot, but CONFIG_EDS_FAULT_RECORD_ON_FATAL_HALT=y"
+#endif
+
+static const eds_fault_record_cfg_t s_fault_record = {
+    .dtc_code        = (uint32_t)0xD00100UL,
+    .snapshot_record = (uint8_t)0x20U,
+    .did_class       = (uint16_t)0xFD00U,
+    .did_pc          = (uint16_t)0xFD01U,
+    .did_thread      = (uint16_t)0xFD02U,
+    .did_count       = (uint16_t)0xFD03U,
+    .did_cause       = (uint16_t)0xFD04U,
+};
+
 
 /* =============================================================================
  * Public API
@@ -395,6 +421,15 @@ uds_status_t uds_generated_init(
             return status;
         }
 
+        status = dtc_database_register(
+            (uint32_t)13631744UL,
+            (uint8_t)0x41U,
+            "Controller restarted after a fatal software error"
+        );
+        if (status != UDS_STATUS_OK) {
+            return status;
+        }
+
     }
 
     /* ── Step 5.3: DTC aging thresholds [Xaloqi/EDS#827] ─────────────────────
@@ -405,6 +440,10 @@ uds_status_t uds_generated_init(
      * Thresholds in operation cycles, from aging_threshold in the YAML.
      */
     status = dtc_database_set_aging_threshold((uint32_t)0xA00101UL, (uint8_t)3U);
+    if (status != UDS_STATUS_OK) {
+        return status;
+    }
+    status = dtc_database_set_aging_threshold((uint32_t)0xD00100UL, (uint8_t)3U);
     if (status != UDS_STATUS_OK) {
         return status;
     }
@@ -765,5 +804,13 @@ isotp_ctx_t *uds_generated_get_isotp(void)
     return &s_isotp_ctx;
 }
 #endif /* EDS_DOIP_ONLY_BUILD */
+
+/**
+ * @brief Return the fault record's configuration (EDS-toolchain#335).
+ */
+const eds_fault_record_cfg_t *uds_generated_fault_record(void)
+{
+    return &s_fault_record;
+}
 
 /* End of uds_init.c */

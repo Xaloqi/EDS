@@ -5,6 +5,21 @@ cmake_minimum_required(VERSION 3.20.0)
 # workspace has. Must precede find_package(Zephyr).
 include(${CMAKE_CURRENT_SOURCE_DIR}/../../cmake/eds_zephyr_module.cmake)
 
+# [EDS#870] The fault record's retained area, for the boards that EDS has one for.
+# Another board: pass your own overlay with -DEXTRA_DTC_OVERLAY_FILE=
+# (docs/INTEGRATION_GUIDE.md 4b.5). BOARD is not a CMake variable yet when it
+# comes from the environment.
+set(_robot_board "${BOARD}")
+if(NOT _robot_board)
+    set(_robot_board "$ENV{BOARD}")
+endif()
+string(REGEX REPLACE "[/@].*$" "" _robot_board "${_robot_board}")
+set(_robot_fr_overlay
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../boards/${_robot_board}/${_robot_board}_fault_record.overlay")
+if(_robot_board AND EXISTS "${_robot_fr_overlay}")
+    list(APPEND EXTRA_DTC_OVERLAY_FILE "${_robot_fr_overlay}")
+endif()
+
 find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
 
 project(robot_joint_controller_ecu
@@ -151,6 +166,16 @@ option(DIAG_BENCH_PERMANENT_DTC "Bench only: mark the over-temperature DTC perma
 if(DIAG_BENCH_PERMANENT_DTC)
     target_sources(app PRIVATE ${DIAG_ROOT}/platform/zephyr/bench_permanent_dtc.c)
     target_compile_definitions(app PRIVATE DIAG_BENCH_PERMANENT_DTC=1)
+endif()
+
+# [EDS#870] Bench only: UDS routine 0xFDF0 raises a real fatal error, so that a
+# tester can see the fault record end to end (scripts/e2e_fault_record.py).
+# Off by default, never in a release image (scripts/verify_no_test_hooks.py).
+option(DIAG_BENCH_FAULT_INJECT "Bench only: routine 0xFDF0 raises a fatal error" OFF)
+if(DIAG_BENCH_FAULT_INJECT)
+    target_sources(app PRIVATE ${DIAG_ROOT}/examples/common/bench/bench_fault_inject.c)
+    target_include_directories(app PRIVATE ${DIAG_ROOT}/examples/common/bench)
+    target_compile_definitions(app PRIVATE DIAG_BENCH_FAULT_INJECT=1)
 endif()
 
 # [EDS#640] The append-only backend (#304) instead of NVS, on the same partition:

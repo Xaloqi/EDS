@@ -308,6 +308,18 @@ if grep -q '^#define GEN_ROE_ENABLED  *1$' "${EXAMPLE_GENERATED}/dtc_config.h"; 
              "${EXAMPLE_GENERATED}/dtc_config.h")
 fi
 
+# [EDS-toolchain#335] fault_record: the generated did_handlers.c calls the read
+# callbacks of core/eds_fault_record.c; harness_fault_record.c is its platform
+# part (no retained area: the DIDs answer "no fault").
+if grep -q '^#define GEN_FAULT_RECORD  *1$' "${EXAMPLE_GENERATED}/dtc_config.h"; then
+    if [[ ! -f "$ROOT/harness/harness_fault_record.c" ]]; then
+        echo "ERROR: ${EXAMPLE} uses fault_record, which this harness/ predates (no harness_fault_record.c)." >&2
+        echo "Extract the Professional ZIP of the same EDS version (INSTALL.md Step 2)." >&2
+        exit 1
+    fi
+    STACK_SRCS+=("$ROOT/core/eds_fault_record.c" "$ROOT/harness/harness_fault_record.c")
+fi
+
 if [[ $FAST_MODE -eq 0 ]]; then
     CFLAGS+=("-Wpedantic")
 fi

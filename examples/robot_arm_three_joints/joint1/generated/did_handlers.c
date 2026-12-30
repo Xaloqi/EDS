@@ -5,7 +5,7 @@
  *
  * ECU       : RobotArmJoint1
  * Version   : 1.0.0
- * Generated : 2026-12-12T21:00:16Z
+ * Generated : 2026-12-30T17:57:48Z
  *
  * PURPOSE: DID read/write handler stubs and static DID registration table.
  *          Each handler returns deterministic stub data (zeros) until the
@@ -36,6 +36,7 @@
 #include "did_database.h"
 #include "uds_types.h"
 #include "generated_config.h"
+#include "eds_fault_record.h"   /* [EDS-toolchain#335] source: fault_record */
 
 #include <string.h>
 #include <stddef.h>
@@ -302,6 +303,91 @@ uds_status_t did_read_axis0softlimitnegative(
     *out_len = (uint16_t)4U;
 
     return UDS_STATUS_OK;
+}
+
+/**
+ * @brief Read handler for DID 0xFD00 — FatalErrorClass (source: fault_record).
+ *
+ * The value is the last committed fatal error's (core/eds_fault_record.h).
+ *
+ * MIN SESSION  : UDS_SESSION_DEFAULT
+ * SEC LEVEL    : 0
+ * DATA LENGTH  : 1 byte(s)
+ */
+uds_status_t did_read_fatalerrorclass(
+    uint8_t  *buf,
+    uint16_t  buf_len,
+    uint16_t *out_len)
+{
+    return eds_fault_record_read_class(buf, buf_len, out_len);
+}
+
+/**
+ * @brief Read handler for DID 0xFD01 — FatalErrorPcLr (source: fault_record).
+ *
+ * The value is the last committed fatal error's (core/eds_fault_record.h).
+ *
+ * MIN SESSION  : UDS_SESSION_DEFAULT
+ * SEC LEVEL    : 0
+ * DATA LENGTH  : 8 byte(s)
+ */
+uds_status_t did_read_fatalerrorpclr(
+    uint8_t  *buf,
+    uint16_t  buf_len,
+    uint16_t *out_len)
+{
+    return eds_fault_record_read_pc(buf, buf_len, out_len);
+}
+
+/**
+ * @brief Read handler for DID 0xFD02 — FatalErrorThread (source: fault_record).
+ *
+ * The value is the last committed fatal error's (core/eds_fault_record.h).
+ *
+ * MIN SESSION  : UDS_SESSION_DEFAULT
+ * SEC LEVEL    : 0
+ * DATA LENGTH  : 12 byte(s)
+ */
+uds_status_t did_read_fatalerrorthread(
+    uint8_t  *buf,
+    uint16_t  buf_len,
+    uint16_t *out_len)
+{
+    return eds_fault_record_read_thread(buf, buf_len, out_len);
+}
+
+/**
+ * @brief Read handler for DID 0xFD03 — FatalErrorCount (source: fault_record).
+ *
+ * The value is the last committed fatal error's (core/eds_fault_record.h).
+ *
+ * MIN SESSION  : UDS_SESSION_DEFAULT
+ * SEC LEVEL    : 0
+ * DATA LENGTH  : 2 byte(s)
+ */
+uds_status_t did_read_fatalerrorcount(
+    uint8_t  *buf,
+    uint16_t  buf_len,
+    uint16_t *out_len)
+{
+    return eds_fault_record_read_count(buf, buf_len, out_len);
+}
+
+/**
+ * @brief Read handler for DID 0xFD04 — FatalErrorResetCause (source: fault_record).
+ *
+ * The value is the last committed fatal error's (core/eds_fault_record.h).
+ *
+ * MIN SESSION  : UDS_SESSION_DEFAULT
+ * SEC LEVEL    : 0
+ * DATA LENGTH  : 4 byte(s)
+ */
+uds_status_t did_read_fatalerrorresetcause(
+    uint8_t  *buf,
+    uint16_t  buf_len,
+    uint16_t *out_len)
+{
+    return eds_fault_record_read_cause(buf, buf_len, out_len);
 }
 
 
@@ -614,6 +700,76 @@ static const did_entry_t s_generated_did_table[GEN_DID_HANDLER_COUNT] = {
         /* [EDS#654] SID 0x2F; EDS also calls it with 0x00 when control must end. */
         .io_control_cb      = did_io_control_axis0brakeoutput,
         .description        = "Axis0BrakeOutput"
+    },
+    /* ── DID 0xFD00 — FatalErrorClass ─────────────────────────────────────────── */
+    {
+        .did_id             = (uint16_t)64768U,
+        .access_flags       = (uint8_t)(
+                                  DID_ACCESS_READ
+                              ),
+        .min_session        = (uint8_t)UDS_SESSION_DEFAULT,
+        .read_access_level  = (uint8_t)0U,
+        .write_access_level = (uint8_t)0U,
+        .data_length        = (uint16_t)1U,
+        .read_cb            = did_read_fatalerrorclass,
+        .write_cb           = NULL,
+        .description        = "FatalErrorClass"
+    },
+    /* ── DID 0xFD01 — FatalErrorPcLr ─────────────────────────────────────────── */
+    {
+        .did_id             = (uint16_t)64769U,
+        .access_flags       = (uint8_t)(
+                                  DID_ACCESS_READ
+                              ),
+        .min_session        = (uint8_t)UDS_SESSION_DEFAULT,
+        .read_access_level  = (uint8_t)0U,
+        .write_access_level = (uint8_t)0U,
+        .data_length        = (uint16_t)8U,
+        .read_cb            = did_read_fatalerrorpclr,
+        .write_cb           = NULL,
+        .description        = "FatalErrorPcLr"
+    },
+    /* ── DID 0xFD02 — FatalErrorThread ─────────────────────────────────────────── */
+    {
+        .did_id             = (uint16_t)64770U,
+        .access_flags       = (uint8_t)(
+                                  DID_ACCESS_READ
+                              ),
+        .min_session        = (uint8_t)UDS_SESSION_DEFAULT,
+        .read_access_level  = (uint8_t)0U,
+        .write_access_level = (uint8_t)0U,
+        .data_length        = (uint16_t)12U,
+        .read_cb            = did_read_fatalerrorthread,
+        .write_cb           = NULL,
+        .description        = "FatalErrorThread"
+    },
+    /* ── DID 0xFD03 — FatalErrorCount ─────────────────────────────────────────── */
+    {
+        .did_id             = (uint16_t)64771U,
+        .access_flags       = (uint8_t)(
+                                  DID_ACCESS_READ
+                              ),
+        .min_session        = (uint8_t)UDS_SESSION_DEFAULT,
+        .read_access_level  = (uint8_t)0U,
+        .write_access_level = (uint8_t)0U,
+        .data_length        = (uint16_t)2U,
+        .read_cb            = did_read_fatalerrorcount,
+        .write_cb           = NULL,
+        .description        = "FatalErrorCount"
+    },
+    /* ── DID 0xFD04 — FatalErrorResetCause ─────────────────────────────────────────── */
+    {
+        .did_id             = (uint16_t)64772U,
+        .access_flags       = (uint8_t)(
+                                  DID_ACCESS_READ
+                              ),
+        .min_session        = (uint8_t)UDS_SESSION_DEFAULT,
+        .read_access_level  = (uint8_t)0U,
+        .write_access_level = (uint8_t)0U,
+        .data_length        = (uint16_t)4U,
+        .read_cb            = did_read_fatalerrorresetcause,
+        .write_cb           = NULL,
+        .description        = "FatalErrorResetCause"
     }
 };
 
@@ -628,7 +784,7 @@ static const did_entry_t s_generated_did_table[GEN_DID_HANDLER_COUNT] = {
  * each entry. Must be called from uds_generated_init() after did_database_init()
  * and before any UDS request processing.
  *
- * @return UDS_STATUS_OK if all 12 DID(s) registered successfully.
+ * @return UDS_STATUS_OK if all 17 DID(s) registered successfully.
  * @return UDS_STATUS_ERR_ALREADY_INITIALIZED if database already contains this DID.
  * @return UDS_STATUS_ERR_* on other registration failure.
  */

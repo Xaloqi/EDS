@@ -5,7 +5,7 @@
  *
  * ECU       : RobotArmJoint2
  * Version   : 1.0.0
- * Generated : 2026-12-28T16:46:15Z
+ * Generated : 2026-12-30T17:57:48Z
  *
  * PURPOSE: Per-example DTC table, exposed as an X-macro list so any
  *          translation unit that already links against this example's
@@ -60,7 +60,8 @@
     X((uint32_t)10486273UL, (uint8_t)0x81U, "Axis 0 drive over-current (> rated peak)") \
     X((uint32_t)10486019UL, (uint8_t)0x81U, "Axis 0 encoder signal loss (no valid position update > 50 ms)") \
     X((uint32_t)10486529UL, (uint8_t)0x41U, "Axis 0 positive soft limit exceeded") \
-    X((uint32_t)10486530UL, (uint8_t)0x41U, "Axis 0 negative soft limit exceeded")
+    X((uint32_t)10486530UL, (uint8_t)0x41U, "Axis 0 negative soft limit exceeded") \
+    X((uint32_t)13631744UL, (uint8_t)0x41U, "Controller restarted after a fatal software error")
 
 /* [Xaloqi/EDS#827] dtc_settings.operation_cycle: true. build_harness.sh builds
  * with EDS_DTC_OPERATION_CYCLE=1 when it reads this; harness_ecu.c sets the
@@ -68,7 +69,8 @@
  * (Step 5.3): X(code, threshold) per DTC that ages. */
 #define GEN_DTC_OPERATION_CYCLE 1
 #define GEN_DTC_AGING_TABLE(X) \
-    X((uint32_t)0xA00101UL, (uint8_t)3U)
+    X((uint32_t)0xA00101UL, (uint8_t)3U) \
+    X((uint32_t)0xD00100UL, (uint8_t)3U)
 
 /* [Xaloqi/EDS#828] uds_settings.roe: SID 0x86 ResponseOnEvent. Firmware
  * builds it with CONFIG_EDS_ROE=y and the CONFIG_ lines codegen prints (the
@@ -81,6 +83,11 @@
 #define GEN_ROE_CFLAG_EDS_ROE_FIFO_DEPTH 8
 #define GEN_ROE_CFLAG_EDS_EXEC_EVENT_TTL_MS 50
 
+/* [EDS-toolchain#335] fault_record: did_handlers.c calls core/eds_fault_record.c.
+ * build_harness.sh links it when it reads this. The harness has no retained
+ * area and commits nothing: the DIDs answer "no fault". */
+#define GEN_FAULT_RECORD 1
+
 /* [Xaloqi/EDS#769] DTC snapshot / extended-data layout, as uds_init.c
  * (Step 5.4, Xaloqi/EDS#388) registers it with dtc_data_store_set_layout();
  * harness_ecu.c does the same. build_harness.sh sizes the pools from the two
@@ -92,8 +99,8 @@
 
 #include "dtc_data_store.h"
 
-#define GEN_DTC_SNAPSHOT_POOL_BYTES 6U
-#define GEN_DTC_EXTDATA_POOL_BYTES  2U
+#define GEN_DTC_SNAPSHOT_POOL_BYTES 34U
+#define GEN_DTC_EXTDATA_POOL_BYTES  4U
 #define GEN_HAVE_DTC_DATA_LAYOUT    1
 /* [Xaloqi/EDS#734] Stored-data pool (0x19 0x05); build_harness.sh reads it.
  * With a smaller pool the store ignores the stored-data records and 0x05
@@ -105,16 +112,20 @@
 
 /* Snapshot DIDs, one array per dtc_snapshots entry, in record order. */
 static const uint16_t s_dtc_snap_dids_joint[2] = { 0xA003U, 0xA000U };
+static const uint16_t s_dtc_snap_dids_fatal[5] = { 0xFD00U, 0xFD01U, 0xFD02U, 0xFD03U, 0xFD04U };
 
 /* { DTC, record number, update rule, DID count, DIDs, pool offset, data bytes } */
-static const dtc_snapshot_layout_t s_dtc_snapshot_layout[1] = {
+static const dtc_snapshot_layout_t s_dtc_snapshot_layout[2] = {
     { (uint32_t)0xA00101UL, (uint8_t)0x01U, DTC_SNAPSHOT_UPDATE_LATEST, (uint8_t)2U, s_dtc_snap_dids_joint, (uint16_t)0U, (uint16_t)5U },
+    { (uint32_t)0xD00100UL, (uint8_t)0x20U, DTC_SNAPSHOT_UPDATE_LATEST, (uint8_t)5U, s_dtc_snap_dids_fatal, (uint16_t)6U, (uint16_t)27U },
 };
 
 /* { DTC, record number, content, pool offset, data bytes } */
-static const dtc_extdata_layout_t s_dtc_extdata_layout[2] = {
+static const dtc_extdata_layout_t s_dtc_extdata_layout[4] = {
     { (uint32_t)0xA00101UL, (uint8_t)0x01U, DTC_EXTDATA_OCCURRENCE_COUNTER, (uint16_t)0U, (uint16_t)1U },
     { (uint32_t)0xA00101UL, (uint8_t)0x02U, DTC_EXTDATA_AGING_COUNTER, (uint16_t)0U, (uint16_t)1U },
+    { (uint32_t)0xD00100UL, (uint8_t)0x01U, DTC_EXTDATA_OCCURRENCE_COUNTER, (uint16_t)2U, (uint16_t)1U },
+    { (uint32_t)0xD00100UL, (uint8_t)0x02U, DTC_EXTDATA_AGING_COUNTER, (uint16_t)0U, (uint16_t)1U },
 };
 
 /* [Xaloqi/EDS#734] Stored-data DIDs (0x19 0x05), one array per
@@ -128,10 +139,10 @@ static const dtc_stored_data_layout_t s_dtc_stored_data_layout[1] = {
 
 static const dtc_data_store_layout_t s_dtc_data_layout = {
     .snapshots         = s_dtc_snapshot_layout,
-    .snapshot_count    = (uint16_t)1U,
+    .snapshot_count    = (uint16_t)2U,
     .snapshots_persist = true,
     .extdata           = s_dtc_extdata_layout,
-    .extdata_count     = (uint16_t)2U,
+    .extdata_count     = (uint16_t)4U,
     .extdata_persist   = true,
     .stored_data         = s_dtc_stored_data_layout,
     .stored_data_count   = (uint16_t)1U,

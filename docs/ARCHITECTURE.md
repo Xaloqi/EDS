@@ -673,7 +673,7 @@ autocomplete and schema-driven validation in addition to the in-process validato
 | `sensor_ecu` | Zone controller with Zephyr sensor API — temperature + voltage → DTCs | 7 | 4 | 2 | native\_sim, any Zephyr sensor board |
 | `safeboot_ecu` | MCUboot DFU over UDS (`safeboot.enabled: true`, `platform: zephyr`) | 5 | 3 | 2 | Nucleo-H743ZI2 (MCUboot required) |
 | `safeboot_freertos_ecu` | FreeRTOS OTA DFU over UDS — STM32H743 under MCUboot (EDS#319); QEMU build CRC-only (`platform: freertos`) | 5 | 3 | 2 | Nucleo-H743ZI2 / QEMU Cortex-M4 (CI RAM stub) |
-| `robot_joint_controller_ecu` | Robot joint controller — position, velocity, torque, soft limits | 10 | 5 | 3 | native\_sim, any Zephyr CAN board |
+| `robot_joint_controller_ecu` | Robot joint controller — position, velocity, torque, soft limits | 17 | 6 | 4 | native\_sim, any Zephyr CAN board |
 | `canfd_ecu` | CAN FD channel (`can.fd: true`) — FD single and multi-frame ISO-TP, a 20-byte 0x2A periodic record in one FD frame | 5 | 0 | 0 | native\_sim (MTU-72 vcan) |
 | `bms_ecu` | Battery Management System — cell voltages, temperatures, SoC, SoH | 24 | 10 | 5 | native\_sim |
 | `motor_controller_ecu` | Motor controller — speed, torque, temperatures, calibration | 27 | 8 | 6 | native\_sim |
@@ -716,7 +716,7 @@ on a pull request:
 | `example-motor` | Motor Controller ECU — generated file validation (27 DIDs) |
 | `example-sensor` | Sensor ECU — generated file validation (7 DIDs) |
 | `example-sensor-frtos` | Sensor ECU FreeRTOS — generated file validation (7 DIDs) |
-| `example-robot` | Robot Joint Controller ECU — generated file validation (12 DIDs) |
+| `example-robot` | Robot Joint Controller ECU — generated file validation (17 DIDs) |
 | `example-safeboot` | SafeBoot ECU — generated file validation (5 DIDs) |
 | `freertos-qemu` | FreeRTOS Build — QEMU ARM Cortex-M4 |
 | `freertos-safeboot` | FreeRTOS Safeboot Build — QEMU Cortex-M4 (RAM stub flash) |

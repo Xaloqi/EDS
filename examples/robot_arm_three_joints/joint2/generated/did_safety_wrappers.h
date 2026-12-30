@@ -5,7 +5,7 @@
  *
  * ECU       : RobotArmJoint2
  * Version   : 1.0.0
- * Generated : 2026-12-12T21:00:17Z
+ * Generated : 2026-12-30T17:57:48Z
  * ASIL Level: B
  *
  * PURPOSE: Declarations for per-DID safe accessor wrapper functions.
@@ -362,6 +362,136 @@ uds_status_t did_safe_read_axis0softlimitnegative(
  * @return UDS_STATUS_ERR_* on any check failure.
  */
 uds_status_t did_safe_read_axis0brakeoutput(
+    const uds_session_ctx_t  *session_ctx,
+    const uds_security_ctx_t *security_ctx,
+    uint8_t                  *buf,
+    uint16_t                  buf_len,
+    uint16_t                 *out_len
+);
+
+/**
+ * @brief Safe read accessor for DID 0xFD00 — FatalErrorClass.
+ *
+ * Enforces:
+ *   - NULL checks on all pointer arguments       (REQ-SAFE-004)
+ *   - DID 0xFD00 exists in the database    (REQ-SAFE-001)
+ *   - Session >= UDS_SESSION_DEFAULT            (REQ-SAFE-002)
+ *   - Security level >= 0  (REQ-SAFE-003)
+ *   - buf_len >= 1 bytes      (REQ-SAFE-006)
+ *
+ * @param[in]  session_ctx   Active UDS session context.
+ * @param[in]  security_ctx  Active UDS security context.
+ * @param[out] buf           Buffer to receive DID data.
+ * @param[in]  buf_len       Capacity of buf in bytes (must be >= 1).
+ * @param[out] out_len       Set to number of bytes written on success.
+ * @return UDS_STATUS_OK on success.
+ * @return UDS_STATUS_ERR_* on any check failure.
+ */
+uds_status_t did_safe_read_fatalerrorclass(
+    const uds_session_ctx_t  *session_ctx,
+    const uds_security_ctx_t *security_ctx,
+    uint8_t                  *buf,
+    uint16_t                  buf_len,
+    uint16_t                 *out_len
+);
+
+/**
+ * @brief Safe read accessor for DID 0xFD01 — FatalErrorPcLr.
+ *
+ * Enforces:
+ *   - NULL checks on all pointer arguments       (REQ-SAFE-004)
+ *   - DID 0xFD01 exists in the database    (REQ-SAFE-001)
+ *   - Session >= UDS_SESSION_DEFAULT            (REQ-SAFE-002)
+ *   - Security level >= 0  (REQ-SAFE-003)
+ *   - buf_len >= 8 bytes      (REQ-SAFE-006)
+ *
+ * @param[in]  session_ctx   Active UDS session context.
+ * @param[in]  security_ctx  Active UDS security context.
+ * @param[out] buf           Buffer to receive DID data.
+ * @param[in]  buf_len       Capacity of buf in bytes (must be >= 8).
+ * @param[out] out_len       Set to number of bytes written on success.
+ * @return UDS_STATUS_OK on success.
+ * @return UDS_STATUS_ERR_* on any check failure.
+ */
+uds_status_t did_safe_read_fatalerrorpclr(
+    const uds_session_ctx_t  *session_ctx,
+    const uds_security_ctx_t *security_ctx,
+    uint8_t                  *buf,
+    uint16_t                  buf_len,
+    uint16_t                 *out_len
+);
+
+/**
+ * @brief Safe read accessor for DID 0xFD02 — FatalErrorThread.
+ *
+ * Enforces:
+ *   - NULL checks on all pointer arguments       (REQ-SAFE-004)
+ *   - DID 0xFD02 exists in the database    (REQ-SAFE-001)
+ *   - Session >= UDS_SESSION_DEFAULT            (REQ-SAFE-002)
+ *   - Security level >= 0  (REQ-SAFE-003)
+ *   - buf_len >= 12 bytes      (REQ-SAFE-006)
+ *
+ * @param[in]  session_ctx   Active UDS session context.
+ * @param[in]  security_ctx  Active UDS security context.
+ * @param[out] buf           Buffer to receive DID data.
+ * @param[in]  buf_len       Capacity of buf in bytes (must be >= 12).
+ * @param[out] out_len       Set to number of bytes written on success.
+ * @return UDS_STATUS_OK on success.
+ * @return UDS_STATUS_ERR_* on any check failure.
+ */
+uds_status_t did_safe_read_fatalerrorthread(
+    const uds_session_ctx_t  *session_ctx,
+    const uds_security_ctx_t *security_ctx,
+    uint8_t                  *buf,
+    uint16_t                  buf_len,
+    uint16_t                 *out_len
+);
+
+/**
+ * @brief Safe read accessor for DID 0xFD03 — FatalErrorCount.
+ *
+ * Enforces:
+ *   - NULL checks on all pointer arguments       (REQ-SAFE-004)
+ *   - DID 0xFD03 exists in the database    (REQ-SAFE-001)
+ *   - Session >= UDS_SESSION_DEFAULT            (REQ-SAFE-002)
+ *   - Security level >= 0  (REQ-SAFE-003)
+ *   - buf_len >= 2 bytes      (REQ-SAFE-006)
+ *
+ * @param[in]  session_ctx   Active UDS session context.
+ * @param[in]  security_ctx  Active UDS security context.
+ * @param[out] buf           Buffer to receive DID data.
+ * @param[in]  buf_len       Capacity of buf in bytes (must be >= 2).
+ * @param[out] out_len       Set to number of bytes written on success.
+ * @return UDS_STATUS_OK on success.
+ * @return UDS_STATUS_ERR_* on any check failure.
+ */
+uds_status_t did_safe_read_fatalerrorcount(
+    const uds_session_ctx_t  *session_ctx,
+    const uds_security_ctx_t *security_ctx,
+    uint8_t                  *buf,
+    uint16_t                  buf_len,
+    uint16_t                 *out_len
+);
+
+/**
+ * @brief Safe read accessor for DID 0xFD04 — FatalErrorResetCause.
+ *
+ * Enforces:
+ *   - NULL checks on all pointer arguments       (REQ-SAFE-004)
+ *   - DID 0xFD04 exists in the database    (REQ-SAFE-001)
+ *   - Session >= UDS_SESSION_DEFAULT            (REQ-SAFE-002)
+ *   - Security level >= 0  (REQ-SAFE-003)
+ *   - buf_len >= 4 bytes      (REQ-SAFE-006)
+ *
+ * @param[in]  session_ctx   Active UDS session context.
+ * @param[in]  security_ctx  Active UDS security context.
+ * @param[out] buf           Buffer to receive DID data.
+ * @param[in]  buf_len       Capacity of buf in bytes (must be >= 4).
+ * @param[out] out_len       Set to number of bytes written on success.
+ * @return UDS_STATUS_OK on success.
+ * @return UDS_STATUS_ERR_* on any check failure.
+ */
+uds_status_t did_safe_read_fatalerrorresetcause(
     const uds_session_ctx_t  *session_ctx,
     const uds_security_ctx_t *security_ctx,
     uint8_t                  *buf,

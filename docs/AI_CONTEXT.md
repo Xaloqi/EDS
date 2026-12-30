@@ -701,6 +701,8 @@ the DID gets a generated stub that returns its `default_value` or zeros; the
 only way to change that value from app code is a UDS-writable DID, so use
 `source: app` for live measurements instead of adding `write`
 (EDS-toolchain#201). `source: app` cannot be combined with `default_value`.
+A third source, `fault_record`, is only for the DIDs that a `fault_record:` block names: a
+fatal error becomes a DTC at the next boot (`docs/INTEGRATION_GUIDE.md` §4b.5).
 Any writable DID (`source: stub` or `source: app`) can declare the values a write may
 carry with `write_range: { min: 3800, max: 4350 }` (inclusive, the unsigned big-endian
 value of the `data_length` bytes; `data_length` 1 to 4). The stack enforces it: step 4 of

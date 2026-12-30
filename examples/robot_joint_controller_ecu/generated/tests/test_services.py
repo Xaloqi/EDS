@@ -4,7 +4,7 @@
 #
 # ECU       : RobotJointController
 # Version   : 1.0.0
-# Generated : 2026-12-27T18:15:07Z
+# Generated : 2026-12-30T17:57:46Z
 #
 # PURPOSE: UDS service-level and ISO-TP transport tests derived from
 #          diagnostics_config.yaml.
@@ -366,7 +366,7 @@ class TestEcuReset:
 # =============================================================================
 
 class TestReadDTCInformation:
-    """SID 0x19 — DTC status reporting for 5 configured DTC(s).
+    """SID 0x19 — DTC status reporting for 6 configured DTC(s).
     ISO 14229-1 §11.3"""
 
     def test_report_dtc_count_sub01(self, uds_bus: IsoTpTransport) -> None:
@@ -626,6 +626,32 @@ class TestReadDTCInformation:
             import warnings
             warnings.warn(
                 "DTC 0xA00302 (Axis 0 negative soft limit exceeded) not found in active DTC report. "
+                "This is expected when no fault is currently set."
+            )
+    def test_dtc_d00100_present_in_database(
+        self, uds_bus: IsoTpTransport
+    ) -> None:
+        """
+        DTC 0xD00100 (Controller restarted after a fatal software error) must exist in the DTC database.
+        Validated via sub 0x02 reportDTCByStatusMask.
+        """
+        pdu = uds_bus.request(bytes([SID_READ_DTC_INFO, 0x02, 0xFF]))
+        if pdu is None or pdu[0] == SID_NEGATIVE_RESPONSE:
+            pytest.skip("ReadDTCInformation not available in current session")
+        assert pdu[0] == (SID_READ_DTC_INFO + POSITIVE_RESPONSE_OFFSET)
+        # Parse DTC entries from response body (after RSID + sub + availMask)
+        body = pdu[3:]
+        found_codes = set()
+        for i in range(0, len(body) - 3, 4):
+            code = (body[i] << 16) | (body[i+1] << 8) | body[i+2]
+            found_codes.add(code)
+        # DTC 0xD00100 = 13631744 — may be inactive (status 0x00)
+        # The DTC registry itself must contain it even if no fault is currently set.
+        # Inform but do not fail if not present in current status mask report
+        if 13631744 not in found_codes:
+            import warnings
+            warnings.warn(
+                "DTC 0xD00100 (Controller restarted after a fatal software error) not found in active DTC report. "
                 "This is expected when no fault is currently set."
             )
 

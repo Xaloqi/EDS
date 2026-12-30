@@ -1547,8 +1547,36 @@ It stores Zephyr's reason, the PC and LR, the thread name and the uptime, then r
 logging, Zephyr's own fault dump is therefore lost at the reboot. If a record is already waiting, it keeps that one
 (the first fault is usually the cause) and counts the new one.
 
-**3. Register the DTC and the DIDs** like any other, with a snapshot record that holds the DIDs. The read callbacks
-are in `core/eds_fault_record.h`. Multi-byte values are big-endian.
+**3. Declare the DTC, its snapshot and the DIDs** in `diagnostics_config.yaml`, and name them in `fault_record:`
+(EDS-toolchain#335; `examples/robot_joint_controller_ecu` is the complete example):
+
+```yaml
+dids:
+  - id: "0xFD00"
+    name: "FatalErrorClass"
+    source: fault_record      # the value comes from core/eds_fault_record.c
+    access: ["read"]          # and data_length as in the table below
+    min_session: "default"
+    read_security_level: 0
+    write_security_level: 0
+    data_length: 1
+  # ... 0xFD01 to 0xFD04 likewise
+dtc_snapshots:
+  - {name: fatal, record_number: "0x20", update: latest, dids: ["0xFD00", "0xFD01", "0xFD02", "0xFD03", "0xFD04"]}
+dtcs:
+  - {code: "0xD00100", description: "Restarted after a fatal error", severity: "check_at_next_halt", snapshots: [fatal]}
+fault_record:
+  dtc: "0xD00100"
+  snapshot_record: "0x20"
+  dids: {class: "0xFD00", pc: "0xFD01", thread: "0xFD02", count: "0xFD03", cause: "0xFD04"}
+  on_fatal: reboot            # or halt, with CONFIG_EDS_FAULT_RECORD_ON_FATAL_HALT=y
+```
+
+Only `class` is required. codegen refuses a DID that is writable, used twice or of the wrong length, a DTC or a
+snapshot that is not declared, and a snapshot that has another DID before these. It warns about a DID that the
+snapshot does not hold: 0x22 answers it only until the next reboot. The generated `uds_init.c` stops the build
+without `CONFIG_EDS_FAULT_RECORD`, or if `on_fatal` and the build disagree. Without the YAML, register them yourself
+like any other DTC and DID, with the callbacks of `core/eds_fault_record.h`. Multi-byte values are big-endian.
 
 | DID (example) | Callback | Bytes | Content |
 |---|---|---|---|
@@ -1565,14 +1593,13 @@ says so.
 and before the UDS loop:
 
 ```c
-static const eds_fault_record_cfg_t cfg = {
-    .dtc_code = 0xD00100, .snapshot_record = 0x20,
-    .did_class = 0xFD00, .did_pc = 0xFD01, .did_thread = 0xFD02, .did_count = 0xFD03, .did_cause = 0xFD04,
-};
 eds_fault_record_result_t result;
 eds_fault_record_t rec;
-uds_status_t rc = eds_fault_record_commit(&cfg, &result, &rec);
+uds_status_t rc = eds_fault_record_commit(uds_generated_fault_record(), &result, &rec);
 ```
+
+`uds_generated_fault_record()` is in the generated `uds_init.h`. Without the YAML block, pass your own
+`eds_fault_record_cfg_t`. Without this call a stored fault is never reported.
 
 | Found at boot | What the commit does |
 |---|---|
@@ -1586,7 +1613,8 @@ uds_status_t rc = eds_fault_record_commit(&cfg, &result, &rec);
 - a power loss before the commit;
 - on native_sim, the PC (`k_panic()` and `k_oops()` pass no exception frame) and memory faults, which end the process.
 
-`tests/zephyr_fault_record` runs it through real fatal errors and reboots on native_sim, in CI. Whether the area keeps
+`tests/zephyr_fault_record` runs it through real fatal errors and reboots on native_sim, in CI.
+`scripts/e2e_fault_record.py` does it from the tester's side on the robot example, also in CI. Whether the area keeps
 its content on the NUCLEO-H753ZI and the FRDM-MCXN947, over a software reset and over a watchdog reset, has not been
 tested on the boards yet.
 

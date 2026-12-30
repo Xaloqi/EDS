@@ -310,6 +310,9 @@ class _Builder:
     def encoding_dop(self, name: str, enc: Dict[str, Any]) -> Any:
         """The DOP (or STRUCTURE, for `fields`) of one description encoding."""
         if "fields" in enc:
+            for have in self.dds.structures:   # [EDS#875] 0x22 and a DTC record share it
+                if have.short_name == f"STRUCT_{name}":
+                    return have
             params = []
             for field in enc["fields"]:
                 dop = self.encoding_dop(f"{name}_{short_name(field['name'])}", field)

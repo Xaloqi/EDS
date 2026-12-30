@@ -152,14 +152,16 @@ DID_ENTRY_SCHEMA = {
             )
         },
         "source": {
-            "enum": ["stub", "app"],
+            "enum": ["stub", "app", "fault_record"],
             "default": "stub",
             "description": (
                 "Who owns the DID's value. 'stub': codegen emits a backing "
                 "store and handler bodies. 'app': the application implements "
                 "did_read_<name>()/did_write_<name>(); codegen emits only the "
                 "prototypes, registration row and safety wrappers. "
-                "Not combinable with default_value (EDS-toolchain#201)."
+                "Not combinable with default_value (EDS-toolchain#201). "
+                "'fault_record': core/eds_fault_record.c holds the value; for "
+                "the DIDs that fault_record.dids names (EDS-toolchain#335)."
             )
         }
     },
@@ -301,6 +303,36 @@ CONFIG_SCHEMA = {
                     },
                     "additionalProperties": False
                 }
+            },
+            "additionalProperties": False
+        },
+        "fault_record": {
+            "type": "object",
+            "description": (
+                "[EDS-toolchain#335] A fatal error becomes a DTC at the next boot "
+                "(build: CONFIG_EDS_FAULT_RECORD=y and the devicetree node "
+                "eds_fault_record; Zephyr only). Names a DTC of 'dtcs', the "
+                "record number of its snapshot and the DIDs in it, each "
+                "declared in 'dids' with source: fault_record. on_fatal: "
+                "reboot (default) or halt."
+            ),
+            "required": ["dtc", "snapshot_record", "dids"],
+            "properties": {
+                "dtc": {"type": "string", "pattern": "^0x[0-9A-Fa-f]{6}$"},
+                "snapshot_record": {
+                    "anyOf": [{"type": "integer", "minimum": 1, "maximum": 254},
+                              {"type": "string", "pattern": "^0x[0-9A-Fa-f]{2}$"}]
+                },
+                "dids": {
+                    "type": "object",
+                    "required": ["class"],
+                    "properties": {
+                        key: {"type": "string", "pattern": "^0x[0-9A-Fa-f]{4}$"}
+                        for key in ("class", "pc", "thread", "count", "cause")
+                    },
+                    "additionalProperties": False
+                },
+                "on_fatal": {"enum": ["reboot", "halt"], "default": "reboot"}
             },
             "additionalProperties": False
         },
@@ -609,10 +641,10 @@ def validate_config(config: dict) -> list:
                             f"dids[{idx}] ({did_id}): 'write_range' max {wr['max']} "
                             f"does not fit in data_length {dl} byte(s)."
                         )
-            if did.get("source") == "app" and "default_value" in did:
+            if did.get("source") in ("app", "fault_record") and "default_value" in did:
                 errors.append(
                     f"dids[{idx}] ({did_id}): 'default_value' cannot be combined "
-                    f"with 'source: app' (no generated backing store)."
+                    f"with 'source: {did['source']}' (no generated backing store)."
                 )
 
     for idx, dtc in enumerate(config.get("dtcs", [])):
@@ -649,6 +681,13 @@ def validate_config(config: dict) -> list:
     if "uds_settings" in config:
         from codegen import roe_errors
         errors.extend(roe_errors(config))
+
+    # [EDS-toolchain#335] fault_record: the rules codegen.py applies.
+    if "fault_record" in config or any(
+            isinstance(d, dict) and d.get("source") == "fault_record"
+            for d in config.get("dids") or []):
+        from codegen import fault_record_errors
+        errors.extend(fault_record_errors(config))
 
     # [EDS#734] dtc_stored_data / stored_data: the rules codegen.py applies.
     if "dtc_stored_data" in config or any(
