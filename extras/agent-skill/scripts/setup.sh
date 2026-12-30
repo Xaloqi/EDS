@@ -4,7 +4,7 @@
 set -euo pipefail
 EDS="$(cd "${1:?usage: setup.sh <EDS checkout>}" && pwd)"
 WS="$(dirname "$EDS")"
-TESTER="${XALOQI_TESTER_VERSION:-1.8.0}"
+TESTER="${XALOQI_TESTER_VERSION:-1.9.0}"
 cd "$WS"
 [ -d .venv ] || python3 -m venv .venv
 . .venv/bin/activate
