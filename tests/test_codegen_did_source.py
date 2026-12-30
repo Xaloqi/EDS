@@ -103,7 +103,7 @@ def test_context_marks_app_owned_dids() -> None:
 
 def test_config_parser_schema_accepts_source() -> None:
     props = config_parser.DID_ENTRY_SCHEMA["properties"]
-    assert props["source"]["enum"] == ["stub", "app"]
+    assert props["source"]["enum"] == ["stub", "app", "fault_record"]
 
 
 def test_config_parser_rejects_app_source_with_default_value() -> None:
