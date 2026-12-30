@@ -41,6 +41,12 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   11 01, instead of starting it again or expecting it to exit. The DoIP executor selftests set the switch to n,
   because the watchdog selftest ends at its first reset. Integration guide §4b.4.
 
+### Fixed
+
+- **ODX export: a DID with `encoding.fields` that a DTC snapshot also holds is one STRUCTURE** (Fixes #875). It was
+  written once per use, with the same ID and SHORT-NAME, which breaks checker rule B.56. Also in 1.38.0; no example
+  had such a DID.
+
 ### Documentation
 
 - **Integration guide §4b: fatal faults and resets** (Fixes #868). What a fatal error does today on the NUCLEO-H753ZI,

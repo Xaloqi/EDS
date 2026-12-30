@@ -58,6 +58,25 @@ def test_example_pdx_has_no_checker_rule_finding(name: str, tmp_path: Path) -> N
     assert rules.check_pdx_files(files) == []
 
 
+@needs_odxtools
+def test_a_did_with_fields_in_a_snapshot_is_one_structure(tmp_path: Path) -> None:
+    """[EDS#875] 0x22 and the DTC snapshot use the same STRUCTURE, not a copy with the same ID."""
+    import codegen
+    import odx_export
+    cfg = codegen.load_config(_REPO_ROOT / "examples" / "bms_ecu" / "diagnostics_config.yaml")
+    in_snapshot = {d for s in cfg["dtc_snapshots"] for d in s["dids"]}
+    did = next(d for d in cfg["dids"] if d["id"] in in_snapshot and d["data_length"] == 2)
+    did["encoding"] = {"fields": [{"name": "A", "type": "uint8"}, {"name": "B", "type": "uint8"}]}
+    codegen.validate_config(cfg)
+    path = tmp_path / "fields.pdx"
+    odx_export.write_pdx(codegen.build_description(cfg), str(path))
+    with zipfile.ZipFile(path) as z:
+        files = {f: z.read(f) for f in z.namelist() if ".odx" in f}
+    name = b"<SHORT-NAME>STRUCT_" + did["name"].encode() + b"</SHORT-NAME>"
+    assert sum(data.count(name) for data in files.values()) == 1
+    assert rules.check_pdx_files(files) == []
+
+
 @pytest.mark.parametrize("body,rule", [
     (_dop("A_UINT32", "A_UNICODE2STRING", "IDENTICAL"), "B59"),
     (_dop("A_BYTEFIELD", "A_BYTEFIELD", "LINEAR"), "B60"),
