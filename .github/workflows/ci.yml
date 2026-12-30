@@ -4981,7 +4981,7 @@ jobs:
             sudo modprobe can_raw
           fi
 
-      # The wheel is downloaded on a miss with the runner's Python: 1.8.0 needs >= 3.11
+      # The wheel is downloaded on a miss with the runner's Python: 1.9.0 needs >= 3.11
       # (ubuntu-22.04's 3.10 only sees 1.5.0). The container has its own 3.12.
       - uses: actions/setup-python@v5
         with:
@@ -4991,7 +4991,7 @@ jobs:
         id: wheel
         uses: ./.github/actions/xaloqi-tester
         with:
-          version: "1.8.0"
+          version: "1.9.0"
           download-only: "true"
 
       - name: Follow SKILL.md in ubuntu:24.04

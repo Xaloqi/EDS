@@ -9,7 +9,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 CFG="${2:?config}"; CAMPAIGN="${3:-}"; OUT="${4:-$WS/reports}"
 mkdir -p "$OUT"
 if [ -z "$CAMPAIGN" ]; then CAMPAIGN="$OUT/smoke.yaml"; python3 "$HERE/make_campaign.py" "$CFG" "$CAMPAIGN"; fi
-JUNIT=()  # --junit arrives with the tester release after 1.8.0
+JUNIT=()  # --junit: xaloqi-tester 1.9.0 and later
 if testlab-run --help | grep -- --junit >/dev/null; then JUNIT=(--junit "$OUT/junit.xml"); fi
 testlab-run --config "$CFG" --campaign "$CAMPAIGN" --all --virtual --sim-from-config \
   --json "$OUT/run.json" "${JUNIT[@]}"
