@@ -4981,6 +4981,12 @@ jobs:
             sudo modprobe can_raw
           fi
 
+      # The wheel is downloaded on a miss with the runner's Python: 1.8.0 needs >= 3.11
+      # (ubuntu-22.04's 3.10 only sees 1.5.0). The container has its own 3.12.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
       - name: The tester wheel, from the cache
         id: wheel
         uses: ./.github/actions/xaloqi-tester
