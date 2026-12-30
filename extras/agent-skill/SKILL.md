@@ -9,6 +9,8 @@ Use this skill to check an EDS ECU configuration without hardware. Everything it
 runs is free: the EDS runtime (GPL-2.0), its examples with their committed
 generated C (Apache-2.0), and the tester `xaloqi-tester` (Apache-2.0, PyPI).
 
+To run steps 2 and 3 in a repository's CI, and steps 4 and 5 when it has generated C, use the [EDS conformance Action](https://github.com/Xaloqi/xaloqi-compatibility-tests#eds-conformance-in-your-ci-github-action).
+
 ## What it cannot do
 
 - **Generate C from a YAML.** `tools/codegen.py` needs an EDS Developer licence.
