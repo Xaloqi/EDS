@@ -282,6 +282,7 @@ jobs:
     outputs:
       runtime: ${{ steps.filter.outputs.runtime }}
       odx: ${{ steps.filter.outputs.odx }}
+      skill: ${{ steps.filter.outputs.skill }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -294,6 +295,7 @@ jobs:
         run: |
           if [ "$EVENT" != "pull_request" ]; then
             echo "runtime=true" >> "$GITHUB_OUTPUT"
+            echo "skill=true" >> "$GITHUB_OUTPUT"
             echo "odx=true" >> "$GITHUB_OUTPUT"; exit 0
           fi
           git diff --name-only "$BASE...$HEAD" > changed.txt
@@ -308,6 +310,13 @@ jobs:
             echo "runtime=true" >> "$GITHUB_OUTPUT"
           else
             echo "runtime=false" >> "$GITHUB_OUTPUT"
+          fi
+          # The agent skill's fresh-container run (EDS#840): the skill, or what it builds.
+          if grep -E -q '^(extras/agent-skill/|\.github/actions/xaloqi-tester/)' changed.txt \
+             || grep -E -q '^(core/|transport/|platform/|boards/native_sim/|examples/basic_ecu/|west\.yml$)' changed.txt; then
+            echo "skill=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skill=false" >> "$GITHUB_OUTPUT"
           fi
 
   # ── Job 0: Commit message lint ──────────────────────────────────────────────
@@ -4943,3 +4952,41 @@ jobs:
           name: canonical-suite-outcomes
           path: test-outcomes.json
           if-no-files-found: warn
+
+  # ── Agent skill, followed literally in a fresh container (EDS#840) ─────────
+  # extras/agent-skill/tests/follow_skill.sh runs SKILL.md's bash blocks in
+  # order, with no agent, inside a fresh ubuntu:24.04 container (no host state
+  # but the vcan module): setup, validate, campaign on the simulator, native_sim
+  # build of basic_ecu, conformance vectors over vcan, release evidence. The
+  # tester comes from the cached wheel (IDEA-085), not PyPI.
+  # Fail-first (2026-12-30, local docker): with step 2 pointed at a missing
+  # YAML the run exits 1 at that block (SKILL.md block 4).
+  agent-skill-fresh-container:
+    name: "Agent skill — SKILL.md followed in a fresh container (basic_ecu, native_sim)"
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    needs: changes
+    if: >-
+      github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request' && needs.changes.outputs.skill == 'true')
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Load vcan on the host
+        run: |
+          if ! { sudo modprobe vcan && sudo modprobe can_raw; } 2>/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends "linux-modules-extra-$(uname -r)"
+            sudo modprobe vcan
+            sudo modprobe can_raw
+          fi
+
+      - name: The tester wheel, from the cache
+        id: wheel
+        uses: ./.github/actions/xaloqi-tester
+        with:
+          version: "1.8.0"
+          download-only: "true"
+
+      - name: Follow SKILL.md in ubuntu:24.04
+        run: bash extras/agent-skill/tests/run_in_container.sh "$GITHUB_WORKSPACE" "${{ steps.wheel.outputs.dir }}"
