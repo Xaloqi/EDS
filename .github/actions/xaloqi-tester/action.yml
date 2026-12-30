@@ -1,0 +1,39 @@
+# Install a pinned xaloqi-tester from a cached wheel (IDEA-085).
+# PyPI downloads of xaloqi-tester count outside users; this keeps our own CI
+# out of that count. The wheel is pure Python (py3-none-any), so the cache key
+# is the version alone. On a miss, one `pip download` per version fetches it:
+# that one download is expected and countable. The tester's own dependencies
+# still resolve from PyPI as usual. Guarded by scripts/verify_ci_tester_source.py.
+name: xaloqi-tester (cached wheel)
+description: Install xaloqi-tester==<version> from an actions/cache, PyPI only on a miss.
+inputs:
+  version:
+    description: Exact xaloqi-tester version, e.g. 1.7.0.
+    required: true
+  extra:
+    description: Other pip requirements to install in the same step.
+    required: false
+    default: ""
+runs:
+  using: composite
+  steps:
+    - name: Restore the xaloqi-tester wheel
+      id: cache
+      uses: actions/cache@v4
+      with:
+        path: ${{ runner.temp }}/xaloqi-tester-wheel
+        key: xaloqi-tester-wheel-${{ inputs.version }}
+    - name: Download the wheel once (cache miss)
+      if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        pip download --quiet --no-deps --only-binary=:all: \
+          "xaloqi-tester==${{ inputs.version }}" -d "$RUNNER_TEMP/xaloqi-tester-wheel"
+    - name: Install from the cached wheel
+      shell: bash
+      run: |
+        whl="$RUNNER_TEMP/xaloqi-tester-wheel/xaloqi_tester-${{ inputs.version }}-py3-none-any.whl"
+        test -f "$whl" || { echo "FAIL: $whl missing"; ls -l "$RUNNER_TEMP/xaloqi-tester-wheel"; exit 1; }
+        # shellcheck disable=SC2086
+        pip install "$whl" ${{ inputs.extra }}
+        echo "xaloqi-tester ${{ inputs.version }} from the cached wheel (cache-hit=${{ steps.cache.outputs.cache-hit }})"

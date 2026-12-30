@@ -390,6 +390,12 @@ jobs:
       - name: Verify a production build exports no test-only accessor
         run: python3 scripts/verify_no_test_hooks.py
 
+      # [IDEA-085] PyPI downloads of xaloqi-tester and clones of
+      # xaloqi-testlab-core count outside users. CI takes both from
+      # actions/cache (.github/actions/), never PyPI or a clone per run.
+      - name: Verify CI takes the tester and core from the cache
+        run: python3 scripts/verify_ci_tester_source.py
+
       # [EDS#197 J6] Every UDS server/session/security call in transport/doip/
       # runs on the executor path (doip_on_server()). The canary plants a
       # call on the DoIP thread and a direct doip_srv_*() call: both must fail.
@@ -870,7 +876,13 @@ jobs:
         # initial public release. Installing it from real PyPI is also the
         # most representative choice: it's exactly what INSTALL.md Step 6
         # and a real customer's environment already require.
-        run: pip install pyyaml jinja2 pytest pycryptodome xaloqi-tester
+        # [IDEA-085] Pinned to 1.5.0 (what the runner's Python 3.10 resolved
+        # unpinned) and taken from a cached wheel, so PyPI's download count
+        # is not ours on every run.
+        uses: ./.github/actions/xaloqi-tester
+        with:
+          version: "1.5.0"
+          extra: pyyaml jinja2 pytest pycryptodome
 
       - name: Verify pre-committed generated test files exist
         run: |
@@ -2801,7 +2813,10 @@ jobs:
           python-version: "3.11"
 
       - name: Install west, PyYAML and the free tester
-        run: pip install west pyyaml "xaloqi-tester==${TESTLAB_VERSION}"
+        uses: ./EDS/.github/actions/xaloqi-tester
+        with:
+          version: ${{ env.TESTLAB_VERSION }}
+          extra: west pyyaml
 
       - name: The joint YAMLs are what the template gives
         run: python3 EDS/examples/robot_arm_three_joints/make_joints.py --check
@@ -3186,12 +3201,20 @@ jobs:
           python-version: "3.11"
 
       - name: Install west and the released tester
-        run: pip install west python-can "xaloqi-tester==${TESTLAB_VERSION}"
+        uses: ./EDS/.github/actions/xaloqi-tester
+        with:
+          version: ${{ env.TESTLAB_VERSION }}
+          extra: west python-can
 
+      # [IDEA-085] A cached tag tarball, not a git clone per run.
       - name: Fetch the campaign files of the same tag
+        uses: ./EDS/.github/actions/testlab-core
+        with:
+          tag: v${{ env.TESTLAB_VERSION }}
+          path: testlab-core
+
+      - name: The campaign files are there
         run: |
-          git clone --quiet --depth 1 --branch "v${TESTLAB_VERSION}" \
-            https://github.com/Xaloqi/xaloqi-testlab-core.git testlab-core
           test -f testlab-core/examples/dtcs/records_power_cut.yaml
           test -f testlab-core/examples/dtcs/io_control_s3.yaml
 
@@ -3477,7 +3500,10 @@ jobs:
           python-version: "3.11"
 
       - name: Install west and the free tester
-        run: pip install west python-can "xaloqi-tester==1.5.10"
+        uses: ./EDS/.github/actions/xaloqi-tester
+        with:
+          version: "1.5.10"
+          extra: west python-can
 
       - name: Initialize west workspace
         run: west init -l EDS
@@ -4881,8 +4907,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # [IDEA-085] 1.5.0 is what the runner's Python 3.10 resolved unpinned.
       - name: Install Python dependencies
-        run: pip install pyyaml jinja2 pytest pycryptodome xaloqi-tester "jsonschema>=4.18" -r tools/requirements-odx.txt
+        uses: ./.github/actions/xaloqi-tester
+        with:
+          version: "1.5.0"
+          extra: pyyaml jinja2 pytest pycryptodome "jsonschema>=4.18" -r tools/requirements-odx.txt
 
       - name: Run the canonical suite
         env:

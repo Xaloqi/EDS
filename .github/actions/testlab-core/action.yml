@@ -1,0 +1,36 @@
+# Fetch a tag of the public xaloqi-testlab-core from a cached tarball (IDEA-085).
+# Clones of xaloqi-testlab-core count outside users; a `git clone` per CI run
+# added ours to that count. This takes GitHub's tag archive once per tag (a
+# download, not a clone) into an actions/cache and unpacks it on every run.
+# Guarded by scripts/verify_ci_tester_source.py.
+name: xaloqi-testlab-core (cached tag tarball)
+description: Unpack xaloqi-testlab-core at a tag into a directory, from an actions/cache.
+inputs:
+  tag:
+    description: Tag of xaloqi-testlab-core, e.g. v1.7.0.
+    required: true
+  path:
+    description: Directory to unpack into (created; its contents are the repo's top level).
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Restore the core tarball
+      id: cache
+      uses: actions/cache@v4
+      with:
+        path: ${{ runner.temp }}/testlab-core-tarball
+        key: testlab-core-tarball-${{ inputs.tag }}
+    - name: Download the tag archive once (cache miss)
+      if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        mkdir -p "$RUNNER_TEMP/testlab-core-tarball"
+        curl -fsSL --retry 3 -o "$RUNNER_TEMP/testlab-core-tarball/core.tar.gz" \
+          "https://github.com/Xaloqi/xaloqi-testlab-core/archive/refs/tags/${{ inputs.tag }}.tar.gz"
+    - name: Unpack
+      shell: bash
+      run: |
+        mkdir -p "${{ inputs.path }}"
+        tar -xzf "$RUNNER_TEMP/testlab-core-tarball/core.tar.gz" --strip-components=1 -C "${{ inputs.path }}"
+        echo "xaloqi-testlab-core ${{ inputs.tag }} from the cached tarball (cache-hit=${{ steps.cache.outputs.cache-hit }})"
