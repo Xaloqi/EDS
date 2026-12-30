@@ -364,6 +364,7 @@ MISRA_DEVIATIONS: List[Dict[str, Any]] = [
             "core/uds_periodic.c",
             "core/uds_core_dids.c",
             "core/uds_io_control.c",
+            "core/eds_fault_record.c",   # [EDS#870]
             # Core stack modules (original + new)
             "core/uds_server.c",
             "core/uds_session.c",
@@ -794,6 +795,7 @@ MISRA_DEVIATIONS: List[Dict[str, Any]] = [
             "core/uds_periodic.c",
             "core/uds_core_dids.c",
             "core/uds_io_control.c",
+            "core/eds_fault_record.c",   # [EDS#870]
             "core/uds_periodic.h",
             "config/did_database.h",
             "config/dtc_database.h",

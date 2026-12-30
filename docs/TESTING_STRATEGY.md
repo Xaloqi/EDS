@@ -1,7 +1,7 @@
 # Testing Strategy — Xaloqi EDS
 
 **Version:** v1.38.0  
-**Status:** 86/86 unit test modules passing. All CI jobs green — the count is
+**Status:** 86/87 unit test modules passing. All CI jobs green — the count is
 deliberately not restated here, because a hand-maintained one has now drifted
 twice (#97, then again while this line read "25"); `.github/workflows/ci.yml`'s
 `jobs:` block is the count. 68/68 harness tests passing — **Professional tier
@@ -221,7 +221,7 @@ bash build_tests.sh
 # Expected: 55 passed, 0 failed
 ```
 
-### Coverage — 86 unit test modules
+### Coverage — 87 unit test modules
 
 **UDS Core (5 modules)**
 
@@ -283,6 +283,7 @@ bash build_tests.sh
 | `test_dtc_mirror.c` | DTC NVM mirror persistence — the H3 fix path across power-cycle |
 | `test_dtc_data_store.c` | [EDS#388] Snapshot / extended-data capture on testFailed 0→1, update rules, read_cb failure, clear and permanent DTCs, NVM round trip, layout refusals (built with pools) |
 | `test_dtc_data_store_power.c` | [EDS#388] The store over the append NVM backend: torn record, power cut at every flash operation of a flush and of a 0x14, compaction |
+| `test_fault_record.c` | [EDS#870] Fault record: bytes and CRC, first fault kept, commit to DTC + snapshot, interrupted commit not retried, every flipped bit ignored |
 | `test_routine_database.c` | Routine registration, lookup, start/stop/results dispatch |
 
 **Generated Code & Periodic Scheduler (2 modules)**
@@ -690,7 +691,7 @@ All test layers run automatically in GitHub Actions on every push and pull reque
 ```
 push / PR
    │
-   ├── unit-tests          86 Unity modules via build_tests.sh
+   ├── unit-tests          87 Unity modules via build_tests.sh
    │                       + safety assertion checks (self-test, key gate, write security)
    │
    ├── cmake-ctest-build   The same modules via cmake -S tests + ctest

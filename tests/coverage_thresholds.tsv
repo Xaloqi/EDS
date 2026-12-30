@@ -24,6 +24,7 @@ config/routine_database.c	ratchet	89.8
 core/eds_auth_cert.c	ratchet	94.1	
 core/eds_auth_crypto.c	ratchet	96.0	
 core/eds_elapsed.h	ratchet	100.0	
+core/eds_fault_record.c	ratchet	100.0	
 core/uds_access_table.c	ratchet	97.4	
 core/uds_aes_cmac.c	ratchet	99.4	
 core/uds_comm_control.c	ratchet	82.4	

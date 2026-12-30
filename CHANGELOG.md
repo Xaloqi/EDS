@@ -10,6 +10,14 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **Fault record: a fatal error becomes a DTC at the next boot** (Fixes #870, IDEA-075). `CONFIG_EDS_FAULT_RECORD`
+  (default n, Zephyr only). `eds_fault_record_handler()`, called from your `k_sys_fatal_error_handler()`, stores the
+  first fatal error (reason, PC, LR, thread, uptime) in 64 bytes of retained RAM, then reboots or halts.
+  `eds_fault_record_commit()` at the next boot sets one DTC with a snapshot and writes it to NVM. The handler writes no
+  flash, takes no mutex, waits for nothing and does not feed the watchdog. Overlays for nucleo_h753zi, frdm_mcxn947
+  and native_sim. New module test `test_fault_record`, and `tests/zephyr_fault_record` (real faults and reboots on
+  native_sim) in CI. Not yet run on a board. The YAML and codegen part follows. Integration guide §4b.5.
+
 - **native_sim: a reboot starts the ECU again instead of ending the process** (Fixes #869, IDEA-086).
   `CONFIG_EDS_NATIVE_SIM_REBOOT_REEXEC` (default y on native_sim, not offered on boards) replaces Zephyr's
   `sys_arch_reboot()` stub, which called `posix_exit(1)`. The native simulator runner closes every descriptor from 3

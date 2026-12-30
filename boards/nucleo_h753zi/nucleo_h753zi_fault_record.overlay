@@ -1,0 +1,40 @@
+/*
+ * Xaloqi EDS
+ * boards/nucleo_h753zi/nucleo_h753zi_fault_record.overlay
+ *
+ * [EDS#870] The retained area of CONFIG_EDS_FAULT_RECORD: the top 64 bytes of
+ * the DTCM. Add it with -DEXTRA_DTC_OVERLAY_FILE=... next to the board overlay.
+ *
+ * Why the DTCM and not the top of sram0:
+ *   - the data cache does not hold it. sram0 is the cached AXI SRAM, where a
+ *     store can still be in the cache when the reset comes;
+ *   - it costs exactly 64 bytes. Zephyr counts the main SRAM in KiB
+ *     (CONFIG_SRAM_SIZE), so a cut there costs 1 KiB.
+ * The rest of the DTCM stays available to __dtcm_* sections.
+ */
+&dtcm {
+	reg = <0x20000000 (DT_SIZE_K(128) - 64)>;
+};
+
+/ {
+	eds_fault_record_ram: memory@2001ffc0 {
+		compatible = "zephyr,memory-region", "mmio-sram";
+		reg = <0x2001ffc0 64>;
+		zephyr,memory-region = "EDS_FAULT_RECORD";
+
+		retainedmem {
+			compatible = "zephyr,retained-ram";
+			status = "okay";
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			eds_fault_record: retention@0 {
+				compatible = "zephyr,retention";
+				status = "okay";
+				reg = <0x0 0x40>;
+				prefix = [45 46];
+				checksum = <2>;
+			};
+		};
+	};
+};

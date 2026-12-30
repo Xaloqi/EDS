@@ -735,6 +735,49 @@ config EDS_NATIVE_SIM_REBOOT_REEXEC
 	  Sources: platform/zephyr/native_sim/, cmake/eds_native_sim_reboot.cmake.
 
 # ---------------------------------------------------------------------------
+# Fault record  [EDS#870, IDEA-075]
+# ---------------------------------------------------------------------------
+
+config EDS_FAULT_RECORD
+	bool "Fault record: a fatal error becomes a DTC at the next boot"
+	default n
+	depends on $(dt_nodelabel_enabled,eds_fault_record)
+	select REBOOT
+	select HWINFO
+	imply THREAD_NAME
+	help
+	  eds_fault_record_handler(), called from the application's
+	  k_sys_fatal_error_handler(), stores the first fatal error (reason, PC,
+	  LR, thread, uptime) in 64 bytes of RAM that keep their content over a
+	  warm reset. eds_fault_record_commit(), called once at boot, sets one DTC
+	  from it, with a snapshot (core/eds_fault_record.h).
+	  Needs the devicetree node eds_fault_record: add
+	  boards/<board>/<board>_fault_record.overlay (nucleo_h753zi,
+	  frdm_mcxn947, native_sim).
+	  It is diagnostic information, not a safety mechanism. A power loss
+	  loses the record, and a fault on every boot before the commit is never
+	  reported. Off (the default): no code, no RAM, the build is unchanged.
+	  TRACEABILITY: #870
+
+choice EDS_FAULT_RECORD_ON_FATAL
+	prompt "After the fault is stored"
+	default EDS_FAULT_RECORD_ON_FATAL_REBOOT
+	depends on EDS_FAULT_RECORD
+
+config EDS_FAULT_RECORD_ON_FATAL_REBOOT
+	bool "Reboot"
+	help
+	  sys_reboot(SYS_REBOOT_WARM).
+
+config EDS_FAULT_RECORD_ON_FATAL_HALT
+	bool "Halt"
+	help
+	  k_fatal_halt(), for a debugger. An armed watchdog still resets the
+	  board; on native_sim the process ends.
+
+endchoice
+
+# ---------------------------------------------------------------------------
 # Device UID  [#57]
 # ---------------------------------------------------------------------------
 

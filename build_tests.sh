@@ -265,9 +265,10 @@ extra_flags_for_test() {
             # [EDS#734] the stored-data pool included.
             echo "${EDS_DTC_STORED_TEST_FLAGS}"
             ;;
-        test_dtc_data_store_power|test_dtc_stored_data_off)
+        test_dtc_data_store_power|test_dtc_stored_data_off|test_fault_record)
             # [EDS#388] The pools without stored data: [EDS#734] 0x05 stays
             # NRC 0x12 and the layout's stored-data fields are not read.
+            # [EDS#870] The fault record keeps its fields in a snapshot.
             echo "${EDS_DTC_STORE_TEST_FLAGS}"
             ;;
         test_dtc_operation_cycle)
@@ -465,6 +466,9 @@ TESTS=(
     test_dtc_data_store_power
     # [EDS#734] The same pools without stored data: 0x05 stays NRC 0x12.
     test_dtc_stored_data_off
+    # [EDS#870] The fault record's core module, linked directly: a default
+    # build does not have it.
+    test_fault_record
     # [EDS#827] Operation cycles and aging, built with the switch on (see
     # extra_flags_for_test()); every other module proves the switch off.
     test_dtc_operation_cycle
@@ -670,6 +674,20 @@ direct_link_srcs_for_test() {
             echo "${ROOT}/tests/runner/test_main.c"
             echo "${ROOT}/project/unity/unity.c"
             echo "${ROOT}/platform/zephyr/nvm_store_append.c"
+            echo "${ROOT}/core/uds_transfer_ctx.c"
+            echo "${ROOT}/core/uds_comm_control.c"
+            echo "${ROOT}/config/did_database.c"
+            echo "${ROOT}/config/dtc_database.c"
+            echo "${ROOT}/config/dtc_mirror.c"
+            echo "${ROOT}/config/dtc_data_store.c"
+            ;;
+        test_fault_record)
+            # [EDS#870] core/eds_fault_record.c is not in STACK_SRCS: its port
+            # functions exist only in this test and in the Zephyr part.
+            echo "${ROOT}/tests/runner/test_main.c"
+            echo "${ROOT}/project/unity/unity.c"
+            echo "${ROOT}/platform/zephyr/nvm_store_mock.c"
+            echo "${ROOT}/core/eds_fault_record.c"
             echo "${ROOT}/core/uds_transfer_ctx.c"
             echo "${ROOT}/core/uds_comm_control.c"
             echo "${ROOT}/config/did_database.c"

@@ -113,6 +113,7 @@ embedded-diagnostics-suite/
 │   ├── uds_session.c/h         # Session FSM (default / extended / programming)
 │   ├── uds_security.c/h        # SecurityAccess manager (AES-128-CMAC)
 │   ├── uds_safety.c/h          # Safety self-test, violation counters
+│   ├── eds_fault_record.c/h    # Fatal error -> DTC at the next boot (opt-in, EDS#870)
 │   └── uds_services/
 │       ├── service_0x10.c      # DiagnosticSessionControl
 │       ├── service_0x11.c      # ECUReset
@@ -219,14 +220,14 @@ embedded-diagnostics-suite/
 │   └── ...                     # + 12 more (DoIP, FreeRTOS, SafeBoot, sensor, robot, CAN FD variants)
 │
 ├── tests/
-│   ├── unit_runnable/          # Canonical Unity unit tests (86 modules)
+│   ├── unit_runnable/          # Canonical Unity unit tests (87 modules)
 │   ├── runner/                 # Shared Unity test-main scaffolding — build_tests.sh
 │   │                           # and tests/CMakeLists.txt each link one module's
 │   │                           # object against libeds_testable.a (built once) + this
 │   ├── mocks/                  # Zephyr port mock + NVM mock for host builds
 │   └── CMakeLists.txt          # CTest path — mirrors build_tests.sh's source list
 │
-├── build_tests.sh              # Runs all 86 unit test modules (repo root, not scripts/)
+├── build_tests.sh              # Runs all 87 unit test modules (repo root, not scripts/)
 ├── build_harness.sh            # Runs all 68 harness tests (repo root, not scripts/;
 │                                # Professional tier — harness/ sources are gitignored)
 └── run_python_tests.sh         # Canonical entrypoint for the whole Python suite —
