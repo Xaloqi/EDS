@@ -282,6 +282,7 @@ jobs:
     outputs:
       runtime: ${{ steps.filter.outputs.runtime }}
       odx: ${{ steps.filter.outputs.odx }}
+      skill: ${{ steps.filter.outputs.skill }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -294,6 +295,7 @@ jobs:
         run: |
           if [ "$EVENT" != "pull_request" ]; then
             echo "runtime=true" >> "$GITHUB_OUTPUT"
+            echo "skill=true" >> "$GITHUB_OUTPUT"
             echo "odx=true" >> "$GITHUB_OUTPUT"; exit 0
           fi
           git diff --name-only "$BASE...$HEAD" > changed.txt
@@ -304,10 +306,17 @@ jobs:
           else
             echo "odx=false" >> "$GITHUB_OUTPUT"
           fi
-          if grep -E -q '^(core/|transport/|platform/|boards/|cmake/|examples/(robot_joint_controller_ecu|robot_arm_three_joints|bms_ecu|canfd_ecu|basic_ecu|basic_ecu_doip|dual_transport_ecu|common)/|scripts/(smoke_|e2e_)[a-z0-9_]+\.py$|Kconfig$|west\.yml$|\.github/workflows/ci\.yml$)' changed.txt; then
+          if grep -E -q '^(core/|transport/|platform/|boards/|cmake/|examples/(robot_joint_controller_ecu|robot_arm_three_joints|bms_ecu|canfd_ecu|basic_ecu|basic_ecu_doip|dual_transport_ecu|common)/|scripts/(smoke_|e2e_)[a-z0-9_]+\.py$|Kconfig$|west\.yml$|\.github/workflows/ci\.yml$|\.github/actions/)' changed.txt; then
             echo "runtime=true" >> "$GITHUB_OUTPUT"
           else
             echo "runtime=false" >> "$GITHUB_OUTPUT"
+          fi
+          # The agent skill's fresh-container run (EDS#840): the skill, or what it builds.
+          if grep -E -q '^(extras/agent-skill/|\.github/actions/xaloqi-tester/)' changed.txt \
+             || grep -E -q '^(core/|transport/|platform/|boards/native_sim/|examples/basic_ecu/|west\.yml$)' changed.txt; then
+            echo "skill=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skill=false" >> "$GITHUB_OUTPUT"
           fi
 
   # ── Job 0: Commit message lint ──────────────────────────────────────────────
@@ -389,6 +398,12 @@ jobs:
       # EDS_TEST_HOOKS. Proves a build without it neither defines nor declares them.
       - name: Verify a production build exports no test-only accessor
         run: python3 scripts/verify_no_test_hooks.py
+
+      # [IDEA-085] PyPI downloads of xaloqi-tester and clones of
+      # xaloqi-testlab-core count outside users. CI takes both from
+      # actions/cache (.github/actions/), never PyPI or a clone per run.
+      - name: Verify CI takes the tester and core from the cache
+        run: python3 scripts/verify_ci_tester_source.py
 
       # [EDS#197 J6] Every UDS server/session/security call in transport/doip/
       # runs on the executor path (doip_on_server()). The canary plants a
@@ -870,7 +885,13 @@ jobs:
         # initial public release. Installing it from real PyPI is also the
         # most representative choice: it's exactly what INSTALL.md Step 6
         # and a real customer's environment already require.
-        run: pip install pyyaml jinja2 pytest pycryptodome xaloqi-tester
+        # [IDEA-085] Pinned to 1.5.0 (what the runner's Python 3.10 resolved
+        # unpinned) and taken from a cached wheel, so PyPI's download count
+        # is not ours on every run.
+        uses: ./.github/actions/xaloqi-tester
+        with:
+          version: "1.5.0"
+          extra: pyyaml jinja2 pytest pycryptodome
 
       - name: Verify pre-committed generated test files exist
         run: |
@@ -2801,7 +2822,10 @@ jobs:
           python-version: "3.11"
 
       - name: Install west, PyYAML and the free tester
-        run: pip install west pyyaml "xaloqi-tester==${TESTLAB_VERSION}"
+        uses: ./EDS/.github/actions/xaloqi-tester
+        with:
+          version: ${{ env.TESTLAB_VERSION }}
+          extra: west pyyaml
 
       - name: The joint YAMLs are what the template gives
         run: python3 EDS/examples/robot_arm_three_joints/make_joints.py --check
@@ -3186,12 +3210,20 @@ jobs:
           python-version: "3.11"
 
       - name: Install west and the released tester
-        run: pip install west python-can "xaloqi-tester==${TESTLAB_VERSION}"
+        uses: ./EDS/.github/actions/xaloqi-tester
+        with:
+          version: ${{ env.TESTLAB_VERSION }}
+          extra: west python-can
 
+      # [IDEA-085] A cached tag tarball, not a git clone per run.
       - name: Fetch the campaign files of the same tag
+        uses: ./EDS/.github/actions/testlab-core
+        with:
+          tag: v${{ env.TESTLAB_VERSION }}
+          path: testlab-core
+
+      - name: The campaign files are there
         run: |
-          git clone --quiet --depth 1 --branch "v${TESTLAB_VERSION}" \
-            https://github.com/Xaloqi/xaloqi-testlab-core.git testlab-core
           test -f testlab-core/examples/dtcs/records_power_cut.yaml
           test -f testlab-core/examples/dtcs/io_control_s3.yaml
 
@@ -3477,7 +3509,10 @@ jobs:
           python-version: "3.11"
 
       - name: Install west and the free tester
-        run: pip install west python-can "xaloqi-tester==1.5.10"
+        uses: ./EDS/.github/actions/xaloqi-tester
+        with:
+          version: "1.5.10"
+          extra: west python-can
 
       - name: Initialize west workspace
         run: west init -l EDS
@@ -4881,8 +4916,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # [IDEA-085] 1.5.0 is what the runner's Python 3.10 resolved unpinned.
       - name: Install Python dependencies
-        run: pip install pyyaml jinja2 pytest pycryptodome xaloqi-tester "jsonschema>=4.18" -r tools/requirements-odx.txt
+        uses: ./.github/actions/xaloqi-tester
+        with:
+          version: "1.5.0"
+          extra: pyyaml jinja2 pytest pycryptodome "jsonschema>=4.18" -r tools/requirements-odx.txt
 
       - name: Run the canonical suite
         env:
@@ -4913,3 +4952,47 @@ jobs:
           name: canonical-suite-outcomes
           path: test-outcomes.json
           if-no-files-found: warn
+
+  # ── Agent skill, followed literally in a fresh container (EDS#840) ─────────
+  # extras/agent-skill/tests/follow_skill.sh runs SKILL.md's bash blocks in
+  # order, with no agent, inside a fresh ubuntu:24.04 container (no host state
+  # but the vcan module): setup, validate, campaign on the simulator, native_sim
+  # build of basic_ecu, conformance vectors over vcan, release evidence. The
+  # tester comes from the cached wheel (IDEA-085), not PyPI.
+  # Fail-first (2026-12-30, local docker): with step 2 pointed at a missing
+  # YAML the run exits 1 at that block (SKILL.md block 4).
+  agent-skill-fresh-container:
+    name: "Agent skill — SKILL.md followed in a fresh container (basic_ecu, native_sim)"
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    needs: changes
+    if: >-
+      github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request' && needs.changes.outputs.skill == 'true')
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Load vcan on the host
+        run: |
+          if ! { sudo modprobe vcan && sudo modprobe can_raw; } 2>/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends "linux-modules-extra-$(uname -r)"
+            sudo modprobe vcan
+            sudo modprobe can_raw
+          fi
+
+      # The wheel is downloaded on a miss with the runner's Python: 1.8.0 needs >= 3.11
+      # (ubuntu-22.04's 3.10 only sees 1.5.0). The container has its own 3.12.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: The tester wheel, from the cache
+        id: wheel
+        uses: ./.github/actions/xaloqi-tester
+        with:
+          version: "1.8.0"
+          download-only: "true"
+
+      - name: Follow SKILL.md in ubuntu:24.04
+        run: bash extras/agent-skill/tests/run_in_container.sh "$GITHUB_WORKSPACE" "${{ steps.wheel.outputs.dir }}"

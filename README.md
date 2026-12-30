@@ -225,6 +225,7 @@ Start from [`examples/basic_ecu/CMakeLists.txt`](examples/basic_ecu/CMakeLists.t
 | **VS Code extension** | Inline YAML validation · hover docs · one-click codegen · auto-run on save · status bar indicator |
 | **MCP server** | `tools/mcp_server.py` — exposes `generate_did_config`, `run_codegen`, `validate_asil_b`, `explain_uds_error` to Claude, Cursor, and any MCP host. Included with Developer and Professional licenses. |
 | **ECU examples** | 16 in `examples/`: basic · basic\_doip · basic\_freertos · basic\_doip\_freertos · basic\_cda\_demo · CAN FD · dual transport (CAN + DoIP) · BMS · motor controller · ARDEP · sensor · sensor\_freertos · safeboot · safeboot\_freertos · robot joint · vehicle state — 5–35 DIDs each, Zephyr and FreeRTOS |
+| **Agent skill** | `extras/agent-skill/SKILL.md` — lets an AI agent check a `diagnostics_config.yaml` with the free tools: validate it, run a campaign on the tester's simulator, build an example for native_sim, test it over vcan, and read a release's evidence. CI follows the steps literally in a fresh container. |
 | **Wireshark dissector** | `extras/wireshark/eds.lua` — UDS service names · NRC descriptions · ISO-TP frame types · DoIP payload decode · load in 3 steps |
 | **CI pipeline** | GitHub Actions — unit tests · integration tests · Zephyr builds (native_sim + STM32) · FreeRTOS ARM · MISRA analysis · DoIP integration · SOVD CDA · full robustness campaign |
 
