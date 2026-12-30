@@ -53,6 +53,12 @@
  *   robot's cycle is a mission). Both run before or in diag_task, the thread
  *   of the DTC monitor (joint_sim_step()).
  *
+ * FAULT RECORD [EDS#870] (CONFIG_EDS_FAULT_RECORD, diagnostics_config.yaml
+ *   fault_record): k_sys_fatal_error_handler() below keeps a fatal error in
+ *   retained RAM and reboots; the next boot sets DTC 0xD00100 from it, after
+ *   the operation cycle has started. Diagnostic information, not a safety
+ *   mechanism.
+ *
  * SPDX-License-Identifier: Apache-2.0
  * =============================================================================
  */
@@ -80,8 +86,14 @@
 #if EDS_ROE_ENABLED
 #include "uds_roe.h"
 #endif
+#if defined(CONFIG_EDS_FAULT_RECORD)
+#include "zephyr_fault_record.h"
+#endif
 #if defined(DIAG_BENCH_PERMANENT_DTC)
 #include "bench_permanent_dtc.h"
+#endif
+#if defined(DIAG_BENCH_FAULT_INJECT)
+#include "bench_fault_inject.h"
 #endif
 #if (defined(DIAG_BENCH_PERMANENT_DTC) && defined(CONFIG_NVS)) || \
     !defined(CONFIG_BOARD_NATIVE_SIM)
@@ -164,6 +176,36 @@ static void security_init(void)
      */
     LOG_WRN("Placeholder AES keys active — inject real keys before production.");
 }
+
+#if defined(CONFIG_EDS_FAULT_RECORD)
+/* ---------------------------------------------------------------------------
+ * [EDS#870] Fault record
+ * ---------------------------------------------------------------------------*/
+
+/* Zephyr calls this for every fatal error, in the context that failed. Nothing
+ * else belongs here: no log, no lock, no flash (docs/INTEGRATION_GUIDE.md 4b.3). */
+void k_sys_fatal_error_handler(unsigned int reason, const struct arch_esf *esf)
+{
+    eds_fault_record_handler(reason, esf);   /* does not return */
+}
+
+static void fault_record_commit(void)
+{
+    eds_fault_record_result_t result = EDS_FAULT_RECORD_NONE;
+    eds_fault_record_t        rec;
+    uds_status_t              rc;
+
+    rc = eds_fault_record_commit(uds_generated_fault_record(), &result, &rec);
+    if (rc != UDS_STATUS_OK) {
+        LOG_ERR("Fault record commit failed: 0x%02X", (unsigned)rc);
+    }
+    if (result != EDS_FAULT_RECORD_NONE) {
+        LOG_ERR("The last run ended in a fatal error: reason %u, PC 0x%08X, %u later%s",
+                (unsigned)rec.reason, (unsigned)rec.pc, (unsigned)rec.later_faults,
+                (result == EDS_FAULT_RECORD_NO_SNAPSHOT) ? " (no snapshot)" : "");
+    }
+}
+#endif /* CONFIG_EDS_FAULT_RECORD */
 
 /* ---------------------------------------------------------------------------
  * RID 0xFF10 StartOperationCycle [EDS#827] (diagnostics_config.yaml, source: app)
@@ -507,6 +549,15 @@ static int example_start(void)
     if (rc != UDS_STATUS_OK) {
         LOG_WRN("Operation cycle start refused: 0x%02X", (unsigned)rc);
     }
+
+#if defined(CONFIG_EDS_FAULT_RECORD)
+    fault_record_commit();   /* after the cycle start, before the UDS loop */
+#endif
+#if defined(DIAG_BENCH_FAULT_INJECT)
+    if (bench_fault_inject_register() != UDS_STATUS_OK) {
+        LOG_ERR("BENCH: fault routine not registered.");
+    }
+#endif
 
     srv = uds_generated_get_server();
     tp  = uds_generated_get_isotp();

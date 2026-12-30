@@ -16,7 +16,16 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   `eds_fault_record_commit()` at the next boot sets one DTC with a snapshot and writes it to NVM. The handler writes no
   flash, takes no mutex, waits for nothing and does not feed the watchdog. Overlays for nucleo_h753zi, frdm_mcxn947
   and native_sim. New module test `test_fault_record`, and `tests/zephyr_fault_record` (real faults and reboots on
-  native_sim) in CI. Not yet run on a board. The YAML and codegen part follows. Integration guide §4b.5.
+  native_sim) in CI. Not yet run on a board. Integration guide §4b.5.
+
+- **`fault_record:` in `diagnostics_config.yaml`** (EDS-toolchain#335, IDEA-075). Names the fault DTC, its snapshot
+  record and the DIDs, each a read-only DID with the new `source: fault_record`; `on_fatal: reboot | halt`. codegen and
+  `config_parser.py` refuse a block that names something undeclared or that core would answer wrongly. The generated
+  `uds_generated_fault_record()` is what `eds_fault_record_commit()` takes. A DID with `source: fault_record` needs the
+  templates of the same release. A YAML without the block generates the same output as before.
+  `robot_joint_controller_ecu` and the three-joint arm use it: DTC 0xD00100, DIDs 0xFD00 to 0xFD04. New bench option
+  `DIAG_BENCH_FAULT_INJECT` (off by default): routine 0xFDF0 raises a real `k_panic()` or `k_oops()`. New CI check
+  `scripts/e2e_fault_record.py`: injected fault, reboot, `19 02`, `19 04`, on native_sim.
 
 - **native_sim: a reboot starts the ECU again instead of ending the process** (Fixes #869, IDEA-086).
   `CONFIG_EDS_NATIVE_SIM_REBOOT_REEXEC` (default y on native_sim, not offered on boards) replaces Zephyr's

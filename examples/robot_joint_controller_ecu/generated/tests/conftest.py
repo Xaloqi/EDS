@@ -4,7 +4,7 @@
 #
 # ECU       : RobotJointController
 # Version   : 1.0.0
-# Generated : 2026-12-28T16:55:57Z
+# Generated : 2026-12-30T17:57:46Z
 #
 # PURPOSE: pytest conftest — shared fixtures backed by xaloqi-tester.
 #
@@ -115,8 +115,8 @@ _LEVEL_KEYS: dict = {
 #: DTC, as (DTC code, record number) in layout order. The model has no fault
 #: monitor, so a record is supported but never stored: 0x19 0x04/0x06 answer the
 #: DTCAndStatusRecord alone, 0x16 the record number alone.
-_DTC_SNAPSHOT_RECORDS: tuple = ((0xA00101, 0x01),)
-_DTC_EXTDATA_RECORDS: tuple = ((0xA00101, 0x01),(0xA00101, 0x02),)
+_DTC_SNAPSHOT_RECORDS: tuple = ((0xA00101, 0x01),(0xD00100, 0x20),)
+_DTC_EXTDATA_RECORDS: tuple = ((0xA00101, 0x01),(0xA00101, 0x02),(0xD00100, 0x01),(0xD00100, 0x02),)
 #: [Xaloqi/EDS#734] The stored-data records (0x19 0x05), as (DTC code, record
 #: number) in layout order; a number space of their own (a snapshot 0x01 and a
 #: stored-data 0x01 of one DTC are two records).
@@ -136,9 +136,9 @@ _DTC_STORED_RECORDS: tuple = ((0xA00101, 0x01),)
 #: unstored, although the stack captures them at a failure. The model has no
 #: NVM, so no power cut.
 _DTC_OPERATION_CYCLE: bool = True
-_DTC_AGING_THRESHOLDS: dict = {0xA00101: 3, }
+_DTC_AGING_THRESHOLDS: dict = {0xA00101: 3,0xD00100: 3, }
 #: (DTC code, record number, content) of each extended-data record, layout order.
-_DTC_EXTDATA_CONTENT: tuple = ((0xA00101, 0x01, 'occurrence_counter'),(0xA00101, 0x02, 'aging_counter'),)
+_DTC_EXTDATA_CONTENT: tuple = ((0xA00101, 0x01, 'occurrence_counter'),(0xA00101, 0x02, 'aging_counter'),(0xD00100, 0x01, 'occurrence_counter'),(0xD00100, 0x02, 'aging_counter'),)
 _DTC_AGING_RECORDS: tuple = tuple((c, r) for c, r, k in _DTC_EXTDATA_CONTENT if k == 'aging_counter')
 #: [Xaloqi/EDS#734] What config/dtc_data_store.c captures at a testFailed 0 -> 1:
 #: (DTC code, 'snapshot' | 'stored', record number, update, ((DID, length), ...)),
@@ -148,12 +148,13 @@ _DTC_AGING_RECORDS: tuple = tuple((c, r) for c, r, k in _DTC_EXTDATA_CONTENT if 
 _DTC_CAPTURES: tuple = (
     (0xA00101, 'snapshot', 0x01, 'latest', ((0xA003, 1),(0xA000, 4),)),
     (0xA00101, 'stored', 0x01, 'first', ((0xA003, 1),(0xA000, 4),)),
+    (0xD00100, 'snapshot', 0x20, 'latest', ((0xFD00, 1),(0xFD01, 8),(0xFD02, 12),(0xFD03, 2),(0xFD04, 4),)),
 )
 #: The value the harness firmware reads for each captured DID at boot (a stub
 #: DID's default_value or zeros, an app DID zeros: harness/app_stubs/), so the
 #: model's captures and the stack's agree byte for byte. These DIDs start there
 #: in the model's store too, instead of the 0xAA fill.
-_DTC_CAPTURE_DID_INIT: dict = {0xA000: bytes([0, 0, 0, 0]),0xA003: bytes([0]), }
+_DTC_CAPTURE_DID_INIT: dict = {0xA000: bytes([0, 0, 0, 0]),0xA003: bytes([0]),0xFD00: bytes([255]),0xFD01: bytes([0, 0, 0, 0, 0, 0, 0, 0]),0xFD02: bytes([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]),0xFD03: bytes([0, 0]),0xFD04: bytes([0, 0, 0, 0]), }
 #: uds_status_t values the monitor and cycle calls return (core/uds_types.h).
 _UDS_STATUS_OK:                     int = 0x00
 _UDS_STATUS_ERR_DID_NOT_FOUND:      int = 0x52
@@ -289,6 +290,11 @@ class _InlineEcuState:
             40977: bytearray([0xAA] * 4),
             40978: bytearray([0xAA] * 4),
             40992: bytearray([0xAA] * 1),
+            64768: bytearray([0xAA] * 1),
+            64769: bytearray([0xAA] * 8),
+            64770: bytearray([0xAA] * 12),
+            64771: bytearray([0xAA] * 2),
+            64772: bytearray([0xAA] * 4),
         }
         # 0x50 = testNotCompletedSinceLastClear | testNotCompletedThisOperationCycle,
         # what EDS reports after registration since v1.20.0 (EDS#448).
@@ -299,6 +305,7 @@ class _InlineEcuState:
             {"code": 10486019, "status": 0x50, "severity": 0x81},
             {"code": 10486529, "status": 0x50, "severity": 0x41},
             {"code": 10486530, "status": 0x50, "severity": 0x41},
+            {"code": 13631744, "status": 0x50, "severity": 0x41},
         ]
         # [Xaloqi/EDS#827] ControlDTCSetting (0x85), the aging counters and the
         # first / most recent failed / confirmed DTC (0x19 0x0B-0x0E; 0 = none).
@@ -497,6 +504,46 @@ class _InlineEcuState:
                 "min_session":  3,
                 "read_sec":     0,
                 "write_sec":    1,
+            },
+            64768: {
+                "data_length":  1,
+                "access_read":  True,
+                "access_write": False,
+                "min_session":  1,
+                "read_sec":     0,
+                "write_sec":    0,
+            },
+            64769: {
+                "data_length":  8,
+                "access_read":  True,
+                "access_write": False,
+                "min_session":  1,
+                "read_sec":     0,
+                "write_sec":    0,
+            },
+            64770: {
+                "data_length":  12,
+                "access_read":  True,
+                "access_write": False,
+                "min_session":  1,
+                "read_sec":     0,
+                "write_sec":    0,
+            },
+            64771: {
+                "data_length":  2,
+                "access_read":  True,
+                "access_write": False,
+                "min_session":  1,
+                "read_sec":     0,
+                "write_sec":    0,
+            },
+            64772: {
+                "data_length":  4,
+                "access_read":  True,
+                "access_write": False,
+                "min_session":  1,
+                "read_sec":     0,
+                "write_sec":    0,
             },
         }
 

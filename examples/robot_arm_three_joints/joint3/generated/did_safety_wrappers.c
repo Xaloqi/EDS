@@ -5,7 +5,7 @@
  *
  * ECU       : RobotArmJoint3
  * Version   : 1.0.0
- * Generated : 2026-12-12T21:00:17Z
+ * Generated : 2026-12-30T17:57:48Z
  * ASIL Level: B
  *
  * PURPOSE: Per-DID safe accessor implementations (ASIL-B).
@@ -425,6 +425,166 @@ uds_status_t did_safe_read_axis0brakeoutput(
 
     /* Step 5 — Invoke DID read callback */
     return did_read_axis0brakeoutput(buf, buf_len, out_len);
+}
+
+/* --------------------------------------------------------------------------
+ * Safe read: DID 0xFD00 — FatalErrorClass
+ * -------------------------------------------------------------------------- */
+uds_status_t did_safe_read_fatalerrorclass(
+    const uds_session_ctx_t  *session_ctx,
+    const uds_security_ctx_t *security_ctx,
+    uint8_t                  *buf,
+    uint16_t                  buf_len,
+    uint16_t                 *out_len)
+{
+    const did_entry_t *entry = NULL;
+
+    /* Step 1 — NULL checks (REQ-SAFE-004) */
+    UDS_SAFETY_RETURN_IF_ERR(uds_safety_check_null_ptr(session_ctx,  "session_ctx"));
+    UDS_SAFETY_RETURN_IF_ERR(uds_safety_check_null_ptr(security_ctx, "security_ctx"));
+    UDS_SAFETY_RETURN_IF_ERR(uds_safety_check_null_ptr(buf,          "buf"));
+    UDS_SAFETY_RETURN_IF_ERR(uds_safety_check_null_ptr(out_len,      "out_len"));
+
+    /* Step 2 — DID lookup (REQ-SAFE-001) */
+    UDS_SAFETY_RETURN_IF_ERR(uds_safety_find_did((uint16_t)64768U, &entry));
+
+    /* Step 3 — Session + security access validation (REQ-SAFE-002/003) */
+    UDS_SAFETY_RETURN_IF_ERR(uds_safety_validate_did_access(
+        entry, session_ctx, security_ctx, UDS_SAFETY_ACCESS_READ));
+
+    /* Step 4 — Buffer bounds check (REQ-SAFE-006) */
+    UDS_SAFETY_RETURN_IF_ERR(uds_safety_check_did_data_length(entry, buf_len));
+
+    /* Step 5 — Invoke DID read callback */
+    return did_read_fatalerrorclass(buf, buf_len, out_len);
+}
+
+/* --------------------------------------------------------------------------
+ * Safe read: DID 0xFD01 — FatalErrorPcLr
+ * -------------------------------------------------------------------------- */
+uds_status_t did_safe_read_fatalerrorpclr(
+    const uds_session_ctx_t  *session_ctx,
+    const uds_security_ctx_t *security_ctx,
+    uint8_t                  *buf,
+    uint16_t                  buf_len,
+    uint16_t                 *out_len)
+{
+    const did_entry_t *entry = NULL;
+
+    /* Step 1 — NULL checks (REQ-SAFE-004) */
+    UDS_SAFETY_RETURN_IF_ERR(uds_safety_check_null_ptr(session_ctx,  "session_ctx"));
+    UDS_SAFETY_RETURN_IF_ERR(uds_safety_check_null_ptr(security_ctx, "security_ctx"));
+    UDS_SAFETY_RETURN_IF_ERR(uds_safety_check_null_ptr(buf,          "buf"));
+    UDS_SAFETY_RETURN_IF_ERR(uds_safety_check_null_ptr(out_len,      "out_len"));
+
+    /* Step 2 — DID lookup (REQ-SAFE-001) */
+    UDS_SAFETY_RETURN_IF_ERR(uds_safety_find_did((uint16_t)64769U, &entry));
+
+    /* Step 3 — Session + security access validation (REQ-SAFE-002/003) */
+    UDS_SAFETY_RETURN_IF_ERR(uds_safety_validate_did_access(
+        entry, session_ctx, security_ctx, UDS_SAFETY_ACCESS_READ));
+
+    /* Step 4 — Buffer bounds check (REQ-SAFE-006) */
+    UDS_SAFETY_RETURN_IF_ERR(uds_safety_check_did_data_length(entry, buf_len));
+
+    /* Step 5 — Invoke DID read callback */
+    return did_read_fatalerrorpclr(buf, buf_len, out_len);
+}
+
+/* --------------------------------------------------------------------------
+ * Safe read: DID 0xFD02 — FatalErrorThread
+ * -------------------------------------------------------------------------- */
+uds_status_t did_safe_read_fatalerrorthread(
+    const uds_session_ctx_t  *session_ctx,
+    const uds_security_ctx_t *security_ctx,
+    uint8_t                  *buf,
+    uint16_t                  buf_len,
+    uint16_t                 *out_len)
+{
+    const did_entry_t *entry = NULL;
+
+    /* Step 1 — NULL checks (REQ-SAFE-004) */
+    UDS_SAFETY_RETURN_IF_ERR(uds_safety_check_null_ptr(session_ctx,  "session_ctx"));
+    UDS_SAFETY_RETURN_IF_ERR(uds_safety_check_null_ptr(security_ctx, "security_ctx"));
+    UDS_SAFETY_RETURN_IF_ERR(uds_safety_check_null_ptr(buf,          "buf"));
+    UDS_SAFETY_RETURN_IF_ERR(uds_safety_check_null_ptr(out_len,      "out_len"));
+
+    /* Step 2 — DID lookup (REQ-SAFE-001) */
+    UDS_SAFETY_RETURN_IF_ERR(uds_safety_find_did((uint16_t)64770U, &entry));
+
+    /* Step 3 — Session + security access validation (REQ-SAFE-002/003) */
+    UDS_SAFETY_RETURN_IF_ERR(uds_safety_validate_did_access(
+        entry, session_ctx, security_ctx, UDS_SAFETY_ACCESS_READ));
+
+    /* Step 4 — Buffer bounds check (REQ-SAFE-006) */
+    UDS_SAFETY_RETURN_IF_ERR(uds_safety_check_did_data_length(entry, buf_len));
+
+    /* Step 5 — Invoke DID read callback */
+    return did_read_fatalerrorthread(buf, buf_len, out_len);
+}
+
+/* --------------------------------------------------------------------------
+ * Safe read: DID 0xFD03 — FatalErrorCount
+ * -------------------------------------------------------------------------- */
+uds_status_t did_safe_read_fatalerrorcount(
+    const uds_session_ctx_t  *session_ctx,
+    const uds_security_ctx_t *security_ctx,
+    uint8_t                  *buf,
+    uint16_t                  buf_len,
+    uint16_t                 *out_len)
+{
+    const did_entry_t *entry = NULL;
+
+    /* Step 1 — NULL checks (REQ-SAFE-004) */
+    UDS_SAFETY_RETURN_IF_ERR(uds_safety_check_null_ptr(session_ctx,  "session_ctx"));
+    UDS_SAFETY_RETURN_IF_ERR(uds_safety_check_null_ptr(security_ctx, "security_ctx"));
+    UDS_SAFETY_RETURN_IF_ERR(uds_safety_check_null_ptr(buf,          "buf"));
+    UDS_SAFETY_RETURN_IF_ERR(uds_safety_check_null_ptr(out_len,      "out_len"));
+
+    /* Step 2 — DID lookup (REQ-SAFE-001) */
+    UDS_SAFETY_RETURN_IF_ERR(uds_safety_find_did((uint16_t)64771U, &entry));
+
+    /* Step 3 — Session + security access validation (REQ-SAFE-002/003) */
+    UDS_SAFETY_RETURN_IF_ERR(uds_safety_validate_did_access(
+        entry, session_ctx, security_ctx, UDS_SAFETY_ACCESS_READ));
+
+    /* Step 4 — Buffer bounds check (REQ-SAFE-006) */
+    UDS_SAFETY_RETURN_IF_ERR(uds_safety_check_did_data_length(entry, buf_len));
+
+    /* Step 5 — Invoke DID read callback */
+    return did_read_fatalerrorcount(buf, buf_len, out_len);
+}
+
+/* --------------------------------------------------------------------------
+ * Safe read: DID 0xFD04 — FatalErrorResetCause
+ * -------------------------------------------------------------------------- */
+uds_status_t did_safe_read_fatalerrorresetcause(
+    const uds_session_ctx_t  *session_ctx,
+    const uds_security_ctx_t *security_ctx,
+    uint8_t                  *buf,
+    uint16_t                  buf_len,
+    uint16_t                 *out_len)
+{
+    const did_entry_t *entry = NULL;
+
+    /* Step 1 — NULL checks (REQ-SAFE-004) */
+    UDS_SAFETY_RETURN_IF_ERR(uds_safety_check_null_ptr(session_ctx,  "session_ctx"));
+    UDS_SAFETY_RETURN_IF_ERR(uds_safety_check_null_ptr(security_ctx, "security_ctx"));
+    UDS_SAFETY_RETURN_IF_ERR(uds_safety_check_null_ptr(buf,          "buf"));
+    UDS_SAFETY_RETURN_IF_ERR(uds_safety_check_null_ptr(out_len,      "out_len"));
+
+    /* Step 2 — DID lookup (REQ-SAFE-001) */
+    UDS_SAFETY_RETURN_IF_ERR(uds_safety_find_did((uint16_t)64772U, &entry));
+
+    /* Step 3 — Session + security access validation (REQ-SAFE-002/003) */
+    UDS_SAFETY_RETURN_IF_ERR(uds_safety_validate_did_access(
+        entry, session_ctx, security_ctx, UDS_SAFETY_ACCESS_READ));
+
+    /* Step 4 — Buffer bounds check (REQ-SAFE-006) */
+    UDS_SAFETY_RETURN_IF_ERR(uds_safety_check_did_data_length(entry, buf_len));
+
+    /* Step 5 — Invoke DID read callback */
+    return did_read_fatalerrorresetcause(buf, buf_len, out_len);
 }
 
 /* --------------------------------------------------------------------------

@@ -5,7 +5,7 @@
  *
  * ECU       : RobotArmJoint2
  * Version   : 1.0.0
- * Generated : 2026-12-12T21:00:17Z
+ * Generated : 2026-12-30T17:57:48Z
  * ASIL Level: B
  *
  * PURPOSE: Compile-time ASIL safety configuration constants.
@@ -118,7 +118,7 @@
 #define GEN_SAFETY_DTC_SUPPORT_MASK   (0xFFU)
 
 /** Number of DIDs declared in diagnostics_config.yaml. */
-#define GEN_SAFETY_DID_COUNT          (12U)
+#define GEN_SAFETY_DID_COUNT          (17U)
 
 /* =============================================================================
  * Override uds_safety.h compile-time gates with generated values.

@@ -5,7 +5,7 @@
  *
  * ECU       : RobotArmJoint2
  * Version   : 1.0.0
- * Generated : 2026-12-12T21:00:17Z
+ * Generated : 2026-12-30T17:57:48Z
  *
  * PURPOSE: Declarations for all generated DID read/write handler functions
  *          and the generated DID registration entry point.
@@ -43,7 +43,7 @@ extern "C" {
  * Generated DID count for this ECU configuration.
  * Must match GEN_DID_COUNT in generated_config.h.
  */
-#define GEN_DID_HANDLER_COUNT (12U)
+#define GEN_DID_HANDLER_COUNT (17U)
 
 /* --------------------------------------------------------------------------
  * Generated DID read handler declarations
@@ -290,6 +290,101 @@ uds_status_t did_read_axis0softlimitnegative(
  * @return UDS_STATUS_OK on success.
  */
 uds_status_t did_read_axis0brakeoutput(
+    uint8_t  *buf,
+    uint16_t  buf_len,
+    uint16_t *out_len);
+
+/**
+ * @brief Read handler for DID 0xFD00 — FatalErrorClass.
+ *
+ * Min session  : UDS_SESSION_DEFAULT
+ * Security level: 0
+ * Data length  : 1 byte(s)
+ *
+ * Generated: calls eds_fault_record_read_class() (source: fault_record).
+ *
+ * @param[out] buf      Output buffer for DID data.
+ * @param[in]  buf_len  Size of buf in bytes (must be >= 1).
+ * @param[out] out_len  Set to number of bytes written.
+ * @return UDS_STATUS_OK on success.
+ */
+uds_status_t did_read_fatalerrorclass(
+    uint8_t  *buf,
+    uint16_t  buf_len,
+    uint16_t *out_len);
+
+/**
+ * @brief Read handler for DID 0xFD01 — FatalErrorPcLr.
+ *
+ * Min session  : UDS_SESSION_DEFAULT
+ * Security level: 0
+ * Data length  : 8 byte(s)
+ *
+ * Generated: calls eds_fault_record_read_pc() (source: fault_record).
+ *
+ * @param[out] buf      Output buffer for DID data.
+ * @param[in]  buf_len  Size of buf in bytes (must be >= 8).
+ * @param[out] out_len  Set to number of bytes written.
+ * @return UDS_STATUS_OK on success.
+ */
+uds_status_t did_read_fatalerrorpclr(
+    uint8_t  *buf,
+    uint16_t  buf_len,
+    uint16_t *out_len);
+
+/**
+ * @brief Read handler for DID 0xFD02 — FatalErrorThread.
+ *
+ * Min session  : UDS_SESSION_DEFAULT
+ * Security level: 0
+ * Data length  : 12 byte(s)
+ *
+ * Generated: calls eds_fault_record_read_thread() (source: fault_record).
+ *
+ * @param[out] buf      Output buffer for DID data.
+ * @param[in]  buf_len  Size of buf in bytes (must be >= 12).
+ * @param[out] out_len  Set to number of bytes written.
+ * @return UDS_STATUS_OK on success.
+ */
+uds_status_t did_read_fatalerrorthread(
+    uint8_t  *buf,
+    uint16_t  buf_len,
+    uint16_t *out_len);
+
+/**
+ * @brief Read handler for DID 0xFD03 — FatalErrorCount.
+ *
+ * Min session  : UDS_SESSION_DEFAULT
+ * Security level: 0
+ * Data length  : 2 byte(s)
+ *
+ * Generated: calls eds_fault_record_read_count() (source: fault_record).
+ *
+ * @param[out] buf      Output buffer for DID data.
+ * @param[in]  buf_len  Size of buf in bytes (must be >= 2).
+ * @param[out] out_len  Set to number of bytes written.
+ * @return UDS_STATUS_OK on success.
+ */
+uds_status_t did_read_fatalerrorcount(
+    uint8_t  *buf,
+    uint16_t  buf_len,
+    uint16_t *out_len);
+
+/**
+ * @brief Read handler for DID 0xFD04 — FatalErrorResetCause.
+ *
+ * Min session  : UDS_SESSION_DEFAULT
+ * Security level: 0
+ * Data length  : 4 byte(s)
+ *
+ * Generated: calls eds_fault_record_read_cause() (source: fault_record).
+ *
+ * @param[out] buf      Output buffer for DID data.
+ * @param[in]  buf_len  Size of buf in bytes (must be >= 4).
+ * @param[out] out_len  Set to number of bytes written.
+ * @return UDS_STATUS_OK on success.
+ */
+uds_status_t did_read_fatalerrorresetcause(
     uint8_t  *buf,
     uint16_t  buf_len,
     uint16_t *out_len);

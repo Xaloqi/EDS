@@ -5,7 +5,7 @@
  *
  * ECU       : RobotArmJoint3
  * Version   : 1.0.0
- * Generated : 2026-12-12T21:00:17Z
+ * Generated : 2026-12-30T17:57:48Z
  *
  * PURPOSE: Public interface for the generated UDS stack initialisation module.
  *
@@ -27,6 +27,7 @@
 #include "isotp.h"
 #include "can_transport.h"
 #endif /* EDS_DOIP_ONLY_BUILD */
+#include "eds_fault_record.h"   /* [EDS-toolchain#335] eds_fault_record_cfg_t */
 
 #ifdef __cplusplus
 extern "C" {
@@ -83,6 +84,21 @@ uds_status_t uds_generated_init(
  *         Returns NULL if uds_generated_init() has not been called.
  */
 uds_server_ctx_t *uds_generated_get_server(void);
+
+/**
+ * @brief The fault record's DTC, snapshot record and DIDs, from fault_record
+ *        in the YAML (EDS-toolchain#335).
+ *
+ * Pass it to eds_fault_record_commit() once per boot, after
+ * uds_generated_init() and before the UDS loop (with operation cycles, after
+ * dtc_database_operation_cycle_start()):
+ *   eds_fault_record_commit(uds_generated_fault_record(), &result, &rec);
+ * Without that call a stored fault is never reported. The application also
+ * calls eds_fault_record_handler() from its k_sys_fatal_error_handler().
+ *
+ * @return Non-NULL pointer to a static configuration.
+ */
+const eds_fault_record_cfg_t *uds_generated_fault_record(void);
 
 /**
  * @brief Return a pointer to the generated ISO-TP context.
