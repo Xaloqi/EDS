@@ -3004,6 +3004,27 @@ jobs:
       - name: Runtime check — DTC snapshot / extended-data records, power cut, clear (EDS#388)
         run: python3 EDS/scripts/e2e_dtc_records.py build-nvs/zephyr/zephyr.exe zcan0
 
+      # [EDS#869, IDEA-086] native_sim re-executes on a reboot
+      # (CONFIG_EDS_NATIVE_SIM_REBOOT_REEXEC, default y): after 11 01 the same
+      # process answers 3E 00 again, in the default session, with D10100 kept
+      # in NVS. Twice. Then the switch off: the process ends at the reset, as
+      # with Zephyr's own sys_arch_reboot().
+      - name: Runtime check — ECUReset on native_sim, the ECU answers again (EDS#869)
+        run: python3 EDS/scripts/e2e_native_sim_reboot.py --bms build-nvs/zephyr/zephyr.exe zcan0
+
+      - name: Runtime check — the same with CONFIG_EDS_NATIVE_SIM_REBOOT_REEXEC=n, the process ends (EDS#869)
+        env:
+          ZEPHYR_TOOLCHAIN_VARIANT: host
+        run: |
+          B="${GITHUB_WORKSPACE}/EDS/boards/native_sim"
+          X="${GITHUB_WORKSPACE}/EDS/examples/bms_ecu/boards/native_sim"
+          west build --pristine -d build-nvs-noreexec -b native_sim EDS/examples/bms_ecu -- \
+            -DDIAG_SKIP_CODEGEN=ON -DCONFIG_EDS_NATIVE_SIM_REBOOT_REEXEC=n \
+            "-DEXTRA_CONF_FILE=${B}/native_sim.conf;${B}/native_sim_realcan.conf;${X}/native_sim_nvs.conf" \
+            "-DDTC_OVERLAY_FILE=${B}/native_sim.overlay;${B}/native_sim_realcan.overlay"
+          ! grep -q '^CONFIG_EDS_NATIVE_SIM_REBOOT_REEXEC=y' build-nvs-noreexec/zephyr/.config
+          python3 EDS/scripts/e2e_native_sim_reboot.py --expect-exit build-nvs-noreexec/zephyr/zephyr.exe zcan0
+
       # codegen --description: the DTC record layout in eds_description.json is
       # what 0x19 0x03 / 0x04 / 0x06 answer on the running ECU.
       - name: Runtime check — the description's DTC record layout matches 0x19 (codegen --description)

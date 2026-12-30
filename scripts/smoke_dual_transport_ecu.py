@@ -32,7 +32,8 @@ through the diagnostic executor.
   5. Latency: every request of phases 2 and 3, timed by the tester, p99 below
      the example's P2server_max (diagnostics_config.yaml, timing).
   6. ECUReset over CAN: 11 01 is answered 51 01, then the ECU resets (on
-     native_sim the process exits: "sys_arch_reboot called"). Its log carries
+     native_sim the process re-executes, EDS#869: "EDS: sys_arch_reboot
+     called", and answers 3E 00 again). Its log carries
      the server's own request_count, which must equal the number of requests
      the testers sent (none of the mix reaches a job step, so the producers
      answer none locally): read from the ECU, not inferred.
@@ -529,12 +530,24 @@ def ecu_reset_board(cs: socket.socket, con: "Console | None") -> None:
 
 def ecu_reset(cs: socket.socket, ecu: subprocess.Popen) -> None:
     check(can_req(cs, b"\x11\x01")[:2] == b"\x51\x01", "CAN 11 01 -> 51 01")
+    # [EDS#869] native_sim re-executes on a reboot: the same process boots
+    # again and answers. Wait for it, then stop it to read its log.
+    back = False
+    deadline = time.monotonic() + 10.0
+    while not back and time.monotonic() < deadline and ecu.poll() is None:
+        try:  # not can_req(): these polls are not counted in SENT (the ECU's counters restart at boot)
+            cs.send(b"\x3E\x00")
+            back = cs.recv(4096)[:2] == b"\x7E\x00"
+        except OSError:  # no answer yet: the ECU is booting
+            time.sleep(0.05)
+    check(back and ecu.poll() is None, "the same ECU process answers 3E 00 again after the reset")
+    ecu.terminate()
     try:
         out, _ = ecu.communicate(timeout=5.0)
     except subprocess.TimeoutExpired:
         ecu.kill()
         out, _ = ecu.communicate()
-    check(b"sys_arch_reboot called" in out, "then the executor resets the ECU")
+    check(b"EDS: sys_arch_reboot called" in out, "then the executor resets the ECU (re-executed)")
     m = re.search(rb"request_count=(\d+) negative_response_count=(\d+)", out)
     sent = SENT["can"] + SENT["doip"]
     if m is None:

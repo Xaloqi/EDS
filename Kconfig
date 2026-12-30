@@ -712,6 +712,29 @@ config EDS_REQUIRE_STACK_CANARIES
 	  native_sim (ARCH_POSIX) is exempt: it is a simulation, never shipped.
 
 # ---------------------------------------------------------------------------
+# native_sim reboot  [EDS#869, IDEA-086]
+# ---------------------------------------------------------------------------
+
+config EDS_NATIVE_SIM_REBOOT_REEXEC
+	bool "native_sim: a reboot starts the ECU again instead of ending the process"
+	default y
+	depends on BOARD_NATIVE_SIM && NATIVE_LIBRARY && REBOOT
+	help
+	  Zephyr's sys_arch_reboot() for native_sim prints a warning and ends
+	  the process, so after an ECUReset (11 01), a watchdog reset or any
+	  sys_reboot() the ECU never answers again. With this option EDS
+	  replaces it: the native simulator runner closes every descriptor
+	  from 3 up and execv()s /proc/self/exe with the same command line.
+	  The PID, stdout/stderr, the working directory and ./flash.bin (NVS
+	  on the flash simulator) are kept; RAM, threads and sockets start
+	  again, as on a board after a warm reset. It prints
+	  "EDS: sys_arch_reboot called with type <n>: re-executing".
+	  Set it to n for the old behaviour (the process exits with 1); the
+	  build is then the same as before this option existed.
+	  Boards: not offered (depends on BOARD_NATIVE_SIM).
+	  Sources: platform/zephyr/native_sim/, cmake/eds_native_sim_reboot.cmake.
+
+# ---------------------------------------------------------------------------
 # Device UID  [#57]
 # ---------------------------------------------------------------------------
 

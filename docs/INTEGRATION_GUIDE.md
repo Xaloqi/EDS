@@ -19,7 +19,7 @@
 2. [RAM and Flash Footprint](#2-ram-and-flash-footprint)
 3. [Five Steps to Integrate into Your Zephyr ECU](#3-five-steps-to-integrate-into-your-zephyr-ecu)
 4. [FreeRTOS Integration](#4-freertos-integration)
-   - 4b: [Fatal faults and resets](#4b-fatal-faults-and-resets)
+   - 4b: [Fatal faults and resets](#4b-fatal-faults-and-resets) (4b.4: [native_sim reboot](#4b4-native_sim-a-reboot-starts-the-ecu-again-eds869))
 5. [SafeBoot — MCUboot DFU over UDS](#5-safeboot--ota-dfu-over-uds)
    - 5b: [DoIP Integration — Ethernet/TCP transport](#5b-doip-integration--ethernettcp-transport)
    - 5c: [SID 0x29 Authentication](#authentication)
@@ -1414,7 +1414,7 @@ spins forever. The reasons are `K_ERR_CPU_EXCEPTION`, `K_ERR_SPURIOUS_IRQ`, `K_E
 | Target | What a fatal error does with the default handler | What is left afterwards |
 |---|---|---|
 | NUCLEO-H753ZI, FRDM-MCXN947 (Zephyr) | The CPU halts with interrupts locked. Nothing feeds the watchdog, so the armed watchdog resets the board: the 100 ms window of `CONFIG_DIAG_WDT_WINDOW_MS` (`boards/*/<board>.conf` set `CONFIG_WATCHDOG=y` and `CONFIG_WDT_DISABLE_AT_BOOT=n`; `platform/zephyr/zephyr_wdt.c` installs the channel with `WDT_FLAG_RESET_SOC`). On the STM32 the IWDG is also armed at boot with `CONFIG_IWDG_STM32_INITIAL_TIMEOUT` (default 100 ms, `drivers/watchdog/wdt_iwdg_stm32.c`) | A fresh ECU. No DTC and no snapshot record the fault; the tester sees a gap of about 100 ms plus the boot. The fault dump may not reach the console before the reset (EDS#860). On the NUCLEO, the RCC reset flags show a watchdog reset |
-| native_sim (Zephyr) | `arch/posix/core/fatal.c` replaces `arch_system_halt()` with `posix_print_error_and_exit("Exiting due to fatal error\n")`. The process ends. (`CONFIG_WATCHDOG=n` on native_sim.) | Nothing runs until something starts the process again. An ECUReset ends the process too: the weak `sys_arch_reboot()` in `arch/posix/core/cpuhalt.c` prints a warning and calls `posix_exit(1)` |
+| native_sim (Zephyr) | `arch/posix/core/fatal.c` replaces `arch_system_halt()` with `posix_print_error_and_exit("Exiting due to fatal error\n")`. The process ends. (`CONFIG_WATCHDOG=n` on native_sim.) | Nothing runs until something starts the process again. A reboot is different (EDS#869): Zephyr's weak `sys_arch_reboot()` in `arch/posix/core/cpuhalt.c` prints a warning and calls `posix_exit(1)`, but EDS replaces it by default (§4b.4), so an ECUReset or a `sys_reboot()` starts the ECU again in the same process |
 | FreeRTOS examples | `vApplicationStackOverflowHook()` and `vApplicationMallocFailedHook()` (`examples/safeboot_freertos_ecu/boards/nucleo_h743zi/freertos_hooks.c`) and `configASSERT()` in the example `FreeRTOSConfig.h` files call `taskDISABLE_INTERRUPTS()` and spin. A HardFault goes to `Default_Handler` in the board's `startup.c`, which spins. The qemu_cortex_m4 boards set `configCHECK_FOR_STACK_OVERFLOW 0`, so a stack overflow there is not caught at all | The CPU spins until a watchdog resets it. No EDS FreeRTOS example arms one; your board's watchdog, if you arm it, does the reset |
 
 **If your handler returns,** Zephyr does not halt: `z_fatal_error()` aborts the current thread (for a fault in an
@@ -1434,8 +1434,8 @@ which EDS pins. Code that supplies its own handler works the same on both.
 | NVM written by EDS: the DTC mirror, the snapshot and extended-data pools (EDS#388), the aging counters (EDS#827), the security attempt counters, the session statistics | Kept, once written | Kept, once written |
 | A DTC status change not yet written | Lost. A monitor-path change is written at most `DTC_MIRROR_FLUSH_INTERVAL_MS` (1,000 ms) after it, plus one NVM write (`config/dtc_mirror.h`, EDS#632). 0x14 and a controlled ECUReset (0x11) write at once. A fatal error inside that window loses the change | Lost, the same window |
 | A RAM area kept out of the linker's RAM (a `zephyr,retained-ram` area, or a `.noinit` section) | Kept on a warm reset, if the SoC does not clear SRAM on that reset. Not yet tried on the NUCLEO-H753ZI or the FRDM-MCXN947 | Lost (the STM32H7's backup SRAM keeps its content with VBAT; it is disabled by default) |
-| native_sim, default build | NVM is the RAM mock (`platform/zephyr/nvm_store_mock.c`): lost when the process ends | — |
-| native_sim with the flash simulator (`examples/robot_joint_controller_ecu/boards/native_sim/native_sim_bench_nvs.conf`) | `flash.bin` in the working directory keeps NVS across a restart of the process | — |
+| native_sim, default build | NVM is the RAM mock (`platform/zephyr/nvm_store_mock.c`): lost at a reboot (§4b.4) and when the process ends | — |
+| native_sim with the flash simulator (`examples/robot_joint_controller_ecu/boards/native_sim/native_sim_bench_nvs.conf`, `examples/bms_ecu/boards/native_sim/native_sim_nvs.conf`) | `flash.bin` in the working directory keeps NVS across a reboot (§4b.4) and across a restart of the process | — |
 
 **A fault during boot cannot be reported by any record.** EDS#860 is the example: after a power cycle, the
 robot example's main thread overflowed its stack inside `dtc_mirror_load()`, before the UDS loop ran. The board
@@ -1485,6 +1485,28 @@ on a board with the watchdog armed, the board still resets about 100 ms later.
 **On FreeRTOS** the same rules apply to `vApplicationStackOverflowHook()`, `vApplicationMallocFailedHook()`,
 `configASSERT()` and your HardFault handler. FreeRTOS has no retention subsystem: keep a record in a `.noinit`
 section with a CRC of your own, and reset with `NVIC_SystemReset()` or by letting your watchdog expire.
+
+### 4b.4 native_sim: a reboot starts the ECU again (EDS#869)
+
+`CONFIG_EDS_NATIVE_SIM_REBOOT_REEXEC` (default y on native_sim; boards do not offer it) replaces Zephyr's
+`sys_arch_reboot()` for native_sim (`platform/zephyr/native_sim/`, added by the module's CMake entry
+`cmake/eds_native_sim_reboot.cmake`). On an ECUReset (11 01), a watchdog reset or any `sys_reboot()`, the native
+simulator runner prints `EDS: sys_arch_reboot called with type <n>: re-executing`, closes every descriptor from 3
+up, and `execv()`s `/proc/self/exe` with the same command line. Its exit tasks do not run, as on a board reset.
+
+| Kept | Starts again |
+|---|---|
+| The PID, stdout and stderr, the working directory, the command line | RAM, every thread, the session (default) |
+| `./flash.bin` of the flash simulator, so NVS keeps the DTC mirror and the security counters | The CAN socket, a DoIP listener, a TAP, any other descriptor (opened again at boot) |
+
+A tester sees what it sees on a board: the positive response, a gap while the ECU boots, then answers again in the
+default session. `scripts/e2e_native_sim_reboot.py` checks that in CI (`bms_ecu`, twice in a row; about 100 ms from
+`51 01` to the first answer to TesterPresent, measured on one Linux development host on 2026-12-30). A fatal error still ends the process: its path is
+`arch_system_halt()` (§4b.1), not a reboot, unless your handler calls `sys_reboot()`.
+
+Set `CONFIG_EDS_NATIVE_SIM_REBOOT_REEXEC=n` for the old behaviour (the process exits with 1 at a reboot). The build is
+then the same as before the option existed. `tests/zephyr_doip_selftest/selftest.conf` does this, because its
+watchdog selftest ends at the first reset.
 
 ---
 
