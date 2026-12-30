@@ -304,7 +304,7 @@ jobs:
           else
             echo "odx=false" >> "$GITHUB_OUTPUT"
           fi
-          if grep -E -q '^(core/|transport/|platform/|boards/|cmake/|examples/(robot_joint_controller_ecu|robot_arm_three_joints|bms_ecu|canfd_ecu|basic_ecu|basic_ecu_doip|dual_transport_ecu|common)/|scripts/(smoke_|e2e_)[a-z0-9_]+\.py$|Kconfig$|west\.yml$|\.github/workflows/ci\.yml$)' changed.txt; then
+          if grep -E -q '^(core/|transport/|platform/|boards/|cmake/|examples/(robot_joint_controller_ecu|robot_arm_three_joints|bms_ecu|canfd_ecu|basic_ecu|basic_ecu_doip|dual_transport_ecu|common)/|scripts/(smoke_|e2e_)[a-z0-9_]+\.py$|Kconfig$|west\.yml$|\.github/workflows/ci\.yml$|\.github/actions/)' changed.txt; then
             echo "runtime=true" >> "$GITHUB_OUTPUT"
           else
             echo "runtime=false" >> "$GITHUB_OUTPUT"
