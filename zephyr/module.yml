@@ -73,8 +73,14 @@ name: xaloqi-eds
 #   (CONFIG_DIAG_*, CONFIG_ISOTP_*, CONFIG_UDS_*) so they are available in
 #   every board's prj.conf without manual include paths.
 # ---------------------------------------------------------------------------
+#
+#   [EDS#869] cmake: zephyr points at zephyr/CMakeLists.txt, not the root.
+#   That file adds only sources a Kconfig switch turns on (the native_sim
+#   reboot re-exec), with zephyr_library_*(), so the root app CMakeLists.txt
+#   is still never added and a build with the switch off is unchanged.
+# ---------------------------------------------------------------------------
 build:
-  # cmake: intentionally absent — see FIX note above.
+  cmake: zephyr
 
   # Kconfig exposes ISO-TP timing and UDS session parameters as first-class
   # Zephyr config symbols — overridable from prj.conf without touching YAML.

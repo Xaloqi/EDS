@@ -11,9 +11,9 @@ CAN single frames (standard library only):
      (0x19 0x02 0x08 lists it, about 56 s after boot)
   2. 0x19 0x15 (permanent DTCs) lists it
   3. (extended session, 14 needs it) 14 FF FF FF answers 54, and the DTC is still confirmed and permanent
-  4. ECUReset (11 01), then the ECU is started again in the same
-     working directory, so ./flash.bin carries the DTC mirror across the
-     "reboot"; the simulated motor is cold again (about 30 degC)
+  4. ECUReset (11 01): native_sim re-executes the same process in the same
+     working directory (EDS#869), so ./flash.bin carries the DTC mirror across
+     the reboot; the simulated motor is cold again (about 30 degC)
   5. 0x19 0x02 0x08 still lists 0xA00101 with its status byte, 0x19 0x15 lists
      it, and 14 FF FF FF still leaves it standing
 
@@ -120,6 +120,18 @@ def wait_boot(sock):
     raise SystemExit("FAIL: ECU did not answer")
 
 
+def reboot_in_place(sock, ecu):
+    """[EDS#869] After 11 01 native_sim re-executes: the same process boots again
+    in the same directory, so ./flash.bin carries the DTC mirror. No restart here."""
+    time.sleep(0.2)
+    if ecu.poll() is not None:
+        raise SystemExit("FAIL: the ECU process ended at the reset (exit %s); "
+                         "built with CONFIG_EDS_NATIVE_SIM_REBOOT_REEXEC=n?" % ecu.returncode)
+    wait_boot(sock)
+    if ecu.poll() is not None:
+        raise SystemExit("FAIL: the ECU process ended after the reset")
+
+
 def main_control(sock, exe, work, ecu, ramp_timeout):
     """Same sequence, DTC not permanent: 14 FF FF FF must clear it."""
     wait_boot(sock)
@@ -133,14 +145,7 @@ def main_control(sock, exe, work, ecu, ramp_timeout):
     # The simulated motor is still hot and re-asserts the DTC every 100 ms, so
     # reboot first (cold again), then clear.
     assert uds(sock, [0x11, 0x01]) == b"\x51\x01"
-    try:
-        ecu.wait(timeout=5)
-    except subprocess.TimeoutExpired:
-        ecu.terminate()
-        ecu.wait()
-    time.sleep(0.5)
-    ecu = start(exe, work)
-    wait_boot(sock)
+    reboot_in_place(sock, ecu)
     assert DTC in confirmed(sock), "DTC not restored from NVM"
     assert uds(sock, [0x14, 0xFF, 0xFF, 0xFF]) == b"\x54"
     assert DTC not in confirmed(sock), "non-permanent DTC survived 14 FF FF FF"
@@ -221,17 +226,9 @@ def main():
               % (DTC, confirmed(sock)[DTC]))
 
         assert uds(sock, [0x11, 0x01]) == b"\x51\x01"
-        try:
-            ecu.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            ecu.terminate()
-            ecu.wait()
-        print("reboot: ECU exited (native_sim sys_reboot); flash.bin kept: %d bytes"
+        reboot_in_place(sock, ecu)
+        print("reboot: the same ECU process booted again (native_sim re-exec, EDS#869); flash.bin kept: %d bytes"
               % os.path.getsize(os.path.join(work, "flash.bin")))
-        time.sleep(0.5)
-
-        ecu = start(exe, work)
-        wait_boot(sock)
         cold = temp_c(sock)
         assert cold <= TEMP_FAULT_C, "not cold after reboot: %d degC" % cold
         after = confirmed(sock)

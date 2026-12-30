@@ -8,6 +8,30 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ---
 ## [Unreleased]
 
+### Added
+
+- **native_sim: a reboot starts the ECU again instead of ending the process** (Fixes #869, IDEA-086).
+  `CONFIG_EDS_NATIVE_SIM_REBOOT_REEXEC` (default y on native_sim, not offered on boards) replaces Zephyr's
+  `sys_arch_reboot()` stub, which called `posix_exit(1)`. The native simulator runner closes every descriptor from 3
+  up and `execv()`s `/proc/self/exe` with the same command line. The PID, stdout/stderr, the working directory and
+  `./flash.bin` are kept. RAM, threads and sockets start again. After an ECUReset (11 01) a tester now sees the ECU
+  answer again, in the default session, with NVS intact. A fatal error still ends the process. The module gains a
+  CMake entry (`zephyr/CMakeLists.txt`, `cmake/eds_native_sim_reboot.cmake`) that adds sources only when the switch
+  is on. With `=n` the native_sim images are byte-identical to before (`basic_ecu` realcan, `bms_ecu` NVS,
+  `robot_joint_controller_ecu` bench NVS, compared without the build-id). The board images are unchanged
+  (`dual_transport_ecu` on nucleo_h753zi, `basic_ecu` on frdm_mcxn947). New CI checks: `scripts/e2e_native_sim_reboot.py`,
+  on and off. `smoke_permanent_dtc.py` and `smoke_dual_transport_ecu.py` now wait for the same process to answer after
+  11 01, instead of starting it again or expecting it to exit. The DoIP executor selftests set the switch to n,
+  because the watchdog selftest ends at its first reset. Integration guide §4b.4.
+
+### Documentation
+
+- **Integration guide §4b: fatal faults and resets** (Fixes #868). What a fatal error does today on the NUCLEO-H753ZI,
+  the FRDM-MCXN947, native_sim and the FreeRTOS examples, quoted from Zephyr at the pin (f59f0907). What survives a
+  reset and what survives a power loss. How to supply `k_sys_fatal_error_handler()`, and what it must not do. It
+  also notes Zephyr 4.5's `CONFIG_RESET_ON_FATAL_ERROR`, and why a fault during boot (#860) cannot be reported. EDS
+  still installs no handler and keeps no fault record.
+
 ## [1.38.0] — 2026-12-29
 
 ### Changed
