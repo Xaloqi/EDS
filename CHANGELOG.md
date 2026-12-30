@@ -8,6 +8,14 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ---
 ## [Unreleased]
 
+### Documentation
+
+- **Integration guide §4b: fatal faults and resets** (Fixes #868). What a fatal error does today on the NUCLEO-H753ZI,
+  the FRDM-MCXN947, native_sim and the FreeRTOS examples, quoted from Zephyr at the pin (f59f0907). What survives a
+  reset and what survives a power loss. How to supply `k_sys_fatal_error_handler()`, and what it must not do. It
+  also notes Zephyr 4.5's `CONFIG_RESET_ON_FATAL_ERROR`, and why a fault during boot (#860) cannot be reported. EDS
+  still installs no handler and keeps no fault record.
+
 ## [1.38.0] — 2026-12-29
 
 ### Changed
