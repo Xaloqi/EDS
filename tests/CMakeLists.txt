@@ -1101,6 +1101,51 @@ set_tests_properties(test_dtc_data_store_power PROPERTIES
 )
 
 # ---------------------------------------------------------------------------
+# test_fault_record  [EDS#870]
+#
+# The fault record's core module over an area in host RAM. Standalone, because
+# a default build does not have the module and its port functions exist only in
+# the test and in the Zephyr part.
+# ---------------------------------------------------------------------------
+add_executable(test_fault_record
+    "${TEST_RUNNER_DIR}/test_main.c"
+    "${TEST_UNIT_DIR}/test_fault_record.c"
+    "${DIAG_PLATFORM_ZEPHYR}/nvm_store_mock.c"
+    "${DIAG_CORE}/eds_fault_record.c"
+    "${DIAG_CORE}/uds_transfer_ctx.c"
+    "${DIAG_CORE}/uds_comm_control.c"
+    "${DIAG_CONFIG}/did_database.c"
+    "${DIAG_CONFIG}/dtc_database.c"
+    "${DIAG_CONFIG}/dtc_mirror.c"
+    "${DIAG_CONFIG}/dtc_data_store.c"
+)
+
+target_include_directories(test_fault_record PRIVATE
+    ${DIAG_INCLUDE_DIRS}
+)
+
+target_compile_options(test_fault_record PRIVATE
+    ${DIAG_TEST_COMPILE_OPTIONS}
+)
+
+target_compile_definitions(test_fault_record PRIVATE
+    UNIT_TEST=1
+    NVM_STORE_HOST_MOCK=1
+    EDS_MSG_BUF_MAX_STACK_BYTES=8192
+    ${EDS_DTC_STORE_TEST_DEFINES}
+)
+
+target_link_libraries(test_fault_record PRIVATE unity)
+
+add_test(NAME test_fault_record COMMAND test_fault_record)
+
+set_tests_properties(test_fault_record PROPERTIES
+    PASS_REGULAR_EXPRESSION "PASS"
+    FAIL_REGULAR_EXPRESSION "FAIL;ERROR;Segmentation fault"
+    TIMEOUT 30
+)
+
+# ---------------------------------------------------------------------------
 # test_nvm_store_zephyr_ops  [#304 Stage 1]
 #
 # Same reasoning as test_nvm_store_append above, and for the same reason:

@@ -1,0 +1,37 @@
+/*
+ * Xaloqi EDS
+ * boards/frdm_mcxn947/frdm_mcxn947_fault_record.overlay
+ *
+ * [EDS#870] The retained area of CONFIG_EDS_FAULT_RECORD: the top 64 bytes of
+ * the 320 KB that the board gives to cpu0. Add it with
+ * -DEXTRA_DTC_OVERLAY_FILE=... next to the board overlay.
+ *
+ * Zephyr counts the main SRAM in KiB (CONFIG_SRAM_SIZE), so the linker's RAM
+ * goes from 320 KB to 319 KB. This SRAM has no data cache in front of it.
+ */
+&sram0 {
+	reg = <0x20000000 (DT_SIZE_K(320) - 64)>;
+};
+
+&sram {
+	eds_fault_record_ram: memory@2004ffc0 {
+		compatible = "zephyr,memory-region", "mmio-sram";
+		reg = <0x2004ffc0 64>;
+		zephyr,memory-region = "EDS_FAULT_RECORD";
+
+		retainedmem {
+			compatible = "zephyr,retained-ram";
+			status = "okay";
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			eds_fault_record: retention@0 {
+				compatible = "zephyr,retention";
+				status = "okay";
+				reg = <0x0 0x40>;
+				prefix = [45 46];
+				checksum = <2>;
+			};
+		};
+	};
+};

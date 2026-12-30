@@ -1,0 +1,31 @@
+/*
+ * Xaloqi EDS
+ * boards/native_sim/native_sim_fault_record.overlay
+ *
+ * [EDS#870] The retained area of CONFIG_EDS_FAULT_RECORD on native_sim: the
+ * host file ./fault_record.bin, mapped at this address
+ * (platform/zephyr/native_sim/native_sim_fault_record_host.c). The address is
+ * free in a native_sim process, 32-bit or 64-bit: the image, the heap and the
+ * libraries are above it, or far below it.
+ */
+/ {
+	eds_fault_record_ram: memory@20000000 {
+		compatible = "mmio-sram";
+		reg = <0x20000000 64>;
+
+		retainedmem {
+			compatible = "zephyr,retained-ram";
+			status = "okay";
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			eds_fault_record: retention@0 {
+				compatible = "zephyr,retention";
+				status = "okay";
+				reg = <0x0 0x40>;
+				prefix = [45 46];
+				checksum = <2>;
+			};
+		};
+	};
+};

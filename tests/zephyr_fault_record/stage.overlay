@@ -1,0 +1,15 @@
+/* A second retained area behind the fault record's, for the test's own stage
+ * number, written through Zephyr's retention API. */
+&eds_fault_record_ram {
+	reg = <0x20000000 128>;
+
+	retainedmem {
+		test_stage: retention@40 {
+			compatible = "zephyr,retention";
+			status = "okay";
+			reg = <0x40 0x10>;
+			prefix = [54 53];
+			checksum = <2>;
+		};
+	};
+};

@@ -379,8 +379,8 @@ jobs:
         run: |
           result=$(bash build_tests.sh 2>&1 | tail -3)
           echo "$result"
-          echo "$result" | grep -q "86 passed, 0 failed" || \
-            (echo "ERROR: Expected '86 passed, 0 failed'" && exit 1)
+          echo "$result" | grep -q "87 passed, 0 failed" || \
+            (echo "ERROR: Expected '87 passed, 0 failed'" && exit 1)
 
       # [#119] Prose-side counterpart of the step above. The step above keeps
       # this workflow honest about the module count; nothing used to keep the
@@ -1272,6 +1272,27 @@ jobs:
           grep -q "PASS - test_corrupted_write_refused_at_its_0x36" flash-verify-test.log
           grep -q "PASS - test_clean_download_no_region_readback_at_exit" flash-verify-test.log
           grep -q "PROJECT EXECUTION SUCCESSFUL" flash-verify-test.log
+
+      # [EDS#870] The fault record through real fatal errors and reboots: six
+      # boots of one process (EDS#869). Zephyr's retention_is_valid() must accept
+      # what the handler wrote. Then the default handler in place of EDS's: the
+      # test must fail, because nothing survives the first fault.
+      - name: Fault record over a reboot, native_sim (#870)
+        env:
+          ZEPHYR_TOOLCHAIN_VARIANT: host
+        run: |
+          west build --pristine -d build-870 -b native_sim EDS/tests/zephyr_fault_record
+          mkdir -p run-870 && cd run-870
+          timeout 60 ../build-870/zephyr/zephyr.exe | tee ../fault-record-test.log
+          cd ..
+          grep -qx "FAULT RECORD SELFTEST: PASS" fault-record-test.log
+          test "$(grep -c '^stage ' fault-record-test.log)" = 6
+          west build --pristine -d build-870-off -b native_sim EDS/tests/zephyr_fault_record -- -DFAULT_RECORD_NO_HANDLER=ON
+          mkdir -p run-870-off && cd run-870-off
+          ! timeout 60 ../build-870-off/zephyr/zephyr.exe > ../fault-record-off.log 2>&1
+          cd ..
+          ! grep -q "FAULT RECORD SELFTEST: PASS" fault-record-off.log
+          test "$(grep -c '^stage ' fault-record-off.log)" = 1
 
       # [EDS#52 A1] SID 0x29 crypto provider. (1) The FreeRTOS reference
       # binding against the mbedTLS 3.6.0 this workspace fetched, on the host:

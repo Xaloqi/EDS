@@ -19,7 +19,7 @@
 2. [RAM and Flash Footprint](#2-ram-and-flash-footprint)
 3. [Five Steps to Integrate into Your Zephyr ECU](#3-five-steps-to-integrate-into-your-zephyr-ecu)
 4. [FreeRTOS Integration](#4-freertos-integration)
-   - 4b: [Fatal faults and resets](#4b-fatal-faults-and-resets) (4b.4: [native_sim reboot](#4b4-native_sim-a-reboot-starts-the-ecu-again-eds869))
+   - 4b: [Fatal faults and resets](#4b-fatal-faults-and-resets) (4b.4: [native_sim reboot](#4b4-native_sim-a-reboot-starts-the-ecu-again-eds869), 4b.5: [fault record](#4b5-fault-record-a-fatal-error-becomes-a-dtc-eds870))
 5. [SafeBoot — MCUboot DFU over UDS](#5-safeboot--ota-dfu-over-uds)
    - 5b: [DoIP Integration — Ethernet/TCP transport](#5b-doip-integration--ethernettcp-transport)
    - 5c: [SID 0x29 Authentication](#authentication)
@@ -588,6 +588,9 @@ target_sources(app PRIVATE
     ${EDS_ROOT}/config/dtc_mirror.c
     ${EDS_ROOT}/config/dtc_data_store.c                   # snapshot / extended data (0x19, EDS#388)
     ${EDS_ROOT}/config/routine_database.c
+
+    # Fault record (§4b.5): do not list it. With CONFIG_EDS_FAULT_RECORD=y the EDS module
+    # adds ${EDS_ROOT}/core/eds_fault_record.c and its Zephyr part to the app target.
 
     # DFU / firmware download support
     ${EDS_ROOT}/core/uds_transfer_ctx.c
@@ -1399,7 +1402,8 @@ A minimal `FreeRTOSConfig.h` for QEMU Cortex-M4 is provided at `examples/basic_e
 ## 4b. Fatal faults and resets
 
 What happens today when the firmware hits a fatal error, what survives the reset that follows, and how to supply
-your own handler (EDS#868). EDS itself does not install a fatal-error handler and keeps no record of a fault.
+your own handler (EDS#868). By default EDS installs no fatal-error handler and keeps no record of a fault;
+`CONFIG_EDS_FAULT_RECORD` (§4b.5) adds both.
 Zephyr source below is quoted at the pin `f59f0907`.
 
 ### 4b.1 What happens today, per target
@@ -1433,7 +1437,7 @@ which EDS pins. Code that supplies its own handler works the same on both.
 | RAM: session, security state, the DTC table, `.bss` and `.data` | Lost (re-initialised at boot) | Lost |
 | NVM written by EDS: the DTC mirror, the snapshot and extended-data pools (EDS#388), the aging counters (EDS#827), the security attempt counters, the session statistics | Kept, once written | Kept, once written |
 | A DTC status change not yet written | Lost. A monitor-path change is written at most `DTC_MIRROR_FLUSH_INTERVAL_MS` (1,000 ms) after it, plus one NVM write (`config/dtc_mirror.h`, EDS#632). 0x14 and a controlled ECUReset (0x11) write at once. A fatal error inside that window loses the change | Lost, the same window |
-| A RAM area kept out of the linker's RAM (a `zephyr,retained-ram` area, or a `.noinit` section) | Kept on a warm reset, if the SoC does not clear SRAM on that reset. Not yet tried on the NUCLEO-H753ZI or the FRDM-MCXN947 | Lost (the STM32H7's backup SRAM keeps its content with VBAT; it is disabled by default) |
+| A RAM area kept out of the linker's RAM (a `zephyr,retained-ram` area, or a `.noinit` section) | Kept on a warm reset, if the SoC does not clear SRAM on that reset. Not yet tried on the NUCLEO-H753ZI or the FRDM-MCXN947. `CONFIG_EDS_FAULT_RECORD` uses such an area (§4b.5) | Lost (the STM32H7's backup SRAM keeps its content with VBAT; it is disabled by default) |
 | native_sim, default build | NVM is the RAM mock (`platform/zephyr/nvm_store_mock.c`): lost at a reboot (§4b.4) and when the process ends | — |
 | native_sim with the flash simulator (`examples/robot_joint_controller_ecu/boards/native_sim/native_sim_bench_nvs.conf`, `examples/bms_ecu/boards/native_sim/native_sim_nvs.conf`) | `flash.bin` in the working directory keeps NVS across a reboot (§4b.4) and across a restart of the process | — |
 
@@ -1507,6 +1511,84 @@ default session. `scripts/e2e_native_sim_reboot.py` checks that in CI (`bms_ecu`
 Set `CONFIG_EDS_NATIVE_SIM_REBOOT_REEXEC=n` for the old behaviour (the process exits with 1 at a reboot). The build is
 then the same as before the option existed. `tests/zephyr_doip_selftest/selftest.conf` does this, because its
 watchdog selftest ends at the first reset.
+
+### 4b.5 Fault record: a fatal error becomes a DTC (EDS#870)
+
+`CONFIG_EDS_FAULT_RECORD` (default n, Zephyr only) keeps the first fatal error over a warm reset and reports it as
+one DTC with a snapshot. It is diagnostic information, not a safety mechanism. Off, the build is unchanged.
+
+**1. Turn it on.** The record needs 64 bytes of RAM outside the linker's RAM, the devicetree node
+`eds_fault_record`. Without the node, Kconfig prints a warning and leaves the switch off, and the calls below do not
+link. Three overlays are ready; add one with `-DEXTRA_DTC_OVERLAY_FILE=`:
+
+| Overlay | Area | RAM it takes |
+|---|---|---|
+| `boards/nucleo_h753zi/nucleo_h753zi_fault_record.overlay` | The top of the DTCM, which the data cache does not hold (§4b.3) | 64 bytes of DTCM |
+| `boards/frdm_mcxn947/frdm_mcxn947_fault_record.overlay` | The top of `sram0` | 1 KB: Zephyr counts the main SRAM in KB |
+| `boards/native_sim/native_sim_fault_record.overlay` | `./fault_record.bin`, a mapped host file; delete it for a power cycle | none |
+
+For another board, copy one: a `zephyr,retention` node of 64 bytes, `prefix = [45 46]`, `checksum = <2>`, 32-byte
+aligned, in a `zephyr,retained-ram` node. The build checks these. If the area is in cached RAM, the handler cleans its
+cache lines on a Cortex-M; on another CPU with a data cache it needs `CONFIG_CACHE_MANAGEMENT=y`.
+
+**2. Call the handler** (`platform/zephyr/zephyr_fault_record.h`):
+
+```c
+#include "zephyr_fault_record.h"
+
+void k_sys_fatal_error_handler(unsigned int reason, const struct arch_esf *esf)
+{
+    eds_fault_record_handler(reason, esf);   /* does not return */
+}
+```
+
+It stores Zephyr's reason, the PC and LR, the thread name and the uptime, then reboots, or halts with
+`CONFIG_EDS_FAULT_RECORD_ON_FATAL_HALT=y`. It keeps the rules of §4b.3 and does not call `LOG_PANIC()`. With deferred
+logging, Zephyr's own fault dump is therefore lost at the reboot. If a record is already waiting, it keeps that one
+(the first fault is usually the cause) and counts the new one.
+
+**3. Register the DTC and the DIDs** like any other, with a snapshot record that holds the DIDs. The read callbacks
+are in `core/eds_fault_record.h`. Multi-byte values are big-endian.
+
+| DID (example) | Callback | Bytes | Content |
+|---|---|---|---|
+| 0xFD00 | `eds_fault_record_read_class` | 1 | Zephyr's reason (`K_ERR_*`, or the architecture's value above them); 0xFF: no fault |
+| 0xFD01 | `eds_fault_record_read_pc` | 8 | PC, then LR; 0: not available. You need the ELF to map them to a function |
+| 0xFD02 | `eds_fault_record_read_thread` | 12 | Thread name, truncated. For a fault in an ISR, the thread it interrupted |
+| 0xFD03 | `eds_fault_record_read_count` | 2 | Fatal errors since the last commit, this one included |
+| 0xFD04 | `eds_fault_record_read_cause` | 4 | `hwinfo_get_reset_cause()` flags; 0: unknown (FRDM-MCXN947 on v3.7, native_sim). On the STM32 the flags add up until your application clears them |
+
+The PC and LR tell a tester where your code runs. Leave that DID out of the snapshot if your security analysis
+says so.
+
+**4. Commit once per boot,** after `uds_generated_init()` and `dtc_database_operation_cycle_start()` if you use it,
+and before the UDS loop:
+
+```c
+static const eds_fault_record_cfg_t cfg = {
+    .dtc_code = 0xD00100, .snapshot_record = 0x20,
+    .did_class = 0xFD00, .did_pc = 0xFD01, .did_thread = 0xFD02, .did_count = 0xFD03, .did_cause = 0xFD04,
+};
+eds_fault_record_result_t result;
+eds_fault_record_t rec;
+uds_status_t rc = eds_fault_record_commit(&cfg, &result, &rec);
+```
+
+| Found at boot | What the commit does |
+|---|---|
+| A record | Sets the DTC (testFailed, confirmedDTC and bits 1, 2 and 5), which captures the snapshot, writes the DTC mirror to NVM, and clears the area |
+| A record whose commit did not finish | Clears the area first, then sets the DTC without a new snapshot. It does not try again, because reading the snapshot may be what failed |
+| Nothing, or a record with a wrong CRC | Reports the DTC's test as passed: testFailed clears and confirmedDTC stays, so the DTC can age (EDS#827). The DIDs answer the last stored snapshot |
+
+**What it does not cover:**
+
+- a fault on every boot before the commit (EDS#860): the record waits, but nothing reads it;
+- a power loss before the commit;
+- on native_sim, the PC (`k_panic()` and `k_oops()` pass no exception frame) and memory faults, which end the process.
+
+`tests/zephyr_fault_record` runs it through real fatal errors and reboots on native_sim, in CI. Whether the area keeps
+its content on the NUCLEO-H753ZI and the FRDM-MCXN947, over a software reset and over a watchdog reset, has not been
+tested on the boards yet.
 
 ---
 
