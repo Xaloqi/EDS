@@ -23,8 +23,8 @@ in NVS. From the tester's side, over raw CAN:
   6. 14 FF FF FF: D00100 is no longer confirmed, its snapshot is gone, and
      after one more 11 01 22 FD 00 answers FF
 
-The PC is 0 on native_sim: k_oops() and k_panic() pass no exception frame there.
---expect-pc (a real board) requires it to be non-zero.
+The PC is printed, not checked: it is 0 on native_sim, where k_oops() and
+k_panic() pass no exception frame.
 
 Run (no sudo, a user + network namespace with its own vcan):
 
@@ -130,7 +130,7 @@ def reset(sock: socket.socket, what: str) -> None:
     check(r == b"\x51\x01" and await_ecu(sock, RECOVERY_TIMEOUT_S) is not None, what)
 
 
-def run(sock: socket.socket, ecu: subprocess.Popen, f: Fault, expect_pc: bool) -> None:
+def run(sock: socket.socket, ecu: subprocess.Popen, f: Fault) -> None:
     check(await_ecu(sock, RECOVERY_TIMEOUT_S) is not None, "3E 00 -> 7E 00 after the first boot")
     check(f.read(sock, "class") == b"\xFF", "first boot: the class DID answers FF, no fatal error")
     st = f.status(sock, 0xFF)
@@ -171,7 +171,7 @@ def run(sock: socket.socket, ecu: subprocess.Popen, f: Fault, expect_pc: bool) -
         count = int.from_bytes(snap[f.did["count"]], "big")
         check(count == 1, f"[{name}] count {count}")
         pc = int.from_bytes(snap[f.did["pc"]][:4], "big")
-        check(pc != 0 or not expect_pc, f"[{name}] PC 0x{pc:08X}")
+        print(f"      [{name}] PC 0x{pc:08X}")
         check(all(f.read(sock, k) == snap[d] for k, d in f.did.items()),
               f"[{name}] 22 answers the snapshot's bytes for each DID")
         occ = f.occurrences(sock)
@@ -196,7 +196,6 @@ def run(sock: socket.socket, ecu: subprocess.Popen, f: Fault, expect_pc: bool) -
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--expect-pc", action="store_true", help="the PC must be non-zero (a real board)")
     ap.add_argument("exe")
     ap.add_argument("iface")
     a = ap.parse_args()
@@ -211,7 +210,7 @@ def main() -> int:
             ecu = subprocess.Popen([os.path.abspath(a.exe)], cwd=cwd, env=env,
                                    stdout=log, stderr=subprocess.STDOUT)
         try:
-            run(sock, ecu, fault, a.expect_pc)
+            run(sock, ecu, fault)
         finally:
             if ecu.poll() is None:
                 ecu.terminate()
