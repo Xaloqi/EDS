@@ -53,6 +53,13 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **`sensor_ecu`: the campaigns in its `diagnostics_config.yaml` run again** (Fixes #883). TestLab refused a key in three
+  `read_dtc` steps, and two `assert` steps read a variable that is only set when the routine returns data. New CI check
+  `scripts/check_example_campaigns.py`: TestLab accepts every campaign in `examples/`, and those inside a
+  `diagnostics_config.yaml` pass on the simulator.
+- **Python test floors are the current counts** (Fixes #885): developer 2,298 and professional 3,418 of 3,440, both measured
+  again. Most floors were too low, so a suite could lose cases unnoticed. Both SafeBoot professional floors were too high (130, now
+  128: the tests for DID 0xF186 left them), so a Professional checkout reported them BLOCKED.
 - **Robustness phase F compiles the robot example's generated C again** (Fixes #876). The gcc syntax check passed only
   some `CONFIG_EDS_*` prefixes from `prj.conf`, so the fault record's `#error` stopped it. It now passes all of them,
   and runs without the commercial templates, so this repo's CI runs it too (303 passed there, was 292).

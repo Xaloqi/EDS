@@ -10,8 +10,8 @@ commercial deliverable (#68), absent from a Developer-tier checkout (every
 public clone and CI run), which reports the harness suite **BLOCKED**, not a
 pass, per ADR-005 (execution-truth semantics — see `xaloqi-knowledge`'s
 `decisions/ADR-005-execution-truth-semantics.md`). The canonical Python suite
-(`run_python_tests.sh`) executes **2,184 of 3,377** collected cases in a
-Developer-tier checkout and **3,298 of 3,377** with the Professional harness
+(`run_python_tests.sh`) executes **2,298 of 3,440** collected cases in a
+Developer-tier checkout and **3,418 of 3,440** with the Professional harness
 present — see "Canonical whole-suite floors" below for the per-suite
 breakdown. FreeRTOS, SafeBoot (Zephyr + FreeRTOS), DoIP, and sensor examples
 all covered.
@@ -80,28 +80,28 @@ automatically by whether `harness/harness_main.c` exists:
 
 Both columns below were measured by running `run_python_tests.sh` once per
 profile, under `bash --noprofile --norc -eo pipefail`
-(v1.14.0 Phase 4a). Of 3,102 collected cases:
+(last measured 2026-12-31, after v1.38.0). Of 3,440 collected cases:
 
 | Suite | Developer executed (floor) | Professional executed (floor) |
 |---|---|---|
 | `tests/` | 0 — **no floor, always BLOCKED** (#260) | 0 — **no floor, always BLOCKED** (#260) |
-| `examples/ardep_ecu` | 312 | 450 |
-| `examples/basic_ecu` | 426 | 629 |
-| `examples/basic_ecu_doip` | 99 | 155 |
-| `examples/basic_ecu_doip_freertos` | 99 | 155 |
-| `examples/basic_ecu_freertos` | 99 | 155 |
-| `examples/bms_ecu` | 228 | 331 |
-| `examples/canfd_ecu` | 49 | 84 |
-| `examples/dual_transport_ecu` | 99 | 155 |
-| `examples/motor_controller_ecu` | 263 | 379 |
-| `examples/robot_joint_controller_ecu` | 142 | 215 |
-| `examples/safeboot_ecu` | 79 | 130 |
-| `examples/safeboot_freertos_ecu` | 79 | 130 |
-| `examples/sensor_ecu` | 105 | 165 |
-| `examples/sensor_ecu_freertos` | 105 | 165 |
-| **Total** | **2,184 of 3,377** | **3,298 of 3,377** |
+| `examples/ardep_ecu` | 315 | 453 |
+| `examples/basic_ecu` | 440 | 632 |
+| `examples/basic_ecu_doip` | 102 | 158 |
+| `examples/basic_ecu_doip_freertos` | 102 | 158 |
+| `examples/basic_ecu_freertos` | 102 | 158 |
+| `examples/bms_ecu` | 242 | 351 |
+| `examples/canfd_ecu` | 51 | 86 |
+| `examples/dual_transport_ecu` | 102 | 158 |
+| `examples/motor_controller_ecu` | 266 | 382 |
+| `examples/robot_joint_controller_ecu` | 202 | 290 |
+| `examples/safeboot_ecu` | 79 | 128 |
+| `examples/safeboot_freertos_ecu` | 79 | 128 |
+| `examples/sensor_ecu` | 108 | 168 |
+| `examples/sensor_ecu_freertos` | 108 | 168 |
+| **Total** | **2,298 of 3,440** | **3,418 of 3,440** |
 
-**What the denominator counts, and what it does not.** 3,102 is the total
+**What the denominator counts, and what it does not.** 3,440 is the total
 collected by the fourteen example suites — the ones that can contribute to a
 claim. It is identical in both profiles: the same cases are collected either
 way, and the profile decides how many *execute*.
@@ -114,10 +114,10 @@ count varies with the *environment* rather than the product (Python version,
 which optional packages are installed), which is what made the published
 denominator drift in the first place.
 
-One consequence worth stating plainly: `examples/basic_ecu` executes **426**
-as cloned and **573** in a licensed install, because the robustness suite's
+One consequence worth stating plainly: `examples/basic_ecu` executes **440**
+as cloned and **632** in a licensed install, because the robustness suite's
 codegen phases skip without the commercial `tools/templates/`. The developer
-floor is therefore 426 — the minimum the *declared* environment guarantees,
+floor is therefore 440 — the minimum the *declared* environment guarantees,
 which is what CI can verify on every PR. `lessons/run-037` is the underlying
 class: CI and a paying customer run different products, and a number measured
 in one must not be published as if it described the other.
@@ -129,10 +129,10 @@ in either profile), and it additionally has a real bug tracked at #260. A
 floor of 0 would let it report PASS having executed nothing, which is exactly
 what ADR-005 rule 1 forbids, so it stays BLOCKED unconditionally.
 
-The gap between the two profiles' totals (824 cases) and the gap to full
-collection (223 cases even at Professional tier) is cases gated on further
-commercial prerequisites — TestLab, template-generated DID/routine variants,
-firmware-backed cases — not failures. See `test-outcomes.json` (written by
+The gap between the two profiles' totals (1,120 cases) is cases gated on
+commercial prerequisites: the firmware harness and the codegen templates. The
+22 cases that no profile executes do not apply to the example's YAML (for
+instance, it has no read-secured DID). Neither is a failure. See `test-outcomes.json` (written by
 every `run_python_tests.sh` run) for the machine-readable per-suite outcome,
 including which profile produced it.
 

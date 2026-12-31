@@ -128,36 +128,36 @@ else
 fi
 
 declare -A FLOOR_DEVELOPER=(
-    ["examples/ardep_ecu"]=312
-    ["examples/basic_ecu"]=426
-    ["examples/basic_ecu_doip"]=99
-    ["examples/basic_ecu_doip_freertos"]=99
-    ["examples/basic_ecu_freertos"]=99
-    ["examples/bms_ecu"]=228
-    ["examples/canfd_ecu"]=49
-    ["examples/dual_transport_ecu"]=99
-    ["examples/motor_controller_ecu"]=263
-    ["examples/robot_joint_controller_ecu"]=142
+    ["examples/ardep_ecu"]=315
+    ["examples/basic_ecu"]=440
+    ["examples/basic_ecu_doip"]=102
+    ["examples/basic_ecu_doip_freertos"]=102
+    ["examples/basic_ecu_freertos"]=102
+    ["examples/bms_ecu"]=242
+    ["examples/canfd_ecu"]=51
+    ["examples/dual_transport_ecu"]=102
+    ["examples/motor_controller_ecu"]=266
+    ["examples/robot_joint_controller_ecu"]=202
     ["examples/safeboot_ecu"]=79
     ["examples/safeboot_freertos_ecu"]=79
-    ["examples/sensor_ecu"]=105
-    ["examples/sensor_ecu_freertos"]=105
+    ["examples/sensor_ecu"]=108
+    ["examples/sensor_ecu_freertos"]=108
 )
 declare -A FLOOR_PROFESSIONAL=(
-    ["examples/ardep_ecu"]=450
-    ["examples/basic_ecu"]=629
-    ["examples/basic_ecu_doip"]=155
-    ["examples/basic_ecu_doip_freertos"]=155
-    ["examples/basic_ecu_freertos"]=155
-    ["examples/bms_ecu"]=331
-    ["examples/canfd_ecu"]=84
-    ["examples/dual_transport_ecu"]=155
-    ["examples/motor_controller_ecu"]=379
-    ["examples/robot_joint_controller_ecu"]=215
-    ["examples/safeboot_ecu"]=130
-    ["examples/safeboot_freertos_ecu"]=130
-    ["examples/sensor_ecu"]=165
-    ["examples/sensor_ecu_freertos"]=165
+    ["examples/ardep_ecu"]=453
+    ["examples/basic_ecu"]=632
+    ["examples/basic_ecu_doip"]=158
+    ["examples/basic_ecu_doip_freertos"]=158
+    ["examples/basic_ecu_freertos"]=158
+    ["examples/bms_ecu"]=351
+    ["examples/canfd_ecu"]=86
+    ["examples/dual_transport_ecu"]=158
+    ["examples/motor_controller_ecu"]=382
+    ["examples/robot_joint_controller_ecu"]=290
+    ["examples/safeboot_ecu"]=128
+    ["examples/safeboot_freertos_ecu"]=128
+    ["examples/sensor_ecu"]=168
+    ["examples/sensor_ecu_freertos"]=168
 )
 
 # floor_for LABEL — echoes the declared floor for the active profile, or

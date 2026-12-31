@@ -297,7 +297,6 @@ jobs:
 
       # Capture all active DTCs
       - action:   read_dtc
-        sub_fn:   reportAllSupportedDTCs
         save_as:  active_dtcs
 
       # Return to default session
@@ -343,22 +342,17 @@ jobs:
       - action:   routine
         id:       "0xFF01"
         sub_fn:   start
-        save_as:  selftest_result
 
-      # Get self-test results
+      # Get self-test results. An NRC fails either step. The ECU answers one byte,
+      # 0x00 = passed; the simulator answers none, so it is not asserted here. On a
+      # real ECU, add:  {action: assert, variable: selftest_output, contains: "00"}
       - action:   routine
         id:       "0xFF01"
         sub_fn:   requestResults
         save_as:  selftest_output
 
-      # Assert self-test did not return an NRC
-      - action:   assert
-        variable: selftest_result
-        not_nrc:  true
-
       # Check for any active DTCs
       - action:   read_dtc
-        sub_fn:   reportAllSupportedDTCs
         save_as:  active_dtcs
 
       - action: session
@@ -385,15 +379,10 @@ jobs:
       - action: security_access
         level:  1
 
-      # Run reset routine
+      # Run reset routine (it returns no data; an NRC fails the step)
       - action:   routine
         id:       "0xFF00"
         sub_fn:   start
-        save_as:  reset_result
-
-      - action:   assert
-        variable: reset_result
-        not_nrc:  true
 
       # Read back thresholds to confirm reset
       - action:    read_did
@@ -501,7 +490,6 @@ jobs:
 
       # Read back — if faults immediately re-assert, the condition persists
       - action:   read_dtc
-        sub_fn:   reportAllSupportedDTCs
         save_as:  dtcs_after_clear
 
       - action: session
