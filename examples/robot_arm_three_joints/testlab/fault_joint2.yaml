@@ -5,7 +5,7 @@
 # and joints 1 and 3 must not. The steps name their joint with `ecu:`.
 #
 # Needs joint 2 built with -DDIAG_BENCH_FAULT_INJECT=ON (bench only, NOT FOR
-# PRODUCTION) and a TestLab with inject_fault and await_ecu (after 1.9.0).
+# PRODUCTION) and a TestLab with inject_fault and await_ecu (1.10.0 or later).
 # On native_sim: scripts/e2e_testlab_fault_inject.py, which also checks on the
 # bus that joints 1 and 3 did answer before joint 2 came back.
 #

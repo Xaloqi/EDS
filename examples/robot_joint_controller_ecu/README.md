@@ -87,7 +87,7 @@ To see it, build with `-DDIAG_BENCH_FAULT_INJECT=ON` (off by default, **not for 
 
 `scripts/e2e_fault_record.py` does the three native_sim classes over raw CAN and reads the DTC back; CI runs it.
 `testlab/fault_injection.yaml` is the same test as a TestLab campaign, one job per class, with the actions
-`inject_fault` and `await_ecu` (xaloqi-tester after 1.9.0). `scripts/e2e_testlab_fault_inject.py` runs it on native_sim.
+`inject_fault` and `await_ecu` (xaloqi-tester 1.10.0 or later). `scripts/e2e_testlab_fault_inject.py` runs it on native_sim.
 All four classes ran on a NUCLEO-H753ZI on 2026-12-31 (integration guide §4b.5). There, add
 `-DDIAG_NVM_BACKEND_APPEND=ON`, as [below](#bench-the-fault-from-a-can-frame): without it nothing is stored, and each
 campaign stops at `clear_dtc` with NRC 0x22. The FRDM-MCXN947 has not been tested.

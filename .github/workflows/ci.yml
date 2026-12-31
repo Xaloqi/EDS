@@ -2854,7 +2854,7 @@ jobs:
       github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'pull_request' && needs.changes.outputs.runtime == 'true')
     env:
-      TESTLAB_VERSION: "1.7.0"
+      TESTLAB_VERSION: "1.10.0"
     steps:
       - uses: actions/checkout@v4
         with:
@@ -2877,26 +2877,6 @@ jobs:
         with:
           version: ${{ env.TESTLAB_VERSION }}
           extra: west pyyaml python-can
-
-      # [TestLab#188] The fault injection campaigns need inject_fault and await_ecu,
-      # which xaloqi-tester has after 1.9.0. Until TESTLAB_VERSION is raised (EDS#878), the
-      # steps below are skipped with a warning; from 1.10 on, a tester without the
-      # actions is an error, not a skip.
-      - name: Does the pinned tester have inject_fault and await_ecu?
-        id: fault_actions
-        run: |
-          python3 - << 'EOF' >> "$GITHUB_OUTPUT"
-          import os, sys
-          from xaloqi.runner import VALID_ACTIONS
-          has = {"inject_fault", "await_ecu"} <= VALID_ACTIONS
-          version = os.environ["TESTLAB_VERSION"]
-          if not has:
-              if tuple(int(x) for x in version.split(".")[:2]) >= (1, 10):
-                  sys.exit(f"xaloqi-tester {version} has no inject_fault / await_ecu")
-              print(f"::warning::xaloqi-tester {version}: fault injection campaigns SKIPPED "
-                    "(TestLab#188 needs a later release)", file=sys.stderr)
-          print(f"has={str(has).lower()}")
-          EOF
 
       - name: The joint YAMLs are what the template gives
         run: python3 EDS/examples/robot_arm_three_joints/make_joints.py --check
@@ -2967,7 +2947,6 @@ jobs:
       # build); joints 1 and 3 answer while it is down, then joint 2's DTC. The
       # boot delay keeps joint 2 down for 1 s.
       - name: West build — joint 2 with fault injection
-        if: steps.fault_actions.outputs.has == 'true'
         env:
           ZEPHYR_TOOLCHAIN_VARIANT: host
         run: |
@@ -2982,7 +2961,6 @@ jobs:
             "-DDTC_OVERLAY_FILE=${EX}/boards/native_sim/native_sim_socketcan.overlay"
 
       - name: TestLab campaign — a fault in joint 2, joints 1 and 3 answer (TestLab#188)
-        if: steps.fault_actions.outputs.has == 'true'
         run: |
           python3 EDS/scripts/e2e_testlab_fault_inject.py joints \
             build-joint1/zephyr/zephyr.exe build-joint2-fault/zephyr/zephyr.exe \
@@ -3308,7 +3286,7 @@ jobs:
       github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'pull_request' && needs.changes.outputs.runtime == 'true')
     env:
-      TESTLAB_VERSION: "1.7.0"
+      TESTLAB_VERSION: "1.10.0"
     steps:
       - uses: actions/checkout@v4
         with:
@@ -3331,26 +3309,6 @@ jobs:
         with:
           version: ${{ env.TESTLAB_VERSION }}
           extra: west python-can
-
-      # [TestLab#188] The fault injection campaigns need inject_fault and await_ecu,
-      # which xaloqi-tester has after 1.9.0. Until TESTLAB_VERSION is raised (EDS#878), the
-      # steps below are skipped with a warning; from 1.10 on, a tester without the
-      # actions is an error, not a skip.
-      - name: Does the pinned tester have inject_fault and await_ecu?
-        id: fault_actions
-        run: |
-          python3 - << 'EOF' >> "$GITHUB_OUTPUT"
-          import os, sys
-          from xaloqi.runner import VALID_ACTIONS
-          has = {"inject_fault", "await_ecu"} <= VALID_ACTIONS
-          version = os.environ["TESTLAB_VERSION"]
-          if not has:
-              if tuple(int(x) for x in version.split(".")[:2]) >= (1, 10):
-                  sys.exit(f"xaloqi-tester {version} has no inject_fault / await_ecu")
-              print(f"::warning::xaloqi-tester {version}: fault injection campaigns SKIPPED "
-                    "(TestLab#188 needs a later release)", file=sys.stderr)
-          print(f"has={str(has).lower()}")
-          EOF
 
       # [IDEA-085] A cached tag tarball, not a git clone per run.
       - name: Fetch the campaign files of the same tag
@@ -3422,7 +3380,6 @@ jobs:
       # fault DTC and its snapshot. The job for a class that native_sim refuses
       # must fail at inject_fault.
       - name: West build — robot_joint_controller_ecu with fault injection
-        if: steps.fault_actions.outputs.has == 'true'
         env:
           ZEPHYR_TOOLCHAIN_VARIANT: host
         run: |
@@ -3435,7 +3392,6 @@ jobs:
             "-DDTC_OVERLAY_FILE=${R}/native_sim_socketcan.overlay"
 
       - name: TestLab campaign — fault injection, one job per class (TestLab#188)
-        if: steps.fault_actions.outputs.has == 'true'
         run: |
           python3 EDS/scripts/e2e_testlab_fault_inject.py single build-fault/zephyr/zephyr.exe zcan0
 
@@ -5114,7 +5070,7 @@ jobs:
   # ── Example campaigns on the simulator (EDS#883) ───────────────────────────
   # sensor_ecu's campaigns had used a key that TestLab refuses; nothing ran them.
   # Fail-first (2026-12-31): on the YAML before the fix, both sensor_ecu checks fail.
-  # TestLab 1.9.0 skips the fault campaigns with a warning; raise the pin with EDS#878.
+  # The pin must have every action the campaigns use, or a file is skipped with a warning.
   example-campaigns:
     name: "Example campaigns — accepted by TestLab, embedded ones pass on the simulator"
     runs-on: ubuntu-22.04
@@ -5127,7 +5083,7 @@ jobs:
           python-version: "3.12"
       - uses: ./.github/actions/xaloqi-tester
         with:
-          version: "1.9.0"
+          version: "1.10.0"
           extra: pyyaml
       - run: python3 scripts/check_example_campaigns.py
 
