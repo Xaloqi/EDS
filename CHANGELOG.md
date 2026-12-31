@@ -16,7 +16,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   `eds_fault_record_commit()` at the next boot sets one DTC with a snapshot and writes it to NVM. The handler writes no
   flash, takes no mutex, waits for nothing and does not feed the watchdog. Overlays for nucleo_h753zi, frdm_mcxn947
   and native_sim. New module test `test_fault_record`, and `tests/zephyr_fault_record` (real faults and reboots on
-  native_sim) in CI. Not yet run on a board. Integration guide §4b.5.
+  native_sim) in CI. Run on a NUCLEO-H753ZI: four fault classes, over a software reset and over a watchdog reset. Not yet
+  run on the FRDM-MCXN947. Integration guide §4b.5.
 
 - **`fault_record:` in `diagnostics_config.yaml`** (EDS-toolchain#335, IDEA-075). Names the fault DTC, its snapshot
   record and the DIDs, each a read-only DID with the new `source: fault_record`; `on_fatal: reboot | halt`. codegen and

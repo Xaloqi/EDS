@@ -1437,7 +1437,7 @@ which EDS pins. Code that supplies its own handler works the same on both.
 | RAM: session, security state, the DTC table, `.bss` and `.data` | Lost (re-initialised at boot) | Lost |
 | NVM written by EDS: the DTC mirror, the snapshot and extended-data pools (EDS#388), the aging counters (EDS#827), the security attempt counters, the session statistics | Kept, once written | Kept, once written |
 | A DTC status change not yet written | Lost. A monitor-path change is written at most `DTC_MIRROR_FLUSH_INTERVAL_MS` (1,000 ms) after it, plus one NVM write (`config/dtc_mirror.h`, EDS#632). 0x14 and a controlled ECUReset (0x11) write at once. A fatal error inside that window loses the change | Lost, the same window |
-| A RAM area kept out of the linker's RAM (a `zephyr,retained-ram` area, or a `.noinit` section) | Kept on a warm reset, if the SoC does not clear SRAM on that reset. Not yet tried on the NUCLEO-H753ZI or the FRDM-MCXN947. `CONFIG_EDS_FAULT_RECORD` uses such an area (§4b.5) | Lost (the STM32H7's backup SRAM keeps its content with VBAT; it is disabled by default) |
+| A RAM area kept out of the linker's RAM (a `zephyr,retained-ram` area, or a `.noinit` section) | Kept on a warm reset, if the SoC does not clear SRAM on that reset. On the NUCLEO-H753ZI the DTCM kept it over a software reset and an IWDG reset (2026-12-31). Not tried on the FRDM-MCXN947. `CONFIG_EDS_FAULT_RECORD` uses such an area (§4b.5) | Lost (the STM32H7's backup SRAM keeps its content with VBAT; it is disabled by default) |
 | native_sim, default build | NVM is the RAM mock (`platform/zephyr/nvm_store_mock.c`): lost at a reboot (§4b.4) and when the process ends | — |
 | native_sim with the flash simulator (`examples/robot_joint_controller_ecu/boards/native_sim/native_sim_bench_nvs.conf`, `examples/bms_ecu/boards/native_sim/native_sim_nvs.conf`) | `flash.bin` in the working directory keeps NVS across a reboot (§4b.4) and across a restart of the process | — |
 
@@ -1620,9 +1620,20 @@ After a stack overflow the PC and LR can be 0 or wrong: the CPU could not store 
 `tests/zephyr_fault_record` runs it through real fatal errors and reboots on native_sim, in CI.
 `scripts/e2e_fault_record.py` does it from the tester's side on the robot example, also in CI. The TestLab campaigns
 `examples/robot_joint_controller_ecu/testlab/fault_injection.yaml` and
-`examples/robot_arm_three_joints/testlab/fault_joint2.yaml` are the same test in YAML. Whether the area keeps
-its content on the NUCLEO-H753ZI and the FRDM-MCXN947, over a software reset and over a watchdog reset, has not been
-tested on the boards yet.
+`examples/robot_arm_three_joints/testlab/fault_joint2.yaml` are the same test in YAML.
+
+**Run on a NUCLEO-H753ZI** on 2026-12-31, with the robot example, its fault injection routine and `fault_injection.yaml`
+over CAN:
+
+| Checked | Result |
+|---|---|
+| Classes 0x02, 0x03, 0x04 and 0x23, `on_fatal: reboot` | DTC and snapshot as injected, for each class. The ECU answered again 8 ms after the request (0x04, 5 runs) |
+| The same four, halted until the watchdog reset | The same. 107 to 108 ms (0x04, 5 runs) |
+| Main stack (1,024 B, painted) over a whole boot | 584 B without a fault, 656 B with a commit |
+| Power off and on, no fault stored | Boots and answers. No fault DTC |
+
+These are measurements of one board, not limits, and not an FDTI or FHTI. The example's YAML says `reboot`; the halt
+build was a scratch copy, set to halt. The FRDM-MCXN947 has not been tested yet.
 
 ---
 
