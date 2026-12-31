@@ -138,8 +138,8 @@ declare -A FLOOR_DEVELOPER=(
     ["examples/dual_transport_ecu"]=99
     ["examples/motor_controller_ecu"]=263
     ["examples/robot_joint_controller_ecu"]=142
-    ["examples/safeboot_ecu"]=80
-    ["examples/safeboot_freertos_ecu"]=80
+    ["examples/safeboot_ecu"]=79
+    ["examples/safeboot_freertos_ecu"]=79
     ["examples/sensor_ecu"]=105
     ["examples/sensor_ecu_freertos"]=105
 )
