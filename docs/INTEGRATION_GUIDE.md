@@ -1586,8 +1586,11 @@ like any other DTC and DID, with the callbacks of `core/eds_fault_record.h`. Mul
 | 0xFD03 | `eds_fault_record_read_count` | 2 | Fatal errors since the last commit, this one included |
 | 0xFD04 | `eds_fault_record_read_cause` | 4 | `hwinfo_get_reset_cause()` flags; 0: unknown (FRDM-MCXN947 on v3.7, native_sim). On the STM32 the flags add up until your application clears them |
 
-The PC and LR tell a tester where your code runs. Leave that DID out of the snapshot if your security analysis
-says so.
+The PC and LR tell a tester where your code runs. If your security analysis does not allow that, leave the `pc` DID
+out: of `fault_record.dids`, of the snapshot and of `dids:`. Raising its `read_security_level` is not enough. That level
+guards 0x22 only: `19 04` returns a stored snapshot without checking the read levels of its DIDs, and the default access
+table needs no level for 0x19. To keep the DID but restrict it, raise its read level and also require a level for 0x19 in
+your own access table, which then covers every 0x19 sub-function (and for 0x86, if `CONFIG_EDS_ROE` is on).
 
 **4. Commit once per boot,** after `uds_generated_init()` and `dtc_database_operation_cycle_start()` if you use it,
 and before the UDS loop:

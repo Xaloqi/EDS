@@ -277,8 +277,10 @@ dids:
 
   # ── The last fatal error (fault_record, EDS-toolchain#335) ──────────────────
   # core/eds_fault_record.c holds the values. PC and LR tell a tester where the
-  # code runs: raise read_security_level, or drop the DID here, in the snapshot
-  # and in fault_record.dids, if your security analysis says so.
+  # code runs. If your security analysis does not allow that, drop the DID here,
+  # in the snapshot and in fault_record.dids. Raising read_security_level guards
+  # 0x22 only: 19 04 returns the snapshot without checking it, so 0x19 then needs
+  # a level too, in your own access table (it covers every 0x19 sub-function).
 
   - id:   "0xFD00"
     name: "FatalErrorClass"
