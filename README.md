@@ -418,10 +418,10 @@ bash run_python_tests.sh
 > `pytest.ini`) — every example's `generated/tests/` is its own
 > self-contained pytest project and must be run scoped to its own
 > directory, exactly as shown above. `run_python_tests.sh` runs all of them
-> for you. It executes **2,184 of 3,377** collected cases in a Developer-tier
+> for you. It executes **2,298 of 3,440** collected cases in a Developer-tier
 > checkout (the Developer ZIP unpacked into this repo; a plain clone is the
 > Community tier, has no `tools/templates` or `testgen.py`, and executes fewer)
-> and **3,298 of 3,377** with the
+> and **3,418 of 3,440** with the
 > Professional-tier `harness/` build present — the gap is cases gated on
 > commercial prerequisites (TestLab, the firmware harness, or the
 > `tools/templates` codegen ZIP), not failures. Not every executed case
