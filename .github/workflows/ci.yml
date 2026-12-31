@@ -5111,6 +5111,26 @@ jobs:
           path: test-outcomes.json
           if-no-files-found: warn
 
+  # ── Example campaigns on the simulator (EDS#883) ───────────────────────────
+  # sensor_ecu's campaigns had used a key that TestLab refuses; nothing ran them.
+  # Fail-first (2026-12-31): on the YAML before the fix, both sensor_ecu checks fail.
+  # TestLab 1.9.0 skips the fault campaigns with a warning; raise the pin with EDS#878.
+  example-campaigns:
+    name: "Example campaigns — accepted by TestLab, embedded ones pass on the simulator"
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    if: github.event_name != 'schedule'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: ./.github/actions/xaloqi-tester
+        with:
+          version: "1.9.0"
+          extra: pyyaml
+      - run: python3 scripts/check_example_campaigns.py
+
   # ── Agent skill, followed literally in a fresh container (EDS#840) ─────────
   # extras/agent-skill/tests/follow_skill.sh runs SKILL.md's bash blocks in
   # order, with no agent, inside a fresh ubuntu:24.04 container (no host state
