@@ -1,0 +1,98 @@
+# examples/robot_arm_three_joints/testlab/fault_joint2.yaml
+#
+# Fault injection test on one bus: joint 2 gets a k_panic(). Joints 1 and 3 must
+# answer while it is down; then joint 2 must answer again and report the fault,
+# and joints 1 and 3 must not. The steps name their joint with `ecu:`.
+#
+# Needs joint 2 built with -DDIAG_BENCH_FAULT_INJECT=ON (bench only, NOT FOR
+# PRODUCTION) and a TestLab with inject_fault and await_ecu (after 1.9.0).
+# On native_sim: scripts/e2e_testlab_fault_inject.py, which also checks on the
+# bus that joints 1 and 3 did answer before joint 2 came back.
+#
+# Test evidence for these three processes only, not a safety claim about an arm.
+#
+# SPDX-License-Identifier: Apache-2.0
+
+jobs:
+  fault_joint2:
+    description: k_panic() in joint 2, joints 1 and 3 keep answering
+    timeout_ms: 30000
+    on_failure: abort
+    steps:
+      - action: await_ecu
+        ecu: joint1
+      - action: await_ecu
+        ecu: joint2
+      - action: await_ecu
+        ecu: joint3
+      - action: session
+        ecu: joint2
+        value: extended
+      - action: clear_dtc
+        ecu: joint2
+
+      - action: inject_fault
+        ecu: joint2
+        routine: "0xFDF0"
+        class: "0x04"
+      - action: read_did
+        ecu: joint1
+        did: "0xF18C"
+        save_as: serial1
+      - action: assert
+        variable: serial1
+        contains: "4A432D41524D3031"
+      - action: read_did
+        ecu: joint3
+        did: "0xF18C"
+        save_as: serial3
+      - action: assert
+        variable: serial3
+        contains: "4A432D41524D3033"
+      - action: read_did
+        ecu: joint1
+        did: "0xF18C"
+        save_as: serial1
+      - action: assert
+        variable: serial1
+        contains: "4A432D41524D3031"
+      - action: read_did
+        ecu: joint3
+        did: "0xF18C"
+        save_as: serial3
+      - action: assert
+        variable: serial3
+        contains: "4A432D41524D3033"
+
+      - action: await_ecu
+        ecu: joint2
+        timeout_ms: 5000
+        poll_ms: 20
+        save_as: recovery_ms
+      - action: read_dtc
+        ecu: joint2
+        save_as: dtcs2
+      - action: assert
+        variable: dtcs2
+        contains: "D001002F"
+      - action: read_dtc_snapshot
+        ecu: joint2
+        dtc: "0xD00100"
+        record: "0x20"
+        record_count: 1
+        save_as: snapshot2
+      - action: assert
+        variable: snapshot2
+        contains: "FD0004"
+      - action: read_dtc_snapshot
+        ecu: joint1
+        dtc: "0xD00100"
+        record: "0x20"
+        record_count: 0
+        description: no fatal error in joint 1
+      - action: read_dtc_snapshot
+        ecu: joint3
+        dtc: "0xD00100"
+        record: "0x20"
+        record_count: 0
+        description: no fatal error in joint 3

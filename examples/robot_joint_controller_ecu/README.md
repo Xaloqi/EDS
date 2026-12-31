@@ -77,8 +77,18 @@ own overlay (integration guide §4b.5). On native_sim the area is the file `faul
 The PC is 0 there; see the guide.
 
 To see it, build with `-DDIAG_BENCH_FAULT_INJECT=ON` (off by default, **not for production**): in the extended session,
-`31 01 FD F0 04` calls `k_panic()` and `31 01 FD F0 03` calls `k_oops()`. `scripts/e2e_fault_record.py` does both and
-reads the DTC back; CI runs it.
+`31 01 FD F0 <class>` raises a fatal error. The class is what DID 0xFD00 reports afterwards:
+
+| Class | On a board (Cortex-M) | On native_sim |
+|---|---|---|
+| `02` stack check failure | recursion into the stack guard | the stack's sentinel word is overwritten; Zephyr's own check reports it |
+| `03` / `04` | `k_oops()` / `k_panic()` | the same |
+| `23` (35) illegal EPSR | call through a NULL function pointer; PC 0, the LR shows the caller | NRC 0x31: a NULL dereference there is a SIGSEGV of the host process, which Zephyr does not see |
+
+`scripts/e2e_fault_record.py` does the three native_sim classes over raw CAN and reads the DTC back; CI runs it.
+`testlab/fault_injection.yaml` is the same test as a TestLab campaign, one job per class, with the actions
+`inject_fault` and `await_ecu` (xaloqi-tester after 1.9.0). `scripts/e2e_testlab_fault_inject.py` runs it on native_sim.
+No class has run on a board yet; the Cortex-M ones were checked in QEMU (Cortex-M3 and M33).
 
 ### I/O control: the brake output (0xA020)
 

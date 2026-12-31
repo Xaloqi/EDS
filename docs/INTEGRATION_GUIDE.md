@@ -1611,10 +1611,16 @@ uds_status_t rc = eds_fault_record_commit(uds_generated_fault_record(), &result,
 
 - a fault on every boot before the commit (EDS#860): the record waits, but nothing reads it;
 - a power loss before the commit;
-- on native_sim, the PC (`k_panic()` and `k_oops()` pass no exception frame) and memory faults, which end the process.
+- on native_sim, the PC (no fatal error passes an exception frame there) and memory faults, which end the process;
+- a read or write through a NULL pointer that raises nothing. On the STM32H7, address 0 is the ITCM. Zephyr's
+  `CONFIG_NULL_POINTER_EXCEPTION_DETECTION_*` (off by default) can catch it; EDS does not turn it on.
+
+After a stack overflow the PC and LR can be 0 or wrong: the CPU could not store the exception frame.
 
 `tests/zephyr_fault_record` runs it through real fatal errors and reboots on native_sim, in CI.
-`scripts/e2e_fault_record.py` does it from the tester's side on the robot example, also in CI. Whether the area keeps
+`scripts/e2e_fault_record.py` does it from the tester's side on the robot example, also in CI. The TestLab campaigns
+`examples/robot_joint_controller_ecu/testlab/fault_injection.yaml` and
+`examples/robot_arm_three_joints/testlab/fault_joint2.yaml` are the same test in YAML. Whether the area keeps
 its content on the NUCLEO-H753ZI and the FRDM-MCXN947, over a software reset and over a watchdog reset, has not been
 tested on the boards yet.
 

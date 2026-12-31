@@ -155,6 +155,30 @@ RELEASE_BUILD_FILES = [".github/workflows/release.yml", "scripts/build_spdx.sh",
 BENCH_OPTION = re.compile(r"option\(\s*(DIAG_BENCH_\w+)\b(.*)\)")
 
 
+BENCH_SOURCE = re.compile(r"common/bench\b|bench_\w+\.c\b")
+
+
+def bench_sources_without_option(root):
+    """Every bench source and include path in an example's CMakeLists.txt is
+    inside an if(DIAG_BENCH_*) block, so a default build does not compile it."""
+    problems = []
+    for path in sorted(root.glob("examples/*/CMakeLists.txt")):
+        blocks = []
+        for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            code = line.split("#", 1)[0].strip()
+            if re.match(r"if\s*\(", code):
+                blocks.append(code)
+            elif re.match(r"else(if)?\s*\(", code) and blocks:
+                blocks[-1] = code
+            elif re.match(r"endif\s*\(", code) and blocks:
+                blocks.pop()
+            elif BENCH_SOURCE.search(code) and not any(
+                    re.match(r"(else)?if\s*\(\s*DIAG_BENCH_\w+\s*\)", b) for b in blocks):
+                problems.append(f"{path.relative_to(root)}:{n}: a bench source outside "
+                                "an if(DIAG_BENCH_*) block")
+    return problems
+
+
 def bench_options_in_release_builds(root):
     """Bench-only CMake options (DIAG_BENCH_*: a fault trigger, a slow routine, a
     permanent DTC) are OFF by default in every example, and no release build
@@ -196,6 +220,7 @@ def main():
                 problems.append(f"{name}: a production build declares it")
         problems += race_point_problems(root, tmp)
     problems += unit_test_in_firmware_builds(root)
+    problems += bench_sources_without_option(root)
     problems += bench_options_in_release_builds(root)
     if problems:
         print("FAIL: test-only or bench code reaches a production build:")
@@ -208,7 +233,8 @@ def main():
           "with either, stops a production build with EDS_RACE_POINTS, and cannot be defined "
           "outside eds_race_point.h")
     print("PASS: no firmware build file defines UNIT_TEST")
-    print("PASS: every DIAG_BENCH_* option is OFF by default and no release build file sets one")
+    print("PASS: every DIAG_BENCH_* option is OFF by default, no release build file sets one, "
+          "and every bench source needs one")
 
 
 if __name__ == "__main__":

@@ -27,6 +27,15 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   `DIAG_BENCH_FAULT_INJECT` (off by default): routine 0xFDF0 raises a real `k_panic()` or `k_oops()`. New CI check
   `scripts/e2e_fault_record.py`: injected fault, reboot, `19 02`, `19 04`, on native_sim.
 
+- **Fault injection campaigns for TestLab** (TestLab#188, IDEA-076).
+  `examples/robot_joint_controller_ecu/testlab/fault_injection.yaml` (one job per class) and
+  `examples/robot_arm_three_joints/testlab/fault_joint2.yaml` (a fault in joint 2 while joints 1 and 3 answer), run on
+  native_sim by `scripts/e2e_testlab_fault_inject.py`. They need the actions `inject_fault` and `await_ecu`, so CI runs
+  them once its pinned xaloqi-tester has these (after 1.9.0); until then the steps are skipped with a warning (#878). The bench
+  routine 0xFDF0 gains two classes: a stack check failure (0x02) and, on Cortex-M only, a call through a NULL function
+  pointer (0x23). `scripts/e2e_fault_record.py` checks the new native_sim class in CI now. `verify_no_test_hooks.py`
+  also checks that every bench source needs its `DIAG_BENCH_*` option.
+
 - **native_sim: a reboot starts the ECU again instead of ending the process** (Fixes #869, IDEA-086).
   `CONFIG_EDS_NATIVE_SIM_REBOOT_REEXEC` (default y on native_sim, not offered on boards) replaces Zephyr's
   `sys_arch_reboot()` stub, which called `posix_exit(1)`. The native simulator runner closes every descriptor from 3

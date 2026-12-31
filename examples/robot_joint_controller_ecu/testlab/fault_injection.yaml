@@ -1,0 +1,271 @@
+# examples/robot_joint_controller_ecu/testlab/fault_injection.yaml
+#
+# Fault injection test, one job per fatal error. Each job raises the error
+# through the bench routine 0xFDF0, waits until the ECU answers UDS again, and
+# checks that the fault DTC 0xD00100 and its snapshot name the injected class.
+#
+# Needs firmware built with -DDIAG_BENCH_FAULT_INJECT=ON (bench only, NOT FOR
+# PRODUCTION: examples/common/bench/bench_fault_inject.h) and with the DTC mirror
+# in NVM; and a TestLab with the actions inject_fault and await_ecu (after 1.9.0).
+# The simulated ECU (--virtual) has no such routine, so inject_fault fails there.
+# On native_sim: scripts/e2e_testlab_fault_inject.py; CI runs it.
+#
+# What a pass shows: for this class, the ECU rebooted, answered UDS again within
+# the time given, and reported the fault that was injected. Nothing about other
+# faults, about a loss of power, or about the application's own safe state.
+#
+# The class is Zephyr's reason, and what DID 0xFD00 reports. In the snapshot:
+#   FD00 <class>   FD02 "diag_task", zero-padded to 12   FD03 0001 (one fault)
+#
+# SPDX-License-Identifier: Apache-2.0
+
+jobs:
+  kernel_panic:
+    description: >
+      k_panic().
+    timeout_ms: 30000
+    on_failure: abort
+    steps:
+      - action: await_ecu
+      - action: session
+        value: extended
+      - action: clear_dtc
+      - action: read_dtc_snapshot
+        dtc: "0xD00100"
+        record: "0x20"
+        record_count: 0
+        description: nothing stored before the fault
+
+      - action: inject_fault
+        routine: "0xFDF0"
+        class: "0x04"
+      - action: await_ecu
+        timeout_ms: 5000
+        poll_ms: 20
+        save_as: recovery_ms
+
+      - action: read_did
+        did: "0xF186"
+        save_as: active_session
+      - action: assert
+        variable: active_session
+        contains: "01"
+        description: the default session, so the ECU did restart
+      - action: read_dtc
+        save_as: dtcs
+      - action: assert
+        variable: dtcs
+        contains: "D001002F"
+        description: the fault DTC, failed and confirmed
+      - action: read_dtc_snapshot
+        dtc: "0xD00100"
+        record: "0x20"
+        record_count: 1
+        save_as: snapshot
+      - action: assert
+        variable: snapshot
+        contains: "FD0004"
+        description: the class is the injected one
+      - action: assert
+        variable: snapshot
+        contains: "FD02646961675F7461736B000000"
+      - action: assert
+        variable: snapshot
+        contains: "FD030001"
+      - action: read_did
+        did: "0xFD00"
+        save_as: class
+      - action: assert
+        variable: class
+        contains: "04"
+      - action: read_did
+        did: "0xF190"
+        expect_ok: true
+
+  kernel_oops:
+    description: >
+      k_oops().
+    timeout_ms: 30000
+    on_failure: abort
+    steps:
+      - action: await_ecu
+      - action: session
+        value: extended
+      - action: clear_dtc
+      - action: read_dtc_snapshot
+        dtc: "0xD00100"
+        record: "0x20"
+        record_count: 0
+        description: nothing stored before the fault
+
+      - action: inject_fault
+        routine: "0xFDF0"
+        class: "0x03"
+      - action: await_ecu
+        timeout_ms: 5000
+        poll_ms: 20
+        save_as: recovery_ms
+
+      - action: read_did
+        did: "0xF186"
+        save_as: active_session
+      - action: assert
+        variable: active_session
+        contains: "01"
+        description: the default session, so the ECU did restart
+      - action: read_dtc
+        save_as: dtcs
+      - action: assert
+        variable: dtcs
+        contains: "D001002F"
+        description: the fault DTC, failed and confirmed
+      - action: read_dtc_snapshot
+        dtc: "0xD00100"
+        record: "0x20"
+        record_count: 1
+        save_as: snapshot
+      - action: assert
+        variable: snapshot
+        contains: "FD0003"
+        description: the class is the injected one
+      - action: assert
+        variable: snapshot
+        contains: "FD02646961675F7461736B000000"
+      - action: assert
+        variable: snapshot
+        contains: "FD030001"
+      - action: read_did
+        did: "0xFD00"
+        save_as: class
+      - action: assert
+        variable: class
+        contains: "03"
+      - action: read_did
+        did: "0xF190"
+        expect_ok: true
+
+  stack_check_fail:
+    description: >
+      A stack overflow. On a board, a recursion into the stack guard. On native_sim,
+      the stack's sentinel word is overwritten, which Zephyr's own check reports.
+    timeout_ms: 30000
+    on_failure: abort
+    steps:
+      - action: await_ecu
+      - action: session
+        value: extended
+      - action: clear_dtc
+      - action: read_dtc_snapshot
+        dtc: "0xD00100"
+        record: "0x20"
+        record_count: 0
+        description: nothing stored before the fault
+
+      - action: inject_fault
+        routine: "0xFDF0"
+        class: "0x02"
+      - action: await_ecu
+        timeout_ms: 5000
+        poll_ms: 20
+        save_as: recovery_ms
+
+      - action: read_did
+        did: "0xF186"
+        save_as: active_session
+      - action: assert
+        variable: active_session
+        contains: "01"
+        description: the default session, so the ECU did restart
+      - action: read_dtc
+        save_as: dtcs
+      - action: assert
+        variable: dtcs
+        contains: "D001002F"
+        description: the fault DTC, failed and confirmed
+      - action: read_dtc_snapshot
+        dtc: "0xD00100"
+        record: "0x20"
+        record_count: 1
+        save_as: snapshot
+      - action: assert
+        variable: snapshot
+        contains: "FD0002"
+        description: the class is the injected one
+      - action: assert
+        variable: snapshot
+        contains: "FD02646961675F7461736B000000"
+      - action: assert
+        variable: snapshot
+        contains: "FD030001"
+      - action: read_did
+        did: "0xFD00"
+        save_as: class
+      - action: assert
+        variable: class
+        contains: "02"
+      - action: read_did
+        did: "0xF190"
+        expect_ok: true
+
+  null_call:
+    description: >
+      A call through a NULL function pointer. Cortex-M only: native_sim refuses the
+      class with NRC 0x31, and inject_fault fails.
+    timeout_ms: 30000
+    on_failure: abort
+    steps:
+      - action: await_ecu
+      - action: session
+        value: extended
+      - action: clear_dtc
+      - action: read_dtc_snapshot
+        dtc: "0xD00100"
+        record: "0x20"
+        record_count: 0
+        description: nothing stored before the fault
+
+      - action: inject_fault
+        routine: "0xFDF0"
+        class: "0x23"
+      - action: await_ecu
+        timeout_ms: 5000
+        poll_ms: 20
+        save_as: recovery_ms
+
+      - action: read_did
+        did: "0xF186"
+        save_as: active_session
+      - action: assert
+        variable: active_session
+        contains: "01"
+        description: the default session, so the ECU did restart
+      - action: read_dtc
+        save_as: dtcs
+      - action: assert
+        variable: dtcs
+        contains: "D001002F"
+        description: the fault DTC, failed and confirmed
+      - action: read_dtc_snapshot
+        dtc: "0xD00100"
+        record: "0x20"
+        record_count: 1
+        save_as: snapshot
+      - action: assert
+        variable: snapshot
+        contains: "FD0023"
+        description: the class is the injected one
+      - action: assert
+        variable: snapshot
+        contains: "FD02646961675F7461736B000000"
+      - action: assert
+        variable: snapshot
+        contains: "FD030001"
+      - action: read_did
+        did: "0xFD00"
+        save_as: class
+      - action: assert
+        variable: class
+        contains: "23"
+      - action: read_did
+        did: "0xF190"
+        expect_ok: true

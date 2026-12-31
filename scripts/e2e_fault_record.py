@@ -5,13 +5,15 @@
 
 examples/robot_joint_controller_ecu on native_sim, built with
 -DDIAG_BENCH_FAULT_INJECT=ON (routine 0xFDF0 raises a real k_oops() or
-k_panic(), examples/common/bench/bench_fault_inject.h) and with the DTC mirror
-in NVS. From the tester's side, over raw CAN:
+k_panic(), or breaks the stack sentinel, examples/common/bench/bench_fault_inject.h)
+and with the DTC mirror in NVS. From the tester's side, over raw CAN:
 
   1. a first boot: 22 FD 00 answers FF (no fatal error), 19 02 FF does not
      report D00100 as failed or confirmed
-  2. 31 01 FD F0 with an unknown class answers 7F 31 31, and the ECU stays up
-  3. for k_panic() (class 4), then k_oops() (class 3), in the extended session:
+  2. 31 01 FD F0 with an unknown class, or with the Cortex-M one (35, a call
+     through NULL), answers 7F 31 31, and the ECU stays up
+  3. for k_panic() (class 4), k_oops() (class 3), then a stack check failure
+     (class 2), in the extended session:
      31 01 FD F0 <class> gets no answer; 3E 00 answers again (the time is
      printed), from the same process, in the default session
   4. 19 02 08 lists D00100 with status 2F; 19 04 D0 01 00 20 holds the DIDs that
@@ -23,8 +25,8 @@ in NVS. From the tester's side, over raw CAN:
   6. 14 FF FF FF: D00100 is no longer confirmed, its snapshot is gone, and
      after one more 11 01 22 FD 00 answers FF
 
-The PC is printed, not checked: it is 0 on native_sim, where k_oops() and
-k_panic() pass no exception frame.
+The PC is printed, not checked: it is 0 on native_sim, where no fatal error
+passes an exception frame.
 
 Run (no sudo, a user + network namespace with its own vcan):
 
@@ -55,7 +57,9 @@ from e2e_native_sim_reboot import (  # noqa: E402
 
 CONFIG = REPO / "examples" / "robot_joint_controller_ecu" / "diagnostics_config.yaml"
 RID = b"\xFD\xF0"
-CLASSES = ((4, "KERNEL_PANIC"), (3, "KERNEL_OOPS"))   # Zephyr: K_ERR_KERNEL_PANIC, _OOPS
+CLASSES = ((4, "KERNEL_PANIC"), (3, "KERNEL_OOPS"),   # Zephyr: K_ERR_KERNEL_PANIC, _OOPS,
+           (2, "STACK_CHECK_FAIL"))                   # K_ERR_STACK_CHK_FAIL
+REFUSED = (0x7F, 35)        # no such class; K_ERR_ARM_USAGE_ILLEGAL_EPSR, Cortex-M only
 SILENCE_S = 0.5
 
 
@@ -137,8 +141,9 @@ def run(sock: socket.socket, ecu: subprocess.Popen, f: Fault) -> None:
     check(st is None or st & 0x0D == 0, f"first boot: the DTC is not failed or confirmed ({st})")
 
     extended(sock)
-    r = uds(sock, b"\x31\x01" + RID + b"\x7F")
-    check(r == b"\x7F\x31\x31", f"31 01 FD F0 7F (no such class) -> 7F 31 31 ({hx(r)})")
+    for cls in REFUSED:
+        r = uds(sock, b"\x31\x01" + RID + bytes([cls]))
+        check(r == b"\x7F\x31\x31", f"31 01 FD F0 {cls:02X} (not on native_sim) -> 7F 31 31 ({hx(r)})")
     check(session(sock) == 0x03, "the ECU is still up, in the extended session")
 
     last: Dict[int, bytes] = {}
