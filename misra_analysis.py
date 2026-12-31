@@ -435,7 +435,12 @@ MISRA_DEVIATIONS: List[Dict[str, Any]] = [
             "File scope with static linkage is the correct MISRA-aligned solution for "
             "constant-initialised data that must not reside on the stack. "
             "Rule 8.9 says 'block scope where possible'; here block scope is not safe. "
-            "Risk: NONE — static storage class, no mutable state."
+            "Risk: NONE — static storage class, no mutable state. "
+            "The record also covers the other file-scope static objects used in one "
+            "function in the files below: const tables and descriptors, and three "
+            "that are not const (the self-test buffers in uds_safety.c, the transfer "
+            "context in uds_transfer_ctx.c). Static storage at block scope would give "
+            "the same lifetime, so the deviation is one of readability. Risk: LOW."
         ),
         "files":       [
             "generated/did_handlers.c",
