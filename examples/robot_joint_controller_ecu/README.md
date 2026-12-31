@@ -88,7 +88,9 @@ To see it, build with `-DDIAG_BENCH_FAULT_INJECT=ON` (off by default, **not for 
 `scripts/e2e_fault_record.py` does the three native_sim classes over raw CAN and reads the DTC back; CI runs it.
 `testlab/fault_injection.yaml` is the same test as a TestLab campaign, one job per class, with the actions
 `inject_fault` and `await_ecu` (xaloqi-tester after 1.9.0). `scripts/e2e_testlab_fault_inject.py` runs it on native_sim.
-No class has run on a board yet; the Cortex-M ones were checked in QEMU (Cortex-M3 and M33).
+All four classes ran on a NUCLEO-H753ZI on 2026-12-31 (integration guide §4b.5). There, add
+`-DDIAG_NVM_BACKEND_APPEND=ON`, as [below](#bench-the-fault-from-a-can-frame): without it nothing is stored, and each
+campaign stops at `clear_dtc` with NRC 0x22. The FRDM-MCXN947 has not been tested.
 
 ### I/O control: the brake output (0xA020)
 
@@ -299,8 +301,9 @@ python3 tools/codegen.py --config examples/robot_joint_controller_ecu/diagnostic
   After an injected `k_panic()` or `k_oops()` and the reboot, 0xD00100 and its snapshot
   hold the injected class.
   CI compiles the loopback variant and runs the runtime smokes on the SocketCAN variant.
-- **Not verified:** any hardware. No physical joint, motor, encoder or temperature sensor
-  has been connected, and no MCU board has run this example. Position, velocity, torque
+- **On a NUCLEO-H753ZI:** the fault record only (`testlab/fault_injection.yaml`, over CAN).
+- **Not verified:** any joint hardware. No physical joint, motor, encoder or temperature sensor
+  has been connected. Position, velocity, torque
   and temperature are a model, not measurements.
 - Routines 0xFF00–0xFF02 and the soft-limit DTCs are generated stubs and are not exercised
   by the smoke.
