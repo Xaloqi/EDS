@@ -109,7 +109,7 @@ YAML. CI runs it in the same job.
 
 `testlab/fault_joint2.yaml` raises a `k_panic()` in joint 2 (bench option `DIAG_BENCH_FAULT_INJECT`, **not for
 production**). Joints 1 and 3 must answer while joint 2 is down; then joint 2 must answer again and report DTC
-0xD00100, and the other two must not. It needs xaloqi-tester after 1.9.0. `scripts/e2e_testlab_fault_inject.py joints`
+0xD00100, and the other two must not. It needs xaloqi-tester 1.10.0 or later. `scripts/e2e_testlab_fault_inject.py joints`
 runs it on native_sim and checks the order of the frames on the bus. Joint 2 is built with a 1 s boot delay for this,
 because a native_sim process is back in about 0.1 s.
 
