@@ -8,6 +8,16 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ---
 ## [Unreleased]
 
+## [1.39.0] — 2027-01-01
+
+**What an integrator sees** (details below):
+
+- `CONFIG_EDS_FAULT_RECORD` and the `fault_record:` block in the YAML: opt-in, off by default. **Not run on the FRDM-MCXN947**;
+  run on native_sim and on a NUCLEO-H753ZI.
+- `DIAG_BENCH_FAULT_INJECT`: a bench option that crashes the ECU on request. Off by default, never for production.
+- native_sim: a reboot now starts the ECU again; before, the process ended. A script that waited for the exit must change.
+- ODX export: a DID with `encoding.fields` that a DTC snapshot also holds is written once. Export again if you have one.
+
 ### Added
 
 - **Fault record: a fatal error becomes a DTC at the next boot** (Fixes #870, IDEA-075). `CONFIG_EDS_FAULT_RECORD`
@@ -70,11 +80,14 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Documentation
 
+- **Professional package: Safety Manual EDS-SM-001 Rev 1.10, with no erratum** (`INSTALL.md`). New §5.5: fatal errors and
+  the fault record, with the rules for the integrator's handler and what the record does not cover.
+
 - **Integration guide §4b: fatal faults and resets** (Fixes #868). What a fatal error does today on the NUCLEO-H753ZI,
   the FRDM-MCXN947, native_sim and the FreeRTOS examples, quoted from Zephyr at the pin (f59f0907). What survives a
   reset and what survives a power loss. How to supply `k_sys_fatal_error_handler()`, and what it must not do. It
   also notes Zephyr 4.5's `CONFIG_RESET_ON_FATAL_ERROR`, and why a fault during boot (#860) cannot be reported. EDS
-  still installs no handler and keeps no fault record.
+  installs no handler by itself; the fault record above gives you one to call.
 
 ## [1.38.0] — 2026-12-29
 

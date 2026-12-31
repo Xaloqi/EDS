@@ -4,7 +4,7 @@
 
 | Version | Security fixes |
 |---|---|
-| 1.38.x (current) | ✅ Yes |
+| 1.39.x (current) | ✅ Yes |
 | older | ❌ No — please upgrade |
 
 Only the current minor release receives security fixes. A fix goes on `main` and ships
