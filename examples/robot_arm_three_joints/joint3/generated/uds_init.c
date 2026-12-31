@@ -199,7 +199,7 @@ static const dtc_data_store_layout_t s_dtc_data_layout = {
 #error "diagnostics_config.yaml: uds_settings.roe needs EDS_EXEC_EVENT_TTL_MS 50 (Zephyr: CONFIG_EDS_EXEC_EVENT_TTL_MS=50) (EDS#828)"
 #endif
 #endif
-/* ── [Xaloqi/EDS-toolchain#335] Fault record (YAML fault_record) ─────────────
+/* ── [Xaloqi/EDS#870] Fault record (YAML fault_record) ─────────────
  *
  * A fatal error becomes DTC 0xD00100 at the next boot (core/eds_fault_record.h).
  * The switch, the retained area and what happens after the fault are build
