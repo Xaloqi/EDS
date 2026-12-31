@@ -43,6 +43,10 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **Robustness phase F compiles the robot example's generated C again** (Fixes #876). The gcc syntax check passed only
+  some `CONFIG_EDS_*` prefixes from `prj.conf`, so the fault record's `#error` stopped it. It now passes all of them,
+  and runs without the commercial templates, so this repo's CI runs it too (303 passed there, was 292).
+
 - **ODX export: a DID with `encoding.fields` that a DTC snapshot also holds is one STRUCTURE** (Fixes #875). It was
   written once per use, with the same ID and SHORT-NAME, which breaks checker rule B.56. Also in 1.38.0; no example
   had such a DID.
