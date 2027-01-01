@@ -22,7 +22,8 @@ jobs:
             --arg repo "${{ github.repository }}" \
             --argjson issue "$ISSUE_JSON" \
             '{"event_type":"github-issue","client_payload":{"repo":$repo,"issue":$issue}}')
-          curl -s -X POST \
+          # --fail-with-body: an expired token must fail the job, not pass silently.
+          curl -sS --fail-with-body -X POST \
             -H "Authorization: Bearer ${{ secrets.DISPATCH_TOKEN }}" \
             -H "Accept: application/vnd.github+json" \
             -H "X-GitHub-Api-Version: 2022-11-28" \
