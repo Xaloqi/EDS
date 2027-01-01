@@ -5,7 +5,7 @@
 > repo. Community users cloning the public repo can ignore this file.
 
 **Product:** Xaloqi EDS (Xaloqi Embedded Diagnostic Suite)  
-**Version:** v1.38.0  
+**Version:** v1.39.0  
 **Support:** contact@xaloqi.com
 
 ---
@@ -33,7 +33,7 @@ It installs by extracting into the public EDS repo you already cloned.
 **Professional tier adds:**
 - Integration test harness (`harness/`) — 68 C tests against the full UDS stack
 - Safety documentation package (`safety_docs/`):
-  - Safety Manual EDS-SM-001 Rev 1.9 (PDF)
+  - Safety Manual EDS-SM-001 Rev 1.10 (PDF)
   - Hazard Analysis and Risk Assessment (EDS-HARA-001)
   - Tool Qualification Argument (EDS-TQA-001)
   - Requirements Traceability Matrix — every requirement with its ASIL, implementation, tests and coverage status
@@ -55,7 +55,7 @@ cd EDS
 Verify you are on the correct version:
 
 ```bash
-git checkout v1.38.0
+git checkout v1.39.0
 ```
 
 ---
@@ -64,10 +64,10 @@ git checkout v1.38.0
 
 ```bash
 # From the EDS repo root:
-unzip -o /path/to/xaloqi-eds-developer-v1.38.0.zip
+unzip -o /path/to/xaloqi-eds-developer-v1.39.0.zip
 
 # Or for Professional:
-unzip -o /path/to/xaloqi-eds-professional-v1.38.0.zip
+unzip -o /path/to/xaloqi-eds-professional-v1.39.0.zip
 ```
 
 The `-o` flag overwrites existing files without prompting — required when updating an existing installation.
@@ -80,7 +80,7 @@ The `-o` flag overwrites existing files without prompting — required when upda
 >
 > ```bash
 > rm -f tools/templates tools/testgen.py tools/_license.py harness
-> unzip -o /path/to/xaloqi-eds-developer-v1.38.0.zip
+> unzip -o /path/to/xaloqi-eds-developer-v1.39.0.zip
 > ```
 
 This extracts the toolchain files directly into the repo tree. No separate directory. After extraction you will have:
@@ -215,7 +215,7 @@ Expected output:
 
 ```
 ========================================================================
-  Xaloqi EDS — Code Generator v1.38.0
+  Xaloqi EDS — Code Generator v1.39.0
 ========================================================================
   Config   : examples/bms_ecu/diagnostics_config.yaml
   ...
@@ -473,7 +473,7 @@ python3 tools/eds_ai.py status
 Expected output:
 
 ```
-Xaloqi EDS AI Assistant v1.38.0
+Xaloqi EDS AI Assistant v1.39.0
 
   License:      ✓ Valid (Developer tier, expires 2027-04-21)
   API key:      ✓ Set (ANTHROPIC_API_KEY)
@@ -582,7 +582,7 @@ The `safety_docs/` directory contains the complete ISO 26262-aligned documentati
 
 | Document | File | Purpose |
 |---|---|---|
-| Safety Manual Rev 1.9 | `safety_docs/EDS_Safety_Manual_EDS-SM-001_Rev1.9.pdf` | Component safety manual — integration responsibilities, safety boundaries |
+| Safety Manual Rev 1.10 | `safety_docs/EDS_Safety_Manual_EDS-SM-001_Rev1.10.pdf` | Component safety manual — integration responsibilities, safety boundaries |
 | HARA | `EDS-HARA-001.md` | 6 hazard events, ASIL decomposition argument |
 | TQA | `EDS-TQA-001.md` | Tool qualification argument (TCL1 per ISO 26262-8 §11) |
 | RTM | `EDS_Requirements_Traceability_Matrix.csv` | Every requirement with its ASIL, implementation files, tests and coverage status (COVERED / PARTIAL) — the CSV is the source of truth for its counts |
@@ -619,7 +619,7 @@ summary, MISRA report, coverage tracefile, conformance-vector logs, `sbom.json`,
 ```bash
 # From the EDS repo root; the tag is the release you installed:
 mkdir -p ../eds-evidence
-gh release download v1.38.0 --repo Xaloqi/EDS --dir ../eds-evidence
+gh release download v1.39.0 --repo Xaloqi/EDS --dir ../eds-evidence
 python3 scripts/gen_evidence_manifest.py --verify ../eds-evidence/evidence.json
 ```
 
@@ -629,7 +629,7 @@ one directory. With the `jsonschema` package installed, the manifest is also che
 `schema/evidence.schema.json`.
 
 Three of the files are the repository's own at the tag; to compare one, for example:
-`git show v1.38.0:sbom.json | sha256sum` against the `sha256` of the `sbom` entry in `evidence.json`. The manifest is
+`git show v1.39.0:sbom.json | sha256sum` against the `sha256` of the `sbom` entry in `evidence.json`. The manifest is
 not signed, and it does not judge a result: read the gate summary and the reports for that.
 
 ---
