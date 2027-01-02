@@ -8,6 +8,16 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ---
 ## [Unreleased]
 
+### Fixed
+
+- **FreeRTOS: the executor no longer notifies a task whose wait has returned** (Fixes #890).
+  `platform/freertos/freertos_exec.c` kept the waiting task's handle for each producer slot after
+  `freertos_exec_wait()` or `freertos_exec_wait_event()` returned, so later completions set a notification bit
+  on that task, or wrote to it after it was deleted. The handle is now cleared on every return path and read
+  under the same critical section. No shipped example deletes a task, so the deletion case did not reach them.
+  The task lifetime rule is now in `freertos_exec.h` and the Integration Guide. New test module
+  `test_freertos_exec_waiter`.
+
 ## [1.39.0] — 2027-01-01
 
 **What an integrator sees** (details below):

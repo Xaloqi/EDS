@@ -812,6 +812,17 @@ add_diag_test(test_freertos_ticks
         "${TEST_UNIT_DIR}/test_freertos_ticks.c"
 )
 
+# [EDS#890] The FreeRTOS binding's waiter handle. freertos_exec.c is compiled
+# into the module against a fake kernel.
+add_diag_test(test_freertos_exec_waiter
+    SOURCES
+        "${TEST_UNIT_DIR}/test_freertos_exec_waiter.c"
+)
+target_include_directories(test_freertos_exec_waiter PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/fakes/freertos_kernel"
+    "${DIAG_PLATFORM}/freertos"
+)
+
 # [EDS#56] platform/eds_key_source.h: key installation, refusals, wipe.
 add_diag_test(test_key_source
     SOURCES

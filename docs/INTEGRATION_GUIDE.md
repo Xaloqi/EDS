@@ -1125,6 +1125,11 @@ You wire:
 
 Everything else (ISO-TP assembly, UDS dispatch, session management, security, DTC persistence) is handled by the stack internally.
 
+**Task lifetime with the diagnostic executor (`freertos_exec.h`).** Create producer and waiter tasks at boot and do
+not delete them at runtime. A task that must be deleted must not be waiting on a slot
+(`freertos_exec_wait()` / `freertos_exec_wait_event()`), and must be deleted by a task of a priority below
+`EDS_EXEC_PRIORITY`, so that a completion notification already under way has been delivered.
+
 ### 4.2 Five-Step Integration
 
 #### Step 1 — Implement your CAN send function

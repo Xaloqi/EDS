@@ -242,6 +242,10 @@ EDS_DTC_STORED_TEST_FLAGS="${EDS_DTC_STORE_TEST_FLAGS} -DEDS_DTC_STORED_DATA_POO
 
 extra_flags_for_test() {
     case "$1" in
+        test_freertos_exec_waiter)
+            # [EDS#890] freertos_exec.c against a fake kernel.
+            echo "-I${ROOT}/tests/fakes/freertos_kernel -I${ROOT}/platform/freertos"
+            ;;
         test_nvm_store_nvs)
             # The built-in NVS path is compiled only without the host mock.
             echo "-UNVM_STORE_HOST_MOCK -I${ROOT}/tests/fakes/nvs"
@@ -551,6 +555,8 @@ TESTS=(
     test_doip_discovery
     # [EDS#418] FreeRTOS tick-to-ms conversion behind eds_platform_uptime_ms().
     test_freertos_ticks
+    # [EDS#890] The FreeRTOS binding forgets a waiter when its wait returns.
+    test_freertos_exec_waiter
     # [EDS#56] platform/eds_key_source.h: key installation, refusals, wipe.
     test_key_source
     # [EDS#57] platform/eds_device_uid.h: the mapping behind eds_platform_get_device_uid().
