@@ -27,6 +27,11 @@
  *  8 + slot (its completion, or a frame routed to it). A producer task must
  *  not use these bits for anything else.
  *
+ *  Task lifetime (EDS#890): producer and waiter tasks are created at boot and
+ *  not deleted at runtime. A task that must be deleted must not be waiting on
+ *  a slot, and must be deleted by a task of a priority below EDS_EXEC_PRIORITY,
+ *  so that a completion notification already under way has been delivered.
+ *
  *  Producer contracts (uds_exec.h):
  *    1. After a submit or a call, uds_exec_release() on every exit path:
  *       response sent, send error, disconnect, timeout. freertos_exec_wait()

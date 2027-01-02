@@ -55,10 +55,26 @@ static void wake(void *arg)
     (void)xTaskNotify(s_exec_task, EXEC_BIT_WAKE, eSetBits);
 }
 
+/* [EDS#890] s_waiter[idx] names a task only while that task is inside a wait:
+ * a later completion must not notify a task that has moved on or is gone. */
+static void set_waiter(uint8_t idx, TaskHandle_t task)
+{
+    cs_enter();
+    s_waiter[idx] = task;
+    cs_exit();
+}
+
+/* Executor task. The notify is outside the critical section (no kernel API
+ * call inside one), so one already past the read can arrive just after the
+ * wait returned: hence the deletion rule in freertos_exec.h. */
 static void slot_notify(void *arg)
 {
-    uint32_t     idx  = (uint32_t)(uintptr_t)arg;
-    TaskHandle_t task = s_waiter[idx];
+    uint32_t     idx = (uint32_t)(uintptr_t)arg;
+    TaskHandle_t task;
+
+    cs_enter();
+    task = s_waiter[idx];
+    cs_exit();
 
     if (task != NULL) {
         (void)xTaskNotify(task, EXEC_BIT_SLOT(idx), eSetBits);
@@ -164,7 +180,7 @@ bool freertos_exec_wait(uint8_t src, TickType_t timeout)
     bool       late  = false;
 
     if (s_started && (idx < s_cfg.producer_count)) {
-        s_waiter[idx] = xTaskGetCurrentTaskHandle();
+        set_waiter(idx, xTaskGetCurrentTaskHandle());
         done = uds_exec_done(&s_ex, src);
         while (!done && !late) {
             spent = xTaskGetTickCount() - start;
@@ -177,6 +193,7 @@ bool freertos_exec_wait(uint8_t src, TickType_t timeout)
             }
             done = uds_exec_done(&s_ex, src);
         }
+        set_waiter(idx, NULL);
     }
     return done;
 }
@@ -189,12 +206,13 @@ bool freertos_exec_wait_event(uint8_t src, uint32_t timeout_ms)
 
     if (s_started && (idx < s_cfg.producer_count)) {
         /* Registered before the check: a notify after it is not lost. */
-        s_waiter[idx] = xTaskGetCurrentTaskHandle();
+        set_waiter(idx, xTaskGetCurrentTaskHandle());
         got = uds_exec_done(&s_ex, src) || (uds_exec_push_frame(&s_ex, src, NULL) != NULL);
         if (!got) {
             (void)xTaskNotifyWait(0UL, EXEC_BIT_SLOT(idx), &bits, pdMS_TO_TICKS(timeout_ms));
             got = ((bits & EXEC_BIT_SLOT(idx)) != 0UL);
         }
+        set_waiter(idx, NULL);
     }
     return got;
 }
