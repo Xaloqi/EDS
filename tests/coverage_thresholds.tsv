@@ -68,6 +68,7 @@ examples/basic_ecu/generated/did_handlers.c	ratchet	96.2
 examples/basic_ecu/generated/routine_handlers.c	ratchet	0.0	
 platform/eds_device_uid.h	ratchet	100.0	
 platform/eds_key_source.h	ratchet	96.6	
+platform/freertos/freertos_exec.c	ratchet	88.4	
 platform/freertos/freertos_flash_ops.c	ratchet	84.3	
 platform/freertos/freertos_ticks.h	ratchet	100.0	
 platform/uds_flash_ops.c	ratchet	75.0	
